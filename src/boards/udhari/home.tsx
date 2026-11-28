@@ -345,9 +345,15 @@ function PersonSheet({ row, onClose }: { row: PersonRow | null; onClose: () => v
     toast.show({ message: `${friendName(fid)} linked`, icon: 'check', undo: () => unlinkPerson(os, pid) });
     onClose();
   };
+  // Between you and them only (a group expense's other people left out): what they owe you from it, or you them.
   const mine = (e: SwExpense) => {
-    const u = e.users.find((x) => x.user_id === c.me?.id);
-    return u ? Number(u.paid_share) - Number(u.owed_share) : 0;
+    const net = (id?: number | null) => {
+      const u = e.users.find((x) => x.user_id === id);
+      return u ? Number(u.paid_share) - Number(u.owed_share) : 0;
+    };
+    const me = net(c.me?.id);
+    const them = net(friendId);
+    return me > 0 && them < 0 ? Math.min(me, -them) : me < 0 && them > 0 ? -Math.min(-me, them) : 0;
   };
 
   return (

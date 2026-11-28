@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.149 · 28 Nov 2026
+
+**A person's Splitwise lines show what is between the two of you.** In someone's sheet, a group expense on Splitwise showed what everyone in it owed you (the visa read +₹8,000 for Rushikesh); it now shows only their part (₹4,000), as LifeOS does.
+
 ## v0.0.148 · 28 Nov 2026
 
 **A trip with people is on Splitwise on its own** (merged from `claude/serene-edison-o0lpvy`). Add people to a trip's group and, at the next sync (within seconds), LifeOS links those already on Splitwise (same email, else the same name), uses your Splitwise group for the trip if you already have one (the group's, the trip's or the destination's name, so "Japan" is found), or makes one, and adds everyone in the trip to it. Someone who is not a Splitwise friend is invited with the email in their People page; someone with neither shows in Udhari under **Not on Splitwise yet**. From then on every trip expense goes to that group, and someone added to the trip later is added there too. Choosing no group (between you) for a group in Udhari keeps it off Splitwise; turning off *New shares go to Splitwise* stops it all.
