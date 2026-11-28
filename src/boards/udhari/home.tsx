@@ -413,42 +413,67 @@ function PersonSheet({ row, onClose }: { row: PersonRow | null; onClose: () => v
           <View style={{ gap: 8 }}>
             <SectionHead title="On Splitwise" sub={theirs ? `${theirs.list.length} latest` : 'reading…'} />
             {theirs?.error ? <Text style={{ fontSize: 13, color: t.c.alert.coralText }}>{`Splitwise: ${theirs.error.slice(0, 120)}`}</Text> : null}
-            {swRows.map((e, i) => (
-              <View key={e.id}>
-              {!i || swGroupOf(swRows[i - 1]!) !== swGroupOf(e) ? <Text color="secondary" style={{ fontSize: 11, lineHeight: 14, fontWeight: '700', letterSpacing: 0.8, paddingTop: i ? 10 : 2 }}>{swGroupOf(e).toUpperCase()}</Text> : null}
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ fontSize: 14, lineHeight: 19, fontWeight: '600' }}>{e.payment ? 'Payment' : e.description}</Text>
-                  <Text numberOfLines={1} color="secondary" style={{ fontSize: 12, lineHeight: 16 }}>{[format(new Date(e.date), 'd MMM yyyy'), `${money(Number(e.cost), e.currency_code)} in all`].join(' · ')}</Text>
-                </View>
-                {Math.abs(mine(e)) >= 0.5 ? <Text style={{ fontSize: 14, fontWeight: '700', color: mine(e) > 0 ? blocks.lime : t.c.alert.coralText }}>{`${mine(e) > 0 ? '+' : '−'}${money(mine(e), e.currency_code)}`}</Text> : null}
-              </View>
-              </View>
-            ))}
+            <GroupTiles items={swRows.map((e) => ({ key: String(e.id), group: swGroupOf(e), title: e.payment ? 'Payment' : e.description, sub: [format(new Date(e.date), 'd MMM yyyy'), `${money(Number(e.cost), e.currency_code)} in all`].join(' · '), amount: mine(e), currency: e.currency_code }))} />
           </View>
         ) : null}
 
         {personId ? (
           <View style={{ gap: 8 }}>
             <SectionHead title="In LifeOS" sub={`${local.length} latest`} />
-            {local.length ? local.map((r, i) => (
-              <View key={r.key}>
-              {!i || local[i - 1]!.group !== r.group ? <Text color="secondary" style={{ fontSize: 11, lineHeight: 14, fontWeight: '700', letterSpacing: 0.8, paddingTop: i ? 10 : 2 }}>{r.group.toUpperCase()}</Text> : null}
-              <Pressable accessibilityRole="button" accessibilityLabel={r.title} onPress={() => { onClose(); router.push(r.route as never); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ fontSize: 14, lineHeight: 19, fontWeight: '600' }}>{r.title}</Text>
-                  <Text numberOfLines={1} color="secondary" style={{ fontSize: 12, lineHeight: 16 }}>{`${format(new Date(`${r.date}T00:00:00`), 'd MMM yyyy')} · ${r.sub}`}</Text>
-                </View>
-                {Math.abs(r.amount) >= 0.5 ? <Text style={{ fontSize: 14, fontWeight: '700', color: r.amount > 0 ? blocks.lime : t.c.alert.coralText }}>{`${r.amount > 0 ? '+' : '−'}${money(r.amount)}`}</Text> : null}
-              </Pressable>
-              </View>
-            )) : <Text color="secondary" style={{ fontSize: 13 }}>Nothing shared with them in LifeOS.</Text>}
+            {local.length ? <GroupTiles nets={Object.fromEntries(row.by.map((p) => [p.title, p.amount]))} items={local.map((r) => ({ key: r.key, group: r.group, title: r.title, sub: `${format(new Date(`${r.date}T00:00:00`), 'd MMM yyyy')} · ${r.sub}`, amount: r.amount, onPress: () => { onClose(); router.push(r.route as never); } }))} /> : <Text color="secondary" style={{ fontSize: 13 }}>Nothing shared with them in LifeOS.</Text>}
           </View>
         ) : null}
       </View>
       <PickerSheet visible={picking === 'person'} onClose={() => setPicking(null)} title={`Who is ${row.name}?`} items={free} onSelect={(id) => { setPicking(null); link(id, row.friendId!); }} onCreate={(name) => { const p = os.records.create({ object: 'person', title: name, data: {} }, 'user'); setPicking(null); link(p.id, row.friendId!); }} />
       <PickerSheet visible={picking === 'friend'} onClose={() => setPicking(null)} title={`${row.name} on Splitwise`} items={freeFriends.map((f) => ({ id: String(f.id), title: f.name }))} onSelect={(id) => { setPicking(null); if (personId) link(personId, Number(id)); }} />
     </Sheet>
+  );
+}
+
+interface TileItem { key: string; group: string; title: string; sub: string; amount: number; currency?: string; onPress?: () => void }
+
+/** A person's records, one tile per group (a trip, Football, between you): its name and what is owed in it on top, its records under it. */
+function GroupTiles({ items, nets }: { items: TileItem[]; nets?: Record<string, number> }) {
+  const os = useOS();
+  const t = useTheme();
+  const money = (n: number, cur?: string) => (cur && cur !== 'INR' ? `${cur} ${Math.round(Math.abs(n)).toLocaleString()}` : os.format.currency(Math.round(Math.abs(n))));
+  const tone = (n: number) => (n > 0 ? blocks.lime : n < 0 ? t.c.alert.coralText : t.c.fg.secondary);
+  const groups = [...new Set(items.map((i) => i.group))];
+  const [all, setAll] = useState<Set<string>>(new Set());
+  return (
+    <View style={{ gap: 10 }}>
+      {groups.map((g) => {
+        const list = items.filter((i) => i.group === g);
+        const net = nets ? (nets[g] ?? 0) : null;
+        return (
+          <View key={g} style={{ borderRadius: 20, backgroundColor: t.c.bg.tileRaised, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 8 }}>
+              <Icon name={g === 'Between you' ? 'person' : 'people'} size={16} color={t.c.fg.secondary} />
+              <Text numberOfLines={1} style={{ flex: 1, fontSize: 15, lineHeight: 20, fontWeight: '700' }}>{g}</Text>
+              {net === null ? <Text color="secondary" style={{ fontSize: 12, lineHeight: 16 }}>{`${list.length} ${list.length === 1 ? 'entry' : 'entries'}`}</Text> : <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '700', color: tone(net) }}>{net > 0 ? `${money(net)} to you` : net < 0 ? `you owe ${money(net)}` : 'square'}</Text>}
+            </View>
+            {(all.has(g) ? list : list.slice(0, 5)).map((r) => {
+              const body = (
+                <>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text numberOfLines={1} style={{ fontSize: 14, lineHeight: 19, fontWeight: '600' }}>{r.title}</Text>
+                    <Text numberOfLines={1} color="secondary" style={{ fontSize: 12, lineHeight: 16 }}>{r.sub}</Text>
+                  </View>
+                  {Math.abs(r.amount) >= 0.5 ? <Text style={{ fontSize: 14, fontWeight: '700', color: tone(r.amount) }}>{`${r.amount > 0 ? '+' : '−'}${money(r.amount, r.currency)}`}</Text> : null}
+                </>
+              );
+              const style = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10, paddingVertical: 9, borderTopWidth: 1, borderColor: t.c.line };
+              return r.onPress ? <Pressable key={r.key} accessibilityRole="button" accessibilityLabel={r.title} onPress={r.onPress} style={style}>{body}</Pressable> : <View key={r.key} style={style}>{body}</View>;
+            })}
+            {list.length > 5 ? (
+              <Pressable accessibilityRole="button" onPress={() => setAll((x) => { const n = new Set(x); if (n.has(g)) n.delete(g); else n.add(g); return n; })} style={{ paddingVertical: 10, borderTopWidth: 1, borderColor: t.c.line }}>
+                <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '600', color: blocks.lime }}>{all.has(g) ? 'Show fewer' : `Show all ${list.length}`}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
   );
 }
 
