@@ -2175,6 +2175,7 @@ both sides). Once, a group linked before that is mended: a Bill here and its twi
 paired, the copy LifeOS sent there (its own name) deleted and the one that came in removed. Bills
 that come in from Splitwise carry `sourceKey: splitwise:<id>`. After a sync that changed anything the
 balances are read again.
+**Where it comes from (28 Nov, Rutvij: "I should see some sort of separation if a thing owed is from a group or trip or football"):** a person owed through more than one place shows their amount split under their name: each group's part (a trip's group, Football, where Turf files its shares) and *Between you* for the rest, the most first; one place shows as a tag. Their sheet lists LifeOS's records under a heading for each, the group with the newest record first.
 **Both sides in step from linking on (28 Nov, Rutvij: "I just need both of them to be in sync; if
 they are not on Splitwise it just shows on LifeOS"; "we will work from now on"):** what was between
 you before someone was linked stays where it was. From linking on, an expense or payment added on

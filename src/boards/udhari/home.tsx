@@ -287,7 +287,18 @@ function People({ rows }: { rows: PersonRow[] }) {
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
             <Text numberOfLines={1} style={{ fontSize: 15, lineHeight: 20, fontWeight: '600' }}>{r.name}</Text>
+            {r.by.length > 1 ? (
+              <View style={{ gap: 2 }}>
+                {r.by.map((p) => (
+                  <View key={p.title} style={{ flexDirection: 'row', gap: 8 }}>
+                    <Text numberOfLines={1} color="secondary" style={{ flex: 1, fontSize: 12, lineHeight: 16 }}>{p.title}</Text>
+                    <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: p.amount > 0 ? blocks.lime : t.c.alert.coralText }}>{`${p.amount > 0 ? '+' : '−'}${os.format.currency(Math.round(Math.abs(p.amount)))}`}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+              {r.by.length === 1 ? <Tag label={r.by[0]!.title} /> : null}
               {r.tags.slice(0, 2).map((x) => <Tag key={x} label={x} />)}
               {onlySw(r) ? <Tag label={r.swOnly ? 'Only on Splitwise' : 'On Splitwise, not in LifeOS'} color={blocks.sky} /> : r.linked && !apart(r) ? <Tag label="Splitwise" color={blocks.mint} /> : null}
               {apart(r) ? <Tag label={`Splitwise: ${said(r.swAmount!)}`} color={t.c.alert.coralText} /> : null}
@@ -317,7 +328,12 @@ function PersonSheet({ row, onClose }: { row: PersonRow | null; onClose: () => v
   const c = useLive((o) => swConfig(o), []);
   const people = useLive((o) => o.records.query('person', {}, { limit: 3000 }).map((p) => ({ id: p.id, title: p.title })), []);
   const personId = row && !row.swOnly ? row.personId : null;
-  const local = useLive((o) => (personId ? personRecords(o, personId) : []), [personId]);
+  // Under a heading for each group (a trip, Football, between you), the group with the newest first; newest first within each.
+  const local = useLive((o) => {
+    const rows = personId ? personRecords(o, personId) : [];
+    const order = [...new Set(rows.map((r) => r.group))];
+    return order.flatMap((g) => rows.filter((r) => r.group === g));
+  }, [personId]);
   const [theirs, setTheirs] = useState<{ list: SwExpense[]; error?: string } | null>(null);
   const [picking, setPicking] = useState<'person' | 'friend' | null>(null);
   const signedIn = !!c.me && !c.signedOut;
@@ -406,14 +422,17 @@ function PersonSheet({ row, onClose }: { row: PersonRow | null; onClose: () => v
         {personId ? (
           <View style={{ gap: 8 }}>
             <SectionHead title="In LifeOS" sub={`${local.length} latest`} />
-            {local.length ? local.map((r) => (
-              <Pressable key={r.key} accessibilityRole="button" accessibilityLabel={r.title} onPress={() => { onClose(); router.push(r.route as never); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
+            {local.length ? local.map((r, i) => (
+              <View key={r.key}>
+              {!i || local[i - 1]!.group !== r.group ? <Text color="secondary" style={{ fontSize: 11, lineHeight: 14, fontWeight: '700', letterSpacing: 0.8, paddingTop: i ? 10 : 2 }}>{r.group.toUpperCase()}</Text> : null}
+              <Pressable accessibilityRole="button" accessibilityLabel={r.title} onPress={() => { onClose(); router.push(r.route as never); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text numberOfLines={1} style={{ fontSize: 14, lineHeight: 19, fontWeight: '600' }}>{r.title}</Text>
                   <Text numberOfLines={1} color="secondary" style={{ fontSize: 12, lineHeight: 16 }}>{`${format(new Date(`${r.date}T00:00:00`), 'd MMM yyyy')} · ${r.sub}`}</Text>
                 </View>
                 {Math.abs(r.amount) >= 0.5 ? <Text style={{ fontSize: 14, fontWeight: '700', color: r.amount > 0 ? blocks.lime : t.c.alert.coralText }}>{`${r.amount > 0 ? '+' : '−'}${money(r.amount)}`}</Text> : null}
               </Pressable>
+              </View>
             )) : <Text color="secondary" style={{ fontSize: 13 }}>Nothing shared with them in LifeOS.</Text>}
           </View>
         ) : null}

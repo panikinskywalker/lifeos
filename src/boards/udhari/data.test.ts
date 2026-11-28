@@ -7,7 +7,7 @@ import { bus } from '@core/events/bus';
 import { crmModule } from '@modules/crm';
 import { financeModule, makeBill } from '@modules/finance';
 import type { DebtData } from '@modules/finance/split';
-import { udhariActivity, udhariGroups, udhariPeople } from './data';
+import { personRecords, udhariActivity, udhariGroups, udhariPeople } from './data';
 
 /** Udhari's home (NR-Udhari-Home): who owes whom from shares and Bills, each group's net, what moved. */
 
@@ -42,6 +42,18 @@ describe('Udhari', () => {
     const a = udhariActivity(os);
     expect(a.map((r) => [r.title, Math.round(r.amount)])).toEqual([['Kalpak paid you', 600], ['Turf at Wings', 400]]);
     expect(a[1]!.sub).toBe('2 shares · 2 open');
+  });
+});
+
+describe('where it comes from', () => {
+  it('splits a person’s amount by group (a trip, Football) and what is just between you, and heads their records the same way', () => {
+    const football = os.records.create({ object: 'group', title: 'Football', data: { name: 'Football', memberIds: [kalpak] } }, 'user').id;
+    os.records.create<DebtData>({ object: 'debt', status: 'open', data: { personId: kalpak, direction: 'they_owe', amount: 200, reason: 'Turf · Wings', date: '2026-11-01', kind: 'split', groupId: football } });
+    makeBill(os, 'Ramen', { amount: 1000, date: '2026-11-20', split: { payers: { me: 1000 }, method: 'equal', shares: { me: 1, [kalpak]: 1 } }, groupId: group });
+    debt(kalpak, 300, '2026-11-22', 'i_owe', 'Cab');
+    const [k] = udhariPeople(os).owe;
+    expect(k).toMatchObject({ amount: 400, by: [{ title: 'Japan trip', amount: 500 }, { title: 'Between you', amount: -300 }, { title: 'Football', amount: 200 }] });
+    expect(personRecords(os, kalpak).map((r) => [r.title, r.group])).toEqual([['Cab', 'Between you'], ['Ramen', 'Japan trip'], ['Turf · Wings', 'Football']]);
   });
 });
 
