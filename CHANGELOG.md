@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.154 · 28 Nov 2026
+
+**A share that changes reaches Splitwise again.** When a game's share goes up after it was sent (Rushikesh's 26 Nov game: ₹133 there, ₹138 here), the Splitwise copy is made again for the new amount and the old one deleted. Before, Splitwise kept the first amount.
+
 ## v0.0.153 · 28 Nov 2026
 
 **Group cards fold away.** Tap a group's name in a person's sheet to fold it to just its name and amount; tap again to open it.

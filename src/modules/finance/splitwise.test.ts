@@ -111,6 +111,20 @@ describe('Splitwise kept in step', () => {
     expect(sw.posts.filter((p) => p.path === 'create_expense').at(-1)!.body).toMatchObject({ payment: 'true', cost: '200.00' });
   });
 
+  it('a share that changes after it went to Splitwise is made again there for what is owed now, the old one deleted', async () => {
+    const k = kalpak();
+    linkPerson(os, k.id, { id: KALPAK, name: 'Kalpak Rao' }, 0);
+    const d = debt(k.id, 133);
+    const sw = fakeSplitwise();
+    await syncSplitwise(os, sw.client);
+    const first = swConfig(os).pushed[d.id]!;
+    os.records.update(d.id, { data: { amount: 138 } });
+    expect((await syncSplitwise(os, sw.client)).pushed).toBe(1);
+    expect(sw.posts.filter((p) => p.path === 'create_expense').at(-1)!.body).toMatchObject({ cost: '138.00' });
+    expect(sw.posts.some((p) => p.path === `delete_expense/${first}`)).toBe(true);
+    expect((await syncSplitwise(os, sw.client)).pushed).toBe(0);
+  });
+
   it('a payment he records on Splitwise settles his shares here, oldest first, up to what he paid', async () => {
     const k = kalpak();
     linkPerson(os, k.id, { id: KALPAK, name: 'Kalpak Rao' }, Date.now() + 60_000);

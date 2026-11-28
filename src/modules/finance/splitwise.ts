@@ -773,7 +773,13 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
       const open = os.records.query<DebtData>('debt', { filter: { and: [{ field: 'status', op: 'eq', value: 'open' }] } }, { limit: 2000 });
       for (const d of open) {
         const link = c.people[d.data.personId];
-        if (!link || pushed[d.id] || d.data.kind === 'payment' || d.createdAt < link.at || (d.data.currency && d.data.currency !== 'INR')) continue;
+        if (!link || d.data.kind === 'payment' || d.createdAt < link.at || (d.data.currency && d.data.currency !== 'INR')) continue;
+        // Sent before: made again only when what it is for changed (a game's share went up, you edited it). A Turf share part-paid since is paid back there when it settles.
+        if (pushed[d.id]) {
+          const sent = amounts[d.id] ?? d.data.amount;
+          const share = os.links.forEntity(d.id).map((l) => (l.other.object === 'appearance' ? os.records.get<{ share?: number }>(l.other.id)?.data.share : undefined)).find((n) => typeof n === 'number');
+          if (Math.abs(sent - d.data.amount) < 0.01 || (share !== undefined && Math.abs(sent - share) < 0.01)) continue;
+        }
         const sig = `${d.data.amount}|${d.data.reason ?? ''}|${d.data.date}|${d.data.direction}`;
         if (failed[d.id]?.sig === sig) continue;
         let id: number;
@@ -785,6 +791,8 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
           continue;
         }
         delete failed[d.id];
+        // The new one is made first, so a refusal never leaves Splitwise without either.
+        if (pushed[d.id]) await sw.deleteExpense(pushed[d.id]!).catch(() => {});
         pushed[d.id] = id;
         amounts[d.id] = d.data.amount;
         ours.add(id);

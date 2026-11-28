@@ -2181,7 +2181,7 @@ they are not on Splitwise it just shows on LifeOS"; "we will work from now on"):
 you before someone was linked stays where it was. From linking on, an expense or payment added on
 Splitwise outside a linked group (between friends, or in a group not linked), with only you and
 people linked before it was made, comes in as a Bill (`sourceKey: splitwise:<id>`); a change there
-changes it here, a delete there deletes it here; it is never sent back. Someone not on Splitwise
+changes it here, a delete there deletes it here; it is never sent back. A share sent there that changes after (a game's share went up, you edited it) is made again for what is owed now, the old one deleted; a Turf share part-paid since is paid back there when it settles. Someone not on Splitwise
 stays only in LifeOS. **Currencies:** a Bill keeps its own currency both ways (sent with its currency
 code, brought in as Splitwise has it); its rupees come from a trip's rate for that currency, and one
 with no rate (GBP) is shown in its currency, not counted in rupees. Rupee payments on Splitwise still
