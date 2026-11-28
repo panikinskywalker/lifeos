@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState } from 'react';
+import * as Clipboard from 'expo-clipboard';
 import { Linking, Pressable, ScrollView, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useRouter } from 'expo-router';
@@ -331,3 +332,34 @@ export const dayOfAt = (at?: number) => {
 
 /** Open a link the app can't show itself. */
 export const openUrl = (url?: string) => (url ? Linking.openURL(url).catch(() => undefined) : undefined);
+
+/**
+ * What to type into a booking form (the trip app's fill-in card): each row is
+ * a field and its value, and a tap copies the value, so booking on the
+ * operator's site is copy and paste.
+ */
+export function FillCard({ rows, note, compact }: { rows: Array<{ k: string; v: string }>; note?: string | null; compact?: boolean }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  const copy = (r: { k: string; v: string }) => {
+    void Clipboard.setStringAsync(r.v).catch(() => {});
+    setCopied(r.k);
+    setTimeout(() => setCopied((c) => (c === r.k ? null : c)), 1500);
+  };
+  return (
+    <View style={{ gap: 8, padding: compact ? 12 : 14, borderRadius: compact ? 18 : 22, backgroundColor: compact ? C.raised : C.tile, borderWidth: 1, borderColor: 'rgba(215,245,92,0.25)' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Text style={{ color: C.lime, fontSize: 11, letterSpacing: 1, fontFamily: MONO }}>WHAT TO FILL IN</Text>
+        <View style={{ flexGrow: 1 }} />
+        <Text style={{ color: C.mid, fontSize: 11, fontFamily: 'PlusJakartaSans_500Medium' }}>tap to copy</Text>
+      </View>
+      {rows.map((r, i) => (
+        <Pressable key={`${r.k}${i}`} accessibilityRole="button" accessibilityLabel={`${r.k}: ${r.v}. Copy`} onPress={() => copy(r)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 6, borderTopWidth: i ? 1 : 0, borderTopColor: 'rgba(255,255,255,0.08)', opacity: pressed ? 0.6 : 1 })}>
+          <Text style={{ width: 92, color: C.mid, fontSize: 12, lineHeight: 18, fontFamily: 'PlusJakartaSans_600SemiBold' }}>{r.k}</Text>
+          <Text style={{ flex: 1, color: copied === r.k ? C.lime : C.white, fontSize: 14, lineHeight: 19, fontFamily: 'PlusJakartaSans_600SemiBold' }}>{copied === r.k ? 'Copied' : r.v}</Text>
+        </Pressable>
+      ))}
+      {note ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 17, fontFamily: 'PlusJakartaSans_500Medium' }}>{note}</Text> : null}
+    </View>
+  );
+}
+

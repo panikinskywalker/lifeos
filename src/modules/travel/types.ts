@@ -172,6 +172,9 @@ export interface OutingData {
   link?: string;
   /** Links to book it. */
   book?: Array<{ label: string; url: string }>;
+  /** What to type into the booking form, row by row (From, Date, Passengers…), and a line of advice. */
+  fill?: Array<{ k: string; v: string }>;
+  fillNote?: string;
   photo?: { uri: string; name?: string; mime?: string };
   notes?: string;
   /** Hidden: Claude suggested it (not you). */
@@ -210,7 +213,7 @@ export const outingType: ObjectDef<OutingData> = {
   labelPlural: 'Things to do',
   icon: 'star',
   color: TRAVEL_COLOR,
-  schema: z.object({ tripId: z.string().optional(), stopId: z.string().optional(), placeId: z.string().optional(), kind: z.enum(['see', 'eat', 'do', 'relax', 'shop', 'event']).default('see'), day: z.string().optional(), until: z.string().optional(), cost: z.coerce.number().optional(), crowd: z.coerce.number().min(1).max(5).optional(), quietest: z.string().optional(), happening: z.enum(['festival', 'seasonal', 'closure', 'crowds', 'holiday', 'weather']).optional(), sure: z.enum(['official', 'past', 'predicted']).optional(), link: z.string().optional(), book: z.array(z.object({ label: z.string(), url: z.string() })).optional(), photo: z.object({ uri: z.string(), name: z.string().optional(), mime: z.string().optional() }).optional(), notes: z.string().optional(), suggested: z.boolean().optional(), sourceKey: z.string().optional() }),
+  schema: z.object({ tripId: z.string().optional(), stopId: z.string().optional(), placeId: z.string().optional(), kind: z.enum(['see', 'eat', 'do', 'relax', 'shop', 'event']).default('see'), day: z.string().optional(), until: z.string().optional(), cost: z.coerce.number().optional(), crowd: z.coerce.number().min(1).max(5).optional(), quietest: z.string().optional(), happening: z.enum(['festival', 'seasonal', 'closure', 'crowds', 'holiday', 'weather']).optional(), sure: z.enum(['official', 'past', 'predicted']).optional(), link: z.string().optional(), book: z.array(z.object({ label: z.string(), url: z.string() })).optional(), fill: z.array(z.object({ k: z.string(), v: z.string() })).optional(), fillNote: z.string().optional(), photo: z.object({ uri: z.string(), name: z.string().optional(), mime: z.string().optional() }).optional(), notes: z.string().optional(), suggested: z.boolean().optional(), sourceKey: z.string().optional() }),
   fields: [
     { key: 'kind', label: 'Kind', type: 'select', required: true, default: 'see', options: OUTING_KINDS, summary: true },
     { key: 'tripId', label: 'Trip', type: 'link', linkTo: 'trip', linkWord: 'part_of', required: true },

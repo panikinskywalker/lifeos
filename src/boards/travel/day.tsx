@@ -8,7 +8,7 @@ import { EmptyState, Screen, useToast } from '@ui/kit';
 import { connectionMargin, dayPlans, dayView, flightTrips, happeningOn, longLeg, moneyOf, nightsOf, stayNights, stepsOf, thingStatus, type FlightTrip, type OutingData, type StopData, type ThingStatus, type TravelEvent, type TripData } from '@modules/travel';
 import { shortDay, shortIso, timeOf } from './parts';
 import { stopColor as stopHex } from './jp/bookparts';
-import { Btn, CardHead, type Shape, Chip, Ico, Line, Lines, modeIcon, openUrl, P, PayChip, RoundIcon, T, Tile, useAmt } from './jp/bookparts';
+import { Btn, CardHead, type Shape, Chip, FillCard, Ico, Line, Lines, modeIcon, openUrl, P, PayChip, RoundIcon, T, Tile, useAmt } from './jp/bookparts';
 import { C, isJapan, RoundButton, TripScreen, tripRoutes } from './jp/shell';
 import { Anim, JP_SANS, JP_SERIF, MONO } from './jp/kit';
 
@@ -547,6 +547,11 @@ export function JourneyBody({ e, trip, from, to, checkOut, checkIn, amt, showSta
           <Tile r={24} pad={14} gap={8}>
             <Lines>{rows}</Lines>
           </Tile>
+        </Anim>
+      ) : null}
+      {e.data.fill?.length && !booked ? (
+        <Anim k="jr" delay={260} style={{ minWidth: 0 }}>
+          <FillCard rows={e.data.fill} note={e.data.fillNote} />
         </Anim>
       ) : null}
       {steps.length ? (

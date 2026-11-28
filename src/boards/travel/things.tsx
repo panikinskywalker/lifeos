@@ -14,6 +14,7 @@ import { Icon, Text, type IconName } from '@ui/kit';
 import { datesLabel, Row, RowCard, SectionHead } from './parts';
 import { openLink as openUrl } from './jp/planparts';
 import { JP_SERIF, MONO } from './jp/kit';
+import { FillCard } from './jp/bookparts';
 
 /**
  * Things to do and events on the route (the trip template; JP-Place): a
@@ -241,6 +242,7 @@ function ThingRow({ x, open, onToggle, onStatus, onRemove, onMaps, cost, first }
             {x.data.quietest ? <RNText numberOfLines={1} style={{ flexShrink: 1, color: N.mid, fontSize: 12, fontFamily: 'PlusJakartaSans_600SemiBold' }}>{quietWords(x.data.quietest)}</RNText> : null}
           </View>
         ) : null}
+        {open && x.data.fill?.length && s !== 'done' ? <View style={{ marginTop: 10 }}><FillCard rows={x.data.fill} note={x.data.fillNote} compact /></View> : null}
         {open ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10, marginHorizontal: -16 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 16 }}>
             <Chip icon="external" label="Open in Google Maps" height={32} onPress={onMaps} />

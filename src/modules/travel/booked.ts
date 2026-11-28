@@ -50,6 +50,9 @@ export interface TravelEvent {
   bookNote?: string;
   seatsOpenAt?: number;
   book?: Array<{ label: string; url: string }>;
+  /** What to type into the booking form, row by row (From, Date, Passengers…), and a line of advice. */
+  fill?: Array<{ k: string; v: string }>;
+  fillNote?: string;
   lastConnection?: string;
   steps?: string;
   sourceKey?: string;
