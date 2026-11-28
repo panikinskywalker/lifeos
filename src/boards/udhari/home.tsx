@@ -361,6 +361,12 @@ function PersonSheet({ row, onClose }: { row: PersonRow | null; onClose: () => v
     toast.show({ message: `${friendName(fid)} linked`, icon: 'check', undo: () => unlinkPerson(os, pid) });
     onClose();
   };
+  // Splitwise's lines under a heading for each group, as LifeOS's are: the group with the newest first.
+  const swGroupOf = (e: SwExpense) => (e.group_id ? (c.swGroups.find((g) => g.id === e.group_id)?.name ?? 'A group') : 'Between you');
+  const swRows = (() => {
+    const list = theirs?.list ?? [];
+    return [...new Set(list.map(swGroupOf))].flatMap((g) => list.filter((e) => swGroupOf(e) === g));
+  })();
   // Between you and them only (a group expense's other people left out): what they owe you from it, or you them.
   const mine = (e: SwExpense) => {
     const net = (id?: number | null) => {
@@ -407,13 +413,16 @@ function PersonSheet({ row, onClose }: { row: PersonRow | null; onClose: () => v
           <View style={{ gap: 8 }}>
             <SectionHead title="On Splitwise" sub={theirs ? `${theirs.list.length} latest` : 'reading…'} />
             {theirs?.error ? <Text style={{ fontSize: 13, color: t.c.alert.coralText }}>{`Splitwise: ${theirs.error.slice(0, 120)}`}</Text> : null}
-            {theirs?.list.map((e) => (
-              <View key={e.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
+            {swRows.map((e, i) => (
+              <View key={e.id}>
+              {!i || swGroupOf(swRows[i - 1]!) !== swGroupOf(e) ? <Text color="secondary" style={{ fontSize: 11, lineHeight: 14, fontWeight: '700', letterSpacing: 0.8, paddingTop: i ? 10 : 2 }}>{swGroupOf(e).toUpperCase()}</Text> : null}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text numberOfLines={1} style={{ fontSize: 14, lineHeight: 19, fontWeight: '600' }}>{e.payment ? 'Payment' : e.description}</Text>
-                  <Text numberOfLines={1} color="secondary" style={{ fontSize: 12, lineHeight: 16 }}>{[format(new Date(e.date), 'd MMM yyyy'), e.group_id ? c.swGroups.find((g) => g.id === e.group_id)?.name ?? 'a group' : 'between you', `${money(Number(e.cost), e.currency_code)} in all`].join(' · ')}</Text>
+                  <Text numberOfLines={1} color="secondary" style={{ fontSize: 12, lineHeight: 16 }}>{[format(new Date(e.date), 'd MMM yyyy'), `${money(Number(e.cost), e.currency_code)} in all`].join(' · ')}</Text>
                 </View>
                 {Math.abs(mine(e)) >= 0.5 ? <Text style={{ fontSize: 14, fontWeight: '700', color: mine(e) > 0 ? blocks.lime : t.c.alert.coralText }}>{`${mine(e) > 0 ? '+' : '−'}${money(mine(e), e.currency_code)}`}</Text> : null}
+              </View>
               </View>
             ))}
           </View>

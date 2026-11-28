@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.151 · 28 Nov 2026
+
+**Splitwise's side of a person is grouped too.** In someone's sheet, what Splitwise has with them sits under each group's name (Japan December 2026, Between you), the same way LifeOS's records do, so you can see which group a payment belongs to.
+
 ## v0.0.150 · 28 Nov 2026
 
 **See where each amount comes from.** In Udhari, someone you owe or who owes you through more than one place shows the split under their name: the trip (Japan December 2026), Football, and what's just between you. Their sheet lists your records under those headings too.
