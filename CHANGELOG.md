@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.153 · 28 Nov 2026
+
+**Group cards fold away.** Tap a group's name in a person's sheet to fold it to just its name and amount; tap again to open it.
+
 ## v0.0.152 · 28 Nov 2026
 
 **Each group is its own card in a person's sheet.** Japan December 2026, Football and Between you each get a card with the name and what's owed in it at the top, and the records under it, on both the LifeOS and the Splitwise side. A card shows its five newest, with **Show all** for the rest.

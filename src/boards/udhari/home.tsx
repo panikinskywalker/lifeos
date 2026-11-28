@@ -440,6 +440,8 @@ function GroupTiles({ items, nets }: { items: TileItem[]; nets?: Record<string, 
   const tone = (n: number) => (n > 0 ? blocks.lime : n < 0 ? t.c.alert.coralText : t.c.fg.secondary);
   const groups = [...new Set(items.map((i) => i.group))];
   const [all, setAll] = useState<Set<string>>(new Set());
+  const [shut, setShut] = useState<Set<string>>(new Set());
+  const flip = (set: React.Dispatch<React.SetStateAction<Set<string>>>, g: string) => set((x) => { const n = new Set(x); if (n.has(g)) n.delete(g); else n.add(g); return n; });
   return (
     <View style={{ gap: 10 }}>
       {groups.map((g) => {
@@ -447,12 +449,13 @@ function GroupTiles({ items, nets }: { items: TileItem[]; nets?: Record<string, 
         const net = nets ? (nets[g] ?? 0) : null;
         return (
           <View key={g} style={{ borderRadius: 20, backgroundColor: t.c.bg.tileRaised, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 8 }}>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: !shut.has(g) }} accessibilityLabel={`${g}, ${shut.has(g) ? 'show' : 'hide'} its records`} onPress={() => flip(setShut, g)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 8 }}>
               <Icon name={g === 'Between you' ? 'person' : 'people'} size={16} color={t.c.fg.secondary} />
               <Text numberOfLines={1} style={{ flex: 1, fontSize: 15, lineHeight: 20, fontWeight: '700' }}>{g}</Text>
               {net === null ? <Text color="secondary" style={{ fontSize: 12, lineHeight: 16 }}>{`${list.length} ${list.length === 1 ? 'entry' : 'entries'}`}</Text> : <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '700', color: tone(net) }}>{net > 0 ? `${money(net)} to you` : net < 0 ? `you owe ${money(net)}` : 'square'}</Text>}
-            </View>
-            {(all.has(g) ? list : list.slice(0, 5)).map((r) => {
+              <Icon name={shut.has(g) ? 'chevron.down' : 'chevron.up'} size={14} color={t.c.fg.secondary} />
+            </Pressable>
+            {(shut.has(g) ? [] : all.has(g) ? list : list.slice(0, 5)).map((r) => {
               const body = (
                 <>
                   <View style={{ flex: 1, minWidth: 0 }}>
@@ -465,8 +468,8 @@ function GroupTiles({ items, nets }: { items: TileItem[]; nets?: Record<string, 
               const style = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10, paddingVertical: 9, borderTopWidth: 1, borderColor: t.c.line };
               return r.onPress ? <Pressable key={r.key} accessibilityRole="button" accessibilityLabel={r.title} onPress={r.onPress} style={style}>{body}</Pressable> : <View key={r.key} style={style}>{body}</View>;
             })}
-            {list.length > 5 ? (
-              <Pressable accessibilityRole="button" onPress={() => setAll((x) => { const n = new Set(x); if (n.has(g)) n.delete(g); else n.add(g); return n; })} style={{ paddingVertical: 10, borderTopWidth: 1, borderColor: t.c.line }}>
+            {list.length > 5 && !shut.has(g) ? (
+              <Pressable accessibilityRole="button" onPress={() => flip(setAll, g)} style={{ paddingVertical: 10, borderTopWidth: 1, borderColor: t.c.line }}>
                 <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '600', color: blocks.lime }}>{all.has(g) ? 'Show fewer' : `Show all ${list.length}`}</Text>
               </Pressable>
             ) : null}
