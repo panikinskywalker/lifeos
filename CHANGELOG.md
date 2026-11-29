@@ -7,6 +7,20 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.155 · 29 Nov 2026
+
+Merged from the travel session (`claude/serene-edison-o0lpvy`).
+
+**A new Bookings page for the trip.** A bar to jump to Stays, Tickets and Flights. Each ticket shows when booking opens, the cost, the details to copy into the booking form (one row or all at once), its links and **Mark booked**, then a 済 stamp once it's booked. Trains, buses and things to do that need booking all show here.
+
+**Days the trip app suggests.** A suggested day is its own card on that day's page, with its timed stops and a tip, plus **Use as our plan** or **Hide**.
+
+**Mark paid on a stay or a booking.** Say how much and who paid, and add it to Settle up.
+
+**What the trip app sends now comes in.** The rows to fill in on a booking form, legs already booked there, and its suggested days.
+
+**Smoother movement.** The bottom bars fade between sections, the highlight springs to the tab you tap with a light tick, and a trip's top tabs slide.
+
 ## v0.0.154 · 28 Nov 2026
 
 **A share that changes reaches Splitwise again.** When a game's share goes up after it was sent (Rushikesh's 26 Nov game: ₹133 there, ₹138 here), the Splitwise copy is made again for the new amount and the old one deleted. Before, Splitwise kept the first amount.
