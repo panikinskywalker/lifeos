@@ -31,6 +31,8 @@ export interface PersonRow {
   swOnly: boolean;
   /** Splitwise's balance in other currencies, as Splitwise keeps them (JPY 10,653); counted in swAmount at a trip's rate when one is known. */
   swOther: Record<string, number>;
+  /** Where it comes from: each group's part (a trip, Football) and what is just between you, the most first. */
+  by: Array<{ title: string; amount: number }>;
 }
 
 /** A friend's Splitwise balance in rupees: rupees, and other currencies at a trip's rate. */
@@ -68,6 +70,15 @@ export function udhariPeople(os: LifeOSContext, now = Date.now()): { owe: Person
   const c = swConfig(os);
   const debts = openDebts(os);
   const bills = billsOf(os);
+  // Each group's balances, once: a person's part in each, and what is left is just between you.
+  const groupIds = [...new Set([...debts.map((d) => d.data.groupId), ...bills.map((b) => b.data.groupId)].filter((g): g is string => !!g))];
+  const perGroup = groupIds.map((g) => ({ title: os.records.get(g)?.title ?? 'A group', amounts: new Map(balances(os, g).map((b) => [b.personId, b.amount])) }));
+  const byOf = (personId: string, amount: number) => {
+    const parts = perGroup.map((g) => ({ title: g.title, amount: g.amounts.get(personId) ?? 0 })).filter((p) => Math.abs(p.amount) >= 1);
+    const rest = Math.round((amount - parts.reduce((n, p) => n + p.amount, 0)) * 100) / 100;
+    if (Math.abs(rest) >= 1) parts.push({ title: 'Between you', amount: rest });
+    return parts.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+  };
   const row = (personId: string, amount: number): PersonRow => {
     const open = debts.filter((d) => d.data.personId === personId);
     const mine = bills.filter((b) => b.data.kind === 'spend' && parties(b).has(personId));
@@ -81,7 +92,7 @@ export function udhariPeople(os: LifeOSContext, now = Date.now()): { owe: Person
     const oldest = open[0] ? daysSince(open[0].data.date, now) : null;
     const link = c.people[personId];
     const friend = link ? c.friends.find((f) => f.id === link.sw) : undefined;
-    return { personId, name: os.records.get(personId)?.title ?? 'Someone', amount, tags, oldestDays: oldest !== null && oldest >= 14 ? oldest : null, linked: !!link, open, swAmount: signedIn && friend ? swRupees(friend, rates) : null, friendId: link?.sw ?? null, swOnly: false, swOther: friend?.other ?? {} };
+    return { personId, name: os.records.get(personId)?.title ?? 'Someone', amount, tags, oldestDays: oldest !== null && oldest >= 14 ? oldest : null, linked: !!link, open, swAmount: signedIn && friend ? swRupees(friend, rates) : null, friendId: link?.sw ?? null, swOnly: false, swOther: friend?.other ?? {}, by: byOf(personId, amount) };
   };
   const signedIn = !!c.me && !c.signedOut;
   const rates = tripRates(os);
@@ -93,7 +104,7 @@ export function udhariPeople(os: LifeOSContext, now = Date.now()): { owe: Person
       if (Math.abs(swRupees(f, rates)) < 1 && !Object.keys(f.other ?? {}).length) continue;
       const pid = Object.entries(c.people).find(([, v]) => v.sw === f.id)?.[0];
       if (pid && shown.has(pid)) continue;
-      all.push(pid ? row(pid, 0) : { personId: `sw:${f.id}`, name: f.name, amount: 0, tags: [], oldestDays: null, linked: false, open: [], swAmount: swRupees(f, rates), friendId: f.id, swOnly: true, swOther: f.other ?? {} });
+      all.push(pid ? row(pid, 0) : { personId: `sw:${f.id}`, name: f.name, amount: 0, tags: [], oldestDays: null, linked: false, open: [], swAmount: swRupees(f, rates), friendId: f.id, swOnly: true, swOther: f.other ?? {}, by: [] });
     }
   }
   const sideOf = (r: PersonRow) => r.amount || r.swAmount || 0;
@@ -201,14 +212,17 @@ export interface RecordRow {
   /** + to you, − from you. */
   amount: number;
   route: string;
+  /** The group it is in (a trip, Football), or "Between you". */
+  group: string;
 }
 
 /** What LifeOS has with one person, newest first: their shares and the Bills they are in, each with what it means for you. */
 export function personRecords(os: LifeOSContext, personId: string): RecordRow[] {
   const rows: RecordRow[] = [];
+  const groupOf = (id?: string | null) => (id ? (os.records.get(id)?.title ?? 'A group') : 'Between you');
   for (const d of os.records.query<DebtData>('debt', { filter: { and: [{ field: 'data.personId', op: 'eq', value: personId }] }, sort: [{ field: 'data.date', dir: 'desc' }] }, { limit: 40 })) {
     const toYou = d.data.kind === 'payment' ? d.data.direction === 'i_owe' : d.data.direction === 'they_owe';
-    rows.push({ key: d.id, date: d.data.date, title: d.data.kind === 'payment' ? (toYou ? 'They paid you' : 'You paid them') : d.data.reason || 'A share', sub: d.data.kind === 'payment' ? 'settled' : `${toYou ? 'owes you' : 'you owe'}${d.status === 'settled' ? ' · settled' : ''}`, amount: toYou ? d.data.amount : -d.data.amount, route: `/entity/debt/${d.id}` });
+    rows.push({ key: d.id, date: d.data.date, title: d.data.kind === 'payment' ? (toYou ? 'They paid you' : 'You paid them') : d.data.reason || 'A share', sub: d.data.kind === 'payment' ? 'settled' : `${toYou ? 'owes you' : 'you owe'}${d.status === 'settled' ? ' · settled' : ''}`, amount: toYou ? d.data.amount : -d.data.amount, route: `/entity/debt/${d.id}`, group: groupOf(d.data.groupId) });
   }
   for (const b of billsOf(os).filter((x) => parties(x).has(personId)).slice(0, 40)) {
     const owed = owedOf(b.data.amount, b.data.split);
@@ -216,7 +230,7 @@ export function personRecords(os: LifeOSContext, personId: string): RecordRow[] 
     const rate = b.data.amount ? (b.data.inr ?? b.data.amount) / b.data.amount : 1;
     // Between the two of you: what they owe you from it, less what you owe them.
     const net = paid.me && owed[personId] ? owed[personId]! : paid[personId] && owed.me ? -owed.me : b.data.kind === 'payment' ? (paid[personId] ? b.data.amount : -b.data.amount) : 0;
-    rows.push({ key: b.id, date: b.data.date, title: b.title, sub: b.data.kind === 'payment' ? 'a payback' : paid.me ? 'you paid' : paid[personId] ? 'they paid' : 'someone else paid', amount: net * rate, route: `/entity/bill/${b.id}` });
+    rows.push({ key: b.id, date: b.data.date, title: b.title, sub: b.data.kind === 'payment' ? 'a payback' : paid.me ? 'you paid' : paid[personId] ? 'they paid' : 'someone else paid', amount: net * rate, route: `/entity/bill/${b.id}`, group: groupOf(b.data.groupId) });
   }
   return rows.sort((a, b) => b.date.localeCompare(a.date));
 }
