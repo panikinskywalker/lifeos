@@ -13,7 +13,7 @@ import { useTheme } from '@ui/theme/ThemeProvider';
 import { Icon, Text, type IconName } from '@ui/kit';
 import { datesLabel, Row, RowCard, SectionHead } from './parts';
 import { openLink as openUrl } from './jp/planparts';
-import { JP_SERIF, MONO } from './jp/kit';
+import { JP_SERIF, MONO, TopTabs } from './jp/kit';
 import { FillCard } from './jp/bookparts';
 
 /**
@@ -180,18 +180,8 @@ export function FieldInput({ label, value, onChange, long, half, ...rest }: { la
 
 /** A segmented pick (raised track, white thumb). */
 export function SegPick<T extends string>({ options, value, onChange, height = 36, track = N.raised }: { options: Array<{ value: T; label: string }>; value: T; onChange: (v: T) => void; height?: number; track?: string }) {
-  return (
-    <View accessibilityRole="tablist" style={{ flexDirection: 'row', padding: 4, backgroundColor: track, borderRadius: 999 }}>
-      {options.map((o) => {
-        const on = o.value === value;
-        return (
-          <Pressable key={o.value} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={o.label} onPress={() => onChange(o.value)} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, height, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? N.white : 'transparent' }}>
-            <RNText numberOfLines={1} style={{ color: on ? N.ink : N.mid, fontSize: 14, lineHeight: 18, fontFamily: 'PlusJakartaSans_600SemiBold' }}>{o.label}</RNText>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
+  void height;
+  return <TopTabs options={options} value={value} onChange={onChange} track={track} />;
 }
 
 /** The crowd meter: five rising bars, lit up to how busy it gets. */

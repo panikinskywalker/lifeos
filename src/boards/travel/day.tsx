@@ -5,12 +5,12 @@ import type { ObjectRecord } from '@core/domain/types';
 import type { LifeOSContext } from '@core/registry/context';
 import { useLive, useOS } from '@ui/hooks';
 import { EmptyState, Screen, useToast } from '@ui/kit';
-import { connectionMargin, dayPlans, dayView, flightTrips, happeningOn, longLeg, moneyOf, nightsOf, stayNights, stepsOf, thingStatus, type FlightTrip, type OutingData, type StopData, type ThingStatus, type TravelEvent, type TripData } from '@modules/travel';
+import { connectionMargin, daySuggestion, settleSuggestion, dayPlans, dayView, flightTrips, happeningOn, longLeg, moneyOf, nightsOf, stayNights, stepsOf, thingStatus, type FlightTrip, type OutingData, type StopData, type ThingStatus, type TravelEvent, type TripData } from '@modules/travel';
 import { shortDay, shortIso, timeOf } from './parts';
 import { stopColor as stopHex } from './jp/bookparts';
 import { Btn, CardHead, type Shape, Chip, FillCard, Ico, Line, Lines, modeIcon, openUrl, P, PayChip, RoundIcon, T, Tile, useAmt } from './jp/bookparts';
 import { C, isJapan, RoundButton, TripScreen, tripRoutes } from './jp/shell';
-import { Anim, JP_SANS, JP_SERIF, MONO } from './jp/kit';
+import { Anim, JP_SANS, JP_SERIF, MONO, TopTabs } from './jp/kit';
 
 /**
  * A day of the trip (the trip template; JP-Day, JP-DayTravel): the day's
@@ -36,7 +36,8 @@ const capsDate = (iso: string) => {
 const nameOf = (e: { title: string }) => e.title.replace(/^(Stay|Ticket) · /, '');
 const clock = (s?: string) => /\d{1,2}:\d{2}/.exec(s ?? '')?.[0] ?? null;
 
-export function DayScreen({ params }: { ctx: LifeOSContext; params: Record<string, string> }) {
+export function DayScreen({ ctx, params }: { ctx: LifeOSContext; params: Record<string, string> }) {
+  const toast = useToast();
   const router = useRouter();
   const [tab, setTab] = useState<Tab>(TABS.find(([x]) => x === params.tab)?.[0] ?? 'overview');
   const d = useLive(
@@ -51,7 +52,7 @@ export function DayScreen({ params }: { ctx: LifeOSContext; params: Record<strin
       const tonight = v.checkIns[0] ?? (v.night?.stayId ? os.records.get<TravelEvent>(v.night.stayId) ?? null : null);
       const happening = happeningOn(os, trip, v.day, v.stopId);
       const people = (e: ObjectRecord<TravelEvent>) => (e.data.personIds?.length ?? 0) + 1;
-      return { trip, v, nights, here: stop(v.stopId), from: stop(v.fromStopId), plan: dayPlans(os, trip.id).get(params.day) ?? null, days, stopOn, tonight, happening, people, stopOf: stop };
+      return { trip, v, nights, here: stop(v.stopId), from: stop(v.fromStopId), plan: dayPlans(os, trip.id).get(params.day) ?? null, suggestion: daySuggestion(os, trip.id, params.day), days, stopOn, tonight, happening, people, stopOf: stop };
     },
     [params.trip, params.day],
   );
@@ -151,13 +152,7 @@ export function DayScreen({ params }: { ctx: LifeOSContext; params: Record<strin
             </RoundButton>
           </View>
         </View>
-        <View accessibilityRole="tablist" style={{ flexDirection: 'row', gap: 4, padding: 4, backgroundColor: C.tile, borderRadius: 999, overflow: 'hidden' }}>
-          {TABS.map(([k, label]) => (
-            <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: tab === k }} onPress={() => setTab(k)} style={{ justifyContent: 'center', alignItems: 'center', flexGrow: 1, flexShrink: 1, flexBasis: 0, height: 36, backgroundColor: tab === k ? C.white : 'transparent', borderRadius: 18 }}>
-              <Text style={{ color: tab === k ? C.ink : C.mid, fontSize: 13, fontFamily: 'PlusJakartaSans_700Bold' }} numberOfLines={1}>{label}</Text>
-            </Pressable>
-          ))}
-        </View>
+        <TopTabs options={TABS.map(([value, label]) => ({ value, label }))} value={tab} onChange={setTab} font={13} bold />
       </Anim>
 
       {tab === 'overview' ? (
@@ -215,6 +210,11 @@ export function DayScreen({ params }: { ctx: LifeOSContext; params: Record<strin
             </Anim>
           ) : null}
 
+          {d.suggestion ? (
+            <Anim k="jr" delay={200} style={{ minWidth: 0 }}>
+              <SuggestionCard sg={d.suggestion} hasPlan={!!d.plan} onUse={() => { const undo = settleSuggestion(ctx, trip.id, v.day, true); toast.show({ message: "Added to the day's plan", icon: 'check', undo }); }} onHide={() => { const undo = settleSuggestion(ctx, trip.id, v.day, false); toast.show({ message: 'Suggestion hidden', icon: 'check', undo }); }} />
+            </Anim>
+          ) : null}
           {d.plan ? (
             <Anim k="jr" delay={380} style={{ minWidth: 0 }}>
               <Tile gap={8}>
@@ -588,3 +588,42 @@ export function JourneyBody({ e, trip, from, to, checkOut, checkIn, amt, showSta
     </>
   );
 }
+
+/** The day the trip app suggests (案): timed stops on a line, a tip, and Use as our plan or Hide. */
+function SuggestionCard({ sg, hasPlan, onUse, onHide }: { sg: NonNullable<ReturnType<typeof daySuggestion>>; hasPlan: boolean; onUse: () => void; onHide: () => void }) {
+  return (
+    <View style={{ padding: 16, gap: 12, borderRadius: 24, backgroundColor: '#1D2233', borderWidth: 1, borderColor: 'rgba(169,196,255,0.18)' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: '#A9C4FF', alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ color: C.ink, fontSize: 18, fontFamily: JP_SERIF, fontWeight: '800' }}>案</Text>
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ color: '#A9C4FF', fontSize: 10, letterSpacing: 1.1, fontFamily: MONO }}>SUGGESTED PLAN</Text>
+          {sg.title ? <Text style={{ color: C.white, fontSize: 17, lineHeight: 22, fontFamily: 'PlusJakartaSans_700Bold' }}>{sg.title}</Text> : null}
+        </View>
+      </View>
+      <View>
+        {sg.slots.map((x, i) => (
+          <View key={i} style={{ flexDirection: 'row', gap: 12 }}>
+            <Text style={{ width: 46, paddingTop: 7, color: '#A9C4FF', fontSize: 13, fontVariant: ['tabular-nums'], fontFamily: 'PlusJakartaSans_700Bold' }}>{x.t ?? ''}</Text>
+            <View style={{ width: 10, alignItems: 'center' }}>
+              <View style={{ width: 2, height: 11, backgroundColor: i ? 'rgba(169,196,255,0.3)' : 'transparent' }} />
+              <View style={{ width: 8, height: 8, borderRadius: 4, borderWidth: 2, borderColor: '#A9C4FF', backgroundColor: '#1D2233' }} />
+              <View style={{ width: 2, flex: 1, backgroundColor: i < sg.slots.length - 1 ? 'rgba(169,196,255,0.3)' : 'transparent' }} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0, paddingVertical: 7 }}>
+              <Text style={{ color: C.white, fontSize: 14, lineHeight: 19, fontFamily: 'PlusJakartaSans_600SemiBold' }}>{x.what}</Text>
+              {x.note ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 17, fontFamily: 'PlusJakartaSans_500Medium' }}>{x.note}</Text> : null}
+            </View>
+          </View>
+        ))}
+      </View>
+      {sg.tip ? <View style={{ padding: 10, paddingHorizontal: 12, borderRadius: 14, backgroundColor: 'rgba(246,181,71,0.14)' }}><Text style={{ color: '#F6B547', fontSize: 13, lineHeight: 18, fontFamily: 'PlusJakartaSans_500Medium' }}>{sg.tip}</Text></View> : null}
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        {hasPlan ? null : <Chip label="Use as our plan" tone="lime" icon={P.check} h={36} onPress={onUse} />}
+        <Chip label="Hide" h={36} onPress={onHide} />
+      </View>
+    </View>
+  );
+}
+

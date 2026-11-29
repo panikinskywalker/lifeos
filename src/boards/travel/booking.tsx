@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { LifeOSContext } from '@core/registry/context';
 import { useLive } from '@ui/hooks';
-import { EmptyState, Screen, useToast } from '@ui/kit';
-import { moneyOf, STATUS_LABEL, statusOf, stayNights, tripBills, type BookingStatus, type StopData, type TravelEvent, type TripData } from '@modules/travel';
+import { EmptyState, Screen, Sheet, useToast } from '@ui/kit';
+import { makeBill } from '@modules/finance';
+import { markBookingPaid, moneyOf, rateFor, STATUS_LABEL, statusOf, stayNights, tripBills, type BookingStatus, type StopData, type TravelEvent, type TripData } from '@modules/travel';
 import { datesLabel, firstName, shortIso, timeOf } from './parts';
 import { Btn, CardHead, Chip, Ico, Line, Lines, openUrl, P, PayChip, StopMark, T, Tile, useAmt } from './jp/bookparts';
 import { JourneyBody, JourneyStats, StationCards } from './day';
@@ -29,6 +30,7 @@ const WAYS = ['', '', 'two ways', 'three ways', 'four ways', 'five ways', 'six w
 export function BookingScreen({ ctx, params }: { ctx: LifeOSContext; params: Record<string, string> }) {
   const router = useRouter();
   const toast = useToast();
+  const [paying, setPaying] = useState(false);
   const [showRef, setShowRef] = useState(false);
   const d = useLive(
     (os) => {
@@ -191,6 +193,7 @@ export function BookingScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
                   <Text style={{ color: C.mid, fontSize: 12, fontVariant: ['tabular-nums'], fontFamily: 'PlusJakartaSans_600SemiBold' }}>{`PAID ${amt.fmt(m.paid, m.currency)}`}</Text>
                   <Text style={{ color: C.mid, fontSize: 12, fontVariant: ['tabular-nums'], fontFamily: 'PlusJakartaSans_600SemiBold' }}>{`TO PAY ${amt.fmt(m.toPay, m.currency)}`}</Text>
                 </View>
+                {m.toPay > 0.5 && status !== 'cancelled' ? <View style={{ flexDirection: 'row' }}><Chip label="Mark paid" tone="lime" icon={P.check} h={36} onPress={() => setPaying(true)} a11y="Mark this booking paid" /></View> : null}
               </Tile>
             </Anim>
           ) : null}
@@ -291,6 +294,24 @@ export function BookingScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
           </View>
         </Anim>
       ) : null}
+      {trip ? (
+        <MarkPaid
+          visible={paying}
+          onClose={() => setPaying(false)}
+          title={e.title.replace(/^(Stay|Ticket) · /, '')}
+          left={m.toPay}
+          currency={m.currency}
+          people={[{ id: 'me', name: 'You' }, ...(e.data.personIds ?? []).map((id) => ({ id, name: firstName(ctx.records.get(id)?.title ?? 'Someone') }))]}
+          fmt={(n) => amt.fmt(n, m.currency)}
+          onSave={({ amount, payer, settle }) => {
+            const undoPaid = markBookingPaid(ctx, e.id, amount, payer);
+            const who = ['me', ...(e.data.personIds ?? [])];
+            const bill = settle ? makeBill(ctx, e.title.replace(/^(Stay|Ticket) · /, ''), { amount, currency: m.currency, rate: rateFor(trip, m.currency) ?? undefined, date: new Date().toISOString().slice(0, 10), category: kind === 'stay' ? 'stays' : 'other', split: { payers: { [payer]: amount }, method: 'equal', shares: Object.fromEntries(who.map((p) => [p, 1])) }, tripId: trip.id, groupId: trip.data.groupId, eventId: e.id }) : null;
+            setPaying(false);
+            toast.show({ message: settle ? 'Marked paid · in Settle up' : 'Marked paid', icon: 'check', undo: () => { undoPaid(); if (bill) ctx.records.delete(bill.id, 'user'); } });
+          }}
+        />
+      ) : null}
     </TripScreen>
   );
 }
@@ -314,6 +335,39 @@ function FacePile({ names }: { names: string[] }) {
         </View>
       ))}
     </View>
+  );
+}
+
+/** Mark paid (the trip app's 済 sheet): how much, who paid, and whether it goes into Settle up, split between everyone it covers. */
+function MarkPaid({ visible, onClose, title, left, currency, people, fmt, onSave }: { visible: boolean; onClose: () => void; title: string; left: number; currency: string; people: Array<{ id: string; name: string }>; fmt: (n: number) => string; onSave: (x: { amount: number; payer: string; settle: boolean }) => void }) {
+  const [amountText, setAmountText] = useState('');
+  const [payer, setPayer] = useState('me');
+  const [settle, setSettle] = useState(true);
+  const amount = Number(amountText.replace(/,/g, '')) || 0;
+  const round = (n: number) => (currency === 'JPY' ? Math.round(n) : Math.round(n * 100) / 100);
+  return (
+    <Sheet visible={visible} onClose={onClose} title={`Mark paid · ${title}`}>
+      <View style={{ gap: 14, paddingBottom: 8 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', padding: 14, borderRadius: 16, backgroundColor: 'rgba(246,181,71,0.14)' }}>
+          <Text style={{ color: '#F6B547', fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold' }}>Still to pay</Text>
+          <Text style={{ color: '#F6B547', fontSize: 22, fontVariant: ['tabular-nums'], fontFamily: 'PlusJakartaSans_800ExtraBold' }}>{fmt(left)}</Text>
+        </View>
+        <Text style={{ color: C.mid, fontSize: 12, fontFamily: 'PlusJakartaSans_600SemiBold' }}>{`AMOUNT PAID (${currency})`}</Text>
+        <TextInput value={amountText} onChangeText={setAmountText} keyboardType="decimal-pad" placeholder={String(round(left))} placeholderTextColor={C.low} style={{ height: 50, paddingHorizontal: 16, borderRadius: 16, backgroundColor: C.raised, color: C.white, fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold' }} />
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {[['All of it', left], ['Half', left / 2]].map(([l, v]) => <Chip key={String(l)} label={String(l)} h={34} onPress={() => setAmountText(String(round(Number(v))))} />)}
+        </View>
+        <Text style={{ color: C.mid, fontSize: 12, fontFamily: 'PlusJakartaSans_600SemiBold' }}>WHO PAID</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {people.map((p) => <Chip key={p.id} label={p.name} tone={payer === p.id ? 'lime' : 'raised'} h={40} onPress={() => setPayer(p.id)} />)}
+        </View>
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: settle }} onPress={() => setSettle(!settle)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 }}>
+          <View style={{ width: 22, height: 22, borderRadius: 7, alignItems: 'center', justifyContent: 'center', backgroundColor: settle ? C.lime : 'transparent', borderWidth: settle ? 0 : 1.5, borderColor: C.low }}>{settle ? <Ico p={P.check!} size={14} color={C.ink} /> : null}</View>
+          <Text style={{ flex: 1, color: C.white, fontSize: 14, lineHeight: 19, fontFamily: 'PlusJakartaSans_500Medium' }}>{`Add to Settle up, split between ${people.map((p) => p.name).join(', ')}`}</Text>
+        </Pressable>
+        <Btn title={`Mark ${fmt(amount || left)} paid`} icon={P.check} onPress={() => onSave({ amount: amount || left, payer, settle })} />
+      </View>
+    </Sheet>
   );
 }
 

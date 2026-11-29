@@ -338,7 +338,7 @@ export const openUrl = (url?: string) => (url ? Linking.openURL(url).catch(() =>
  * a field and its value, and a tap copies the value, so booking on the
  * operator's site is copy and paste.
  */
-export function FillCard({ rows, note, compact }: { rows: Array<{ k: string; v: string }>; note?: string | null; compact?: boolean }) {
+export function FillCard({ rows, note, compact, title }: { rows: Array<{ k: string; v: string }>; note?: string | null; compact?: boolean; title?: string }) {
   const [copied, setCopied] = useState<string | null>(null);
   const copy = (r: { k: string; v: string }) => {
     void Clipboard.setStringAsync(r.v).catch(() => {});
@@ -348,9 +348,11 @@ export function FillCard({ rows, note, compact }: { rows: Array<{ k: string; v: 
   return (
     <View style={{ gap: 8, padding: compact ? 12 : 14, borderRadius: compact ? 18 : 22, backgroundColor: compact ? C.raised : C.tile, borderWidth: 1, borderColor: 'rgba(215,245,92,0.25)' }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Text style={{ color: C.lime, fontSize: 11, letterSpacing: 1, fontFamily: MONO }}>WHAT TO FILL IN</Text>
+        <Text style={{ color: C.lime, fontSize: 11, letterSpacing: 1, fontFamily: MONO }}>BOOKING DETAILS · TAP A ROW TO COPY</Text>
         <View style={{ flexGrow: 1 }} />
-        <Text style={{ color: C.mid, fontSize: 11, fontFamily: 'PlusJakartaSans_500Medium' }}>tap to copy</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Copy all the booking details" onPress={() => { void Clipboard.setStringAsync([title, ...rows.map((r) => `${r.k}: ${r.v}`)].filter(Boolean).join('\n')).catch(() => {}); setCopied('*'); setTimeout(() => setCopied((c) => (c === '*' ? null : c)), 1500); }} style={({ pressed }) => ({ height: 28, paddingHorizontal: 11, borderRadius: 14, justifyContent: 'center', backgroundColor: copied === '*' ? C.lime : 'rgba(255,255,255,0.08)', transform: [{ scale: pressed ? 0.94 : 1 }] })}>
+          <Text style={{ color: copied === '*' ? C.ink : C.white, fontSize: 12, fontFamily: 'PlusJakartaSans_700Bold' }}>{copied === '*' ? 'Copied' : 'Copy all'}</Text>
+        </Pressable>
       </View>
       {rows.map((r, i) => (
         <Pressable key={`${r.k}${i}`} accessibilityRole="button" accessibilityLabel={`${r.k}: ${r.v}. Copy`} onPress={() => copy(r)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 6, borderTopWidth: i ? 1 : 0, borderTopColor: 'rgba(255,255,255,0.08)', opacity: pressed ? 0.6 : 1 })}>
