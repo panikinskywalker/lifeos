@@ -7,6 +7,26 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.154 · 28 Nov 2026
+
+**A share that changes reaches Splitwise again.** When a game's share goes up after it was sent (Rushikesh's 26 Nov game: ₹133 there, ₹138 here), the Splitwise copy is made again for the new amount and the old one deleted. Before, Splitwise kept the first amount.
+
+## v0.0.153 · 28 Nov 2026
+
+**Group cards fold away.** Tap a group's name in a person's sheet to fold it to just its name and amount; tap again to open it.
+
+## v0.0.152 · 28 Nov 2026
+
+**Each group is its own card in a person's sheet.** Japan December 2026, Football and Between you each get a card with the name and what's owed in it at the top, and the records under it, on both the LifeOS and the Splitwise side. A card shows its five newest, with **Show all** for the rest.
+
+## v0.0.151 · 28 Nov 2026
+
+**Splitwise's side of a person is grouped too.** In someone's sheet, what Splitwise has with them sits under each group's name (Japan December 2026, Between you), the same way LifeOS's records do, so you can see which group a payment belongs to.
+
+## v0.0.150 · 28 Nov 2026
+
+**See where each amount comes from.** In Udhari, someone you owe or who owes you through more than one place shows the split under their name: the trip (Japan December 2026), Football, and what's just between you. Their sheet lists your records under those headings too.
+
 ## v0.0.149 · 28 Nov 2026
 
 **A person's Splitwise lines show what is between the two of you.** In someone's sheet, a group expense on Splitwise showed what everyone in it owed you (the visa read +₹8,000 for Rushikesh); it now shows only their part (₹4,000), as LifeOS does.
