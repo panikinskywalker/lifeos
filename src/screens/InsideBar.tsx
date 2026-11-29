@@ -65,10 +65,19 @@ function InsideBar({ board, base }: { board: BoardManifest | undefined; base: st
 export function BarLayout({ board, kind }: { board: (id: string) => BoardManifest | undefined; kind: 'board' | 'module' }) {
   const t = useTheme();
   const { id } = useGlobalSearchParams<{ id: string }>();
+  const tabs = new Set(board(id ?? '')?.bar?.tabs.map((x) => x.screen) ?? []);
   return (
     <OnBar.Provider value>
       <View style={{ flex: 1, backgroundColor: t.c.bg.ground }}>
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.c.bg.ground }, animation: Platform.OS === 'android' ? 'slide_from_right' : 'default' }} />
+        {/* The board's own bar switches its sections with a quick cross-fade, as tabs do; anything else still slides in on top. */}
+        <Stack
+          screenOptions={({ route }) => {
+            const page = route.name === 'index' ? 'index' : String((route.params as { page?: string } | undefined)?.page ?? '');
+            return tabs.has(page)
+              ? { headerShown: false, contentStyle: { backgroundColor: t.c.bg.ground }, animation: 'fade', animationDuration: 180 }
+              : { headerShown: false, contentStyle: { backgroundColor: t.c.bg.ground }, animation: Platform.OS === 'android' ? 'slide_from_right' : 'default' };
+          }}
+        />
         <InsideBar board={board(id ?? '')} base={`/${kind}/${id ?? ''}`} />
       </View>
     </OnBar.Provider>

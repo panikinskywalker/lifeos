@@ -2550,6 +2550,16 @@ screens checked on the phone → overrides only where the default is wrong)
     others); a booking's page (`JP-Booking`) with its papers (Document's Booking link); journeys' links to book. The parsers fill check-in times, still
     to pay and free cancellation from the mail. Nudges (*coming up*): seats open, free cancellation ends, a
     card is charged, a check-in time is missing.
+    *Added 29 Nov, from the trip app's own Bookings (Rutvij: "what about these design changes"):* a jump bar
+    (Stays · Tickets · Flights) and, in that order, *Tickets & reservations*: To book · Booked, each a
+    ticket (its kind's colour band and a big 鉄 / 車 / 券, a perforation, when booking opens, the cost, the
+    booking details to copy, its links, Mark booked; a booked one gets the 済 stamp). A train or bus leg
+    with a way to book it, a thing to do with a booking link, and the other bookings are tickets
+    (`ticketItems` in `src/modules/travel/tickets.ts`). A stay or booking with something still to pay has
+    *Mark paid* (how much, who paid, and Add to Settle up as a Bill split between everyone it covers). A
+    day the trip app suggests shows on the day's page as *Suggested plan* (timed stops, a tip; Use as our
+    plan makes it the day's plan, Hide hides it). The trip's top tabs are one control everywhere with a
+    pill that slides to the tab you tap; the bottom bars' highlight slides too, with a light tick.
   - [x] **3. Things to do.** *Built 16 Nov (no migration; see `docs/handover/r7g-3-things.md`).* Thing to do; a stop's things (All · Planned · Want to · Ideas · Free; how busy,
     quietest time, Google Maps); events on the route (festivals and what to be aware of: closures, holidays,
     crowds, weather) with how sure and the source, and the copilot finding them for each stop's dates.

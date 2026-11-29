@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import Svg, { Circle, Defs, G, Pattern, Rect } from 'react-native-svg';
 
 /**
@@ -61,11 +62,16 @@ const ease = Easing.bezier(0.2, 0.8, 0.2, 1);
 
 /** A View that moves the way the artboard's class says (`jr` rises in, `jstamp` presses in, `jbar` grows from the left, ...). */
 export function Anim({ k, delay = 0, style, children, ...rest }: { k: AnimKind | string; delay?: number; style?: StyleProp<ViewStyle>; children?: React.ReactNode } & React.ComponentProps<typeof View>) {
-  // On a section switch the entrance shows at once (the screen itself crossfades).
-  const still = useRef(ENTRANCES.has(k) && Date.now() - tabSwitchAt < 1200).current;
-  const v = useRef(new Animated.Value(still ? 1 : 0)).current;
+  // On a section switch the entrance plays quick and close together, so the new section settles in rather than popping.
+  const quick = useRef(ENTRANCES.has(k) && Date.now() - tabSwitchAt < 1200).current;
+  const still = false;
+  const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    if (still) return;
+    if (quick) {
+      const q = Animated.timing(v, { toValue: 1, duration: 300, delay: Math.min(delay * 0.35, 180), easing: ease, useNativeDriver: native });
+      q.start();
+      return () => q.stop();
+    }
     const loop = ['jblink', 'jbreathe', 'jnudge', 'jspin', 'jpulse', 'jpulse2'].includes(k);
     const dur = k === 'jstamp' ? 500 : k === 'jbar' || k === 'jrise' ? 900 : k === 'jflip' ? 450 : k === 'jroll' ? 600 : k === 'jblink' ? 1100 : k === 'jspin' ? 1600 : k === 'jbreathe' ? 3000 : 2200;
     const start = k === 'jstamp' ? 700 : k === 'jbar' ? 250 : k === 'jrise' ? 200 : 0;
@@ -80,7 +86,7 @@ export function Anim({ k, delay = 0, style, children, ...rest }: { k: AnimKind |
     }
     a.start();
     return () => a.stop();
-  }, [k, delay, v, still]);
+  }, [k, delay, v, still, quick]);
   const flat = StyleSheet.flatten(style) ?? {};
   const base = (flat.transform as unknown[] | undefined) ?? [];
   let extra: Record<string, unknown> = {};
@@ -136,3 +142,44 @@ export function Anim({ k, delay = 0, style, children, ...rest }: { k: AnimKind |
     </Animated.View>
   );
 }
+
+/**
+ * The trip's top tabs (Map · Line · Days, Checklist · Packing · Docs, Budget ·
+ * Settle up, a day's four): one size everywhere (a 44 track, 36 tabs, 14
+ * semibold), equal widths, and a white pill that springs to the tab you tap
+ * with a light tick, instead of each screen drawing its own.
+ */
+export function TopTabs<T extends string>({ options, value, onChange, track = '#1A1A1E', pill = '#F5F5F7', ink = '#0B0B0D', mid = 'rgba(245,245,247,0.6)', h = 36, font = 14, bold }: { options: Array<{ value: T; label: string }>; value: T; onChange: (v: T) => void; track?: string; pill?: string; ink?: string; mid?: string; h?: number; font?: number; bold?: boolean }) {
+  const [w, setW] = useState(0);
+  const at = Math.max(0, options.findIndex((o) => o.value === value));
+  const x = useRef(new Animated.Value(at)).current;
+  useEffect(() => {
+    Animated.spring(x, { toValue: at, useNativeDriver: native, speed: 20, bounciness: 6 }).start();
+  }, [at, x]);
+  const seg = w ? (w - 8) / options.length : 0;
+  return (
+    <View accessibilityRole="tablist" onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ flexDirection: 'row', padding: 4, backgroundColor: track, borderRadius: 999 }}>
+      {seg ? <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 4, top: 4, width: seg, height: h, borderRadius: 999, backgroundColor: pill, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, seg] }) }] }} /> : null}
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            accessibilityLabel={o.label}
+            onPress={() => {
+              if (on) return;
+              if (Platform.OS !== 'web') void Haptics.selectionAsync().catch(() => {});
+              onChange(o.value);
+            }}
+            style={({ pressed }) => ({ flexGrow: 1, flexShrink: 1, flexBasis: 0, height: h, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: !seg && on ? pill : 'transparent', transform: [{ scale: pressed ? 0.96 : 1 }] })}
+          >
+            <Text numberOfLines={1} style={{ color: on ? ink : mid, fontSize: font, lineHeight: font + 4, fontFamily: bold ? 'PlusJakartaSans_700Bold' : 'PlusJakartaSans_600SemiBold' }}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+

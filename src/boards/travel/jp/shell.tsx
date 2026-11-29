@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useSyncExternalStore } from 'react';
-import { Pressable, ScrollView, Text, View, type ScrollViewProps } from 'react-native';
+import React, { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
+import * as Haptics from 'expo-haptics';
+import { Animated, Platform, Pressable, ScrollView, Text, View, type ScrollViewProps } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -232,6 +233,16 @@ const TABS: Array<{ key: Exclude<TripTab, null>; label: string; short: string; i
   { key: 'prep', short: 'Prep', label: 'Prep', icon: (c: string) => <Icon size={21} color={c} d={['m3 17 2 2 4-4', 'm3 7 2 2 4-4', 'M13 6h8', 'M13 12h8', 'M13 18h8']} /> },
 ];
 
+/** The lime pill behind the trip bar's tabs: it springs to the tab you tap. */
+function TabPill({ at }: { at: number }) {
+  const x = useRef(new Animated.Value(Math.max(0, at))).current;
+  useEffect(() => {
+    if (at >= 0) Animated.spring(x, { toValue: at, useNativeDriver: Platform.OS !== 'web', speed: 18, bounciness: 7 }).start();
+  }, [at, x]);
+  if (at < 0) return null;
+  return <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 5, top: 5, width: 50, height: 52, borderRadius: 26, backgroundColor: C.lime, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 53] }) }] }} />;
+}
+
 /** The trip bar, floating at the bottom: five sections and the copilot. */
 export function TripBar({ tripId, active }: { tripId: string; active: TripTab }) {
   const router = useRouter();
@@ -246,10 +257,11 @@ export function TripBar({ tripId, active }: { tripId: string; active: TripTab })
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: Math.max(20, insets.bottom + 8), paddingHorizontal: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
       <View accessibilityRole="tablist" style={{ flexDirection: 'row', alignItems: 'center', gap: 3, padding: 5, backgroundColor: C.tile, borderWidth: 1, borderColor: C.line, borderRadius: 999, boxShadow: '0 12px 30px rgba(0,0,0,0.5)' }}>
+        <TabPill at={TABS.findIndex((t) => t.key === active)} />
         {TABS.map((t) => {
           const on = t.key === active;
           return (
-            <Pressable key={t.key} accessibilityRole="tab" accessibilityLabel={t.label} accessibilityState={{ selected: on }} onPress={() => go(t.key)} style={({ pressed }) => ({ width: 50, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: on ? C.lime : 'transparent', transform: [{ scale: pressed ? 0.94 : 1 }] })}>
+            <Pressable key={t.key} accessibilityRole="tab" accessibilityLabel={t.label} accessibilityState={{ selected: on }} onPress={() => { if (Platform.OS !== 'web') void Haptics.selectionAsync().catch(() => {}); go(t.key); }} style={({ pressed }) => ({ width: 50, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', gap: 2, transform: [{ scale: pressed ? 0.9 : 1 }] })}>
               {typeof t.icon === 'function' ? t.icon(on ? C.ink : C.mid) : t.icon}
               {/* The word under each icon: the sections are found by name, not guessed from a glyph. */}
               <Text numberOfLines={1} style={{ color: on ? C.ink : C.mid, fontSize: 9.5, lineHeight: 12, letterSpacing: -0.1, fontFamily: 'PlusJakartaSans_700Bold' }}>{t.short}</Text>
@@ -331,7 +343,7 @@ export function goTrip(router: { push: (r: never) => void; navigate?: (r: never)
 }
 
 /** A trip screen: the page scrolls under the header; the trip bar floats at the bottom. */
-export function TripScreen({ tripId, active, children, scroll = true, bar: wantBar = true, contentGap = 12, scrollProps }: { tripId: string; active: TripTab; children: React.ReactNode; scroll?: boolean; bar?: boolean; contentGap?: number; scrollProps?: ScrollViewProps }) {
+export function TripScreen({ tripId, active, children, scroll = true, bar: wantBar = true, contentGap = 12, scrollProps, scrollRef }: { tripId: string; active: TripTab; children: React.ReactNode; scroll?: boolean; bar?: boolean; contentGap?: number; scrollProps?: ScrollViewProps; scrollRef?: React.Ref<ScrollView> }) {
   const insets = useSafeAreaInsets();
   // Inside the trip's host the bar is the host's own, drawn once over every section.
   const host = useContext(TripHostContext);
@@ -342,7 +354,7 @@ export function TripScreen({ tripId, active, children, scroll = true, bar: wantB
   return (
     <View style={{ flex: 1, backgroundColor: C.ink }}>
       {scroll ? (
-        <ScrollView {...scrollProps} contentContainerStyle={pad} showsVerticalScrollIndicator={false}>
+        <ScrollView ref={scrollRef} {...scrollProps} contentContainerStyle={pad} showsVerticalScrollIndicator={false}>
           {children}
         </ScrollView>
       ) : (

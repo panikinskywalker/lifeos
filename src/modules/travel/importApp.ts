@@ -1,3 +1,4 @@
+import { bus } from '@core/events/bus';
 import type { ObjectRecord } from '@core/domain/types';
 import type { LifeOSContext } from '@core/registry/context';
 import type { Happening, OutingData, OutingKind, StopData, TripData } from './types';
@@ -95,6 +96,59 @@ function personFor(os: LifeOSContext, name: string): string | null {
 }
 
 /** Upsert an Event by its source key, linked *part of* the trip. */
+/** A booking form's rows ("From", "Date", "Passengers"…), as the app keeps them: a list, or that list written out as text. */
+export function fillRows(x: unknown): Array<{ k: string; v: string }> | undefined {
+  let list: unknown = x;
+  if (typeof x === 'string') {
+    try {
+      list = JSON.parse(x);
+    } catch {
+      // Written the Python way ({'k': 'From', 'v': "Busta Shinjuku"}): read each pair.
+      list = [...x.matchAll(/\{\s*['"]k['"]\s*:\s*(['"])(.*?)\1\s*,\s*['"]v['"]\s*:\s*(['"])(.*?)\3\s*\}/g)].map((m) => ({ k: m[2], v: m[4] }));
+    }
+  }
+  if (!Array.isArray(list)) return undefined;
+  const rows = list.filter((r): r is { k: unknown; v: unknown } => !!r && typeof r === 'object').map((r) => ({ k: String(r.k ?? '').trim(), v: String(r.v ?? '').trim() })).filter((r) => r.k && r.v);
+  return rows.length ? rows : undefined;
+}
+
+/** A day the trip app suggests: a title, timed slots (each maybe a thing to do), and a tip. */
+export interface DaySuggestion {
+  title?: string;
+  tip?: string;
+  slots: Array<{ t?: string; what: string; note?: string }>;
+  /** Used as the plan, or hidden. */
+  hidden?: boolean;
+}
+const suggestKey = (tripId: string) => `travel.suggest.${tripId}`;
+/** The day's suggested plan, unless used or hidden. */
+export function daySuggestion(os: LifeOSContext, tripId: string, day: string): DaySuggestion | null {
+  const sg = os.settings.get<Record<string, DaySuggestion>>(suggestKey(tripId), {})[day];
+  return sg && !sg.hidden && sg.slots.length ? sg : null;
+}
+/** Use a suggestion as the day's plan (or only hide it). Gives back an undo. */
+export function settleSuggestion(os: LifeOSContext, tripId: string, day: string, use: boolean): () => void {
+  const all = os.settings.get<Record<string, DaySuggestion>>(suggestKey(tripId), {});
+  const sg = all[day];
+  if (!sg) return () => {};
+  os.settings.set(suggestKey(tripId), { ...all, [day]: { ...sg, hidden: true } });
+  bus.emit('data.changed', { table: 'settings', id: suggestKey(tripId) });
+  const fact = use ? os.facts.add({ text: suggestionText(sg)!, subjectId: tripId, source: 'user', sourceRef: `suggested:day:${day}`, statedAt: Date.parse(`${day}T12:00:00`) }) : null;
+  return () => {
+    if (fact) os.facts.forget(fact.id);
+    os.settings.set(suggestKey(tripId), { ...os.settings.get<Record<string, DaySuggestion>>(suggestKey(tripId), {}), [day]: sg });
+    bus.emit('data.changed', { table: 'settings', id: suggestKey(tripId) });
+  };
+}
+
+/** A day the app suggests (a title, timed slots, a tip), as plan lines. */
+export function suggestionText(x: unknown): string | undefined {
+  if (!x || typeof x !== 'object') return undefined;
+  const s = x as { title?: unknown; tip?: unknown; slots?: Array<{ t?: unknown; what?: unknown; note?: unknown }> };
+  const lines = [typeof s.title === 'string' ? s.title : null, ...(Array.isArray(s.slots) ? s.slots.map((o) => [o.t, o.what].filter((v) => typeof v === 'string' && v).join('  ') + (typeof o.note === 'string' && o.note ? ` · ${o.note}` : '')) : []), typeof s.tip === 'string' ? s.tip : null].filter((l): l is string => !!l && !!l.trim());
+  return lines.length ? lines.join('\n') : undefined;
+}
+
 function upsertEvent(os: LifeOSContext, tripId: string, key: string, title: string, data: Record<string, unknown>): void {
   const same = bySourceKey(os, 'event', key);
   const full = { ...data, source: 'tripapp', sourceKey: key };
@@ -197,7 +251,10 @@ export function importTripApp(os: LifeOSContext, snap: TripAppSnapshot, opts: { 
         fromStopId: stopOf.get(String(l.fromId ?? '')),
         toStopId: stopOf.get(String(l.toId ?? '')),
         mode: str(l.mode)?.toLowerCase(),
-        plan: PLAN[String(l.status)] ?? undefined,
+        // Ticked booked in the app; or booked here (Mark booked) and not changed there since.
+        plan: l.booked === true ? 'booked' : !str(l.bookedAt) && bySourceKey<{ plan?: string }>(os, 'event', `${tripKey}:leg:${l.id}`)?.data.plan === 'booked' ? 'booked' : PLAN[String(l.status)] ?? undefined,
+        fill: fillRows(l.fill),
+        fillNote: str(l.fillNote),
         fare: num(l.costPP),
         currency: str(l.costCur),
         estimate: l.estimate === true,
@@ -228,7 +285,7 @@ export function importTripApp(os: LifeOSContext, snap: TripAppSnapshot, opts: { 
       const kind = KIND[String(x.kind)] ?? 'see';
       const lat = num(x.lat), lng = num(x.lon);
       const placeId = lat != null && lng != null ? placeFor(os, title, { kind: kind === 'eat' ? 'restaurant' : kind === 'shop' ? 'shop' : 'other', coordinates: { lat, lng } }) ?? undefined : undefined;
-      upsertThing(`${tripKey}:thing:${x.id}`, title, { kind, stopId: stopOf.get(String(x.place ?? '')), placeId, cost: num(x.cost), day: str(x.day), crowd: num(x.crowd), quietest: str(x.quietest), notes: str(x.note), book: Array.isArray(x.book) ? (x.book as Array<{ label?: unknown; url?: unknown }>).filter((b) => str(b.url)).map((b) => ({ label: str(b.label) ?? 'Book', url: str(b.url)! })) : undefined, suggested: x.suggested === true }, TSTATUS[String(x.status)] ?? 'idea');
+      upsertThing(`${tripKey}:thing:${x.id}`, title, { kind, stopId: stopOf.get(String(x.place ?? '')), placeId, cost: num(x.cost), day: str(x.day), crowd: num(x.crowd), quietest: str(x.quietest), notes: str(x.note), book: Array.isArray(x.book) ? (x.book as Array<{ label?: unknown; url?: unknown }>).filter((b) => str(b.url)).map((b) => ({ label: str(b.label) ?? 'Book', url: str(b.url)! })) : undefined, fill: fillRows(x.fill), fillNote: str(x.fillNote), ...(x.booked === true ? { booked: true } : {}), suggested: x.suggested === true }, TSTATUS[String(x.status)] ?? 'idea');
       out.things++;
     }
     for (const x of snap.events ?? []) {
@@ -296,7 +353,11 @@ export function importTripApp(os: LifeOSContext, snap: TripAppSnapshot, opts: { 
 
     // Each day's plan, as a Fact on the trip dated that day.
     const facts = os.facts.list({ subjectId: trip.id, limit: 1000 });
+    const suggestions: Record<string, DaySuggestion> = { ...os.settings.get<Record<string, DaySuggestion>>(suggestKey(trip.id), {}) };
     for (const d of snap.days ?? []) {
+      // The day the app suggests is kept apart, for the day page's Suggested plan card.
+      const sg = d.suggestion as DaySuggestion | undefined;
+      if (sg && Array.isArray(sg.slots) && sg.slots.length && /^\d{4}-\d{2}-\d{2}$/.test(d.id)) suggestions[d.id] = { title: sg.title, tip: sg.tip, slots: sg.slots.map((x) => ({ t: x.t, what: String(x.what ?? ''), note: x.note })).filter((x) => x.what), hidden: sg.hidden === true || suggestions[d.id]?.hidden };
       const plan = str(d.plan);
       if (!plan || !/^\d{4}-\d{2}-\d{2}$/.test(d.id)) continue;
       const ref = `${tripKey}:day:${d.id}`;
@@ -306,6 +367,7 @@ export function importTripApp(os: LifeOSContext, snap: TripAppSnapshot, opts: { 
       os.facts.add({ text: plan, subjectId: trip.id, source: 'user', sourceRef: ref, statedAt: appTimeAt(d.id, '12:00') });
       out.days++;
     }
+    os.settings.set(suggestKey(trip.id), suggestions);
   });
   return out;
 }

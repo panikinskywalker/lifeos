@@ -7,7 +7,8 @@ import { TABS } from '../../src/screens/InsideBar';
 export default function TabsLayout() {
   return (
     <Tabs
-      screenOptions={{ headerShown: false }}
+      // A tap on the bar cross-fades in place: one app, not a new page sliding over.
+      screenOptions={{ headerShown: false, animation: 'fade' }}
       tabBar={({ state, navigation }) => (
         <BottomBar
           items={TABS}

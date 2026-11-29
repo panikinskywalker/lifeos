@@ -11,7 +11,7 @@ import { useLive } from '@ui/hooks';
 import { useToast } from '@ui/kit';
 import { BILL_CATEGORIES, makeBill, type BillData } from '@modules/finance';
 import { billInrOf, byCategory, CATEGORY_LABEL, categoryLines, costByDay, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
-import { Anim, bgImage, MONO } from './jp/kit';
+import { Anim, bgImage, MONO, TopTabs } from './jp/kit';
 import { C, FACE, money, symOf, TripHeader, TripScreen, tripRoutes, useMoneyUnit, useShow, goTrip } from './jp/shell';
 
 /**
@@ -120,19 +120,8 @@ export function Face({ name, color, size = 26, font }: { name: string; color: st
 }
 
 /** The artboards' segmented control. */
-export function Seg<T extends string>({ options, value, onChange, bg = C.tile, h = 32, font = 14, on: onBg = C.white, bold }: { options: Array<{ value: T; label: string }>; value: T; onChange: (v: T) => void; bg?: string; h?: number; font?: number; on?: string; bold?: boolean }) {
-  return (
-    <View accessibilityRole="tablist" style={{ flexDirection: 'row', padding: 4, backgroundColor: bg, borderRadius: 999 }}>
-      {options.map((o) => {
-        const on = o.value === value;
-        return (
-          <Pressable key={o.value} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onChange(o.value)} style={{ justifyContent: 'center', alignItems: 'center', flexGrow: 1, flexShrink: 1, flexBasis: 0, height: h, backgroundColor: on ? onBg : 'transparent', borderRadius: 999 }}>
-            <Text numberOfLines={1} style={{ color: on ? C.ink : C.mid, fontSize: font, lineHeight: font + 4, fontFamily: bold ? F.b : F.s }}>{o.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
+export function Seg<T extends string>({ options, value, onChange, bg = C.tile, h = 36, font = 14, on: onBg = C.white, bold }: { options: Array<{ value: T; label: string }>; value: T; onChange: (v: T) => void; bg?: string; h?: number; font?: number; on?: string; bold?: boolean }) {
+  return <TopTabs options={options} value={value} onChange={onChange} track={bg} pill={onBg} h={Math.max(h, 36)} font={font} bold={bold} />;
 }
 
 /** A small rounded tag (To pay, Expense, Settlement). */

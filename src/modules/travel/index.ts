@@ -22,6 +22,7 @@ export * from './weather';
 export * from './overview';
 export * from './today';
 export * from './planview';
+export * from './tickets';
 export * from './search';
 export * from './copilot';
 export * from './travelhome';

@@ -14,7 +14,7 @@ import {
   type ClothesKind, type Deadline, type PackingList, type Paper, type ShelfTile, type TaskLike, type TripData,
 } from '@modules/travel';
 import { companions, plural } from './parts';
-import { Anim, bgImage, JP_SANS, MONO } from './jp/kit';
+import { Anim, bgImage, JP_SANS, MONO, TopTabs } from './jp/kit';
 import { C, DotMatrix, Faces, FACE, money, TripHeader, TripScreen, isJapan, tripRoutes, goTrip } from './jp/shell';
 import { Ico, saveOfflineCopy, shareText, type IcoName } from './jp/search';
 import { hear } from './jp/listen';
@@ -122,15 +122,7 @@ function Spinner({ color = C.ink }: { color?: string }) {
 }
 
 function Tabs({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
-  return (
-    <View accessibilityRole="tablist" style={{ flexDirection: 'row', padding: 4, backgroundColor: C.tile, borderRadius: 999 }}>
-      {(['checklist', 'packing', 'docs'] as const).map((t) => (
-        <Pressable key={t} accessibilityRole="tab" accessibilityState={{ selected: tab === t }} onPress={() => onChange(t)} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, height: 32, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: tab === t ? C.white : 'transparent' }}>
-          <Text numberOfLines={1} style={{ color: tab === t ? C.ink : C.mid, fontSize: 14, lineHeight: 18, fontFamily: F.semi }}>{t === 'checklist' ? 'Checklist' : t === 'packing' ? 'Packing' : 'Docs'}</Text>
-        </Pressable>
-      ))}
-    </View>
-  );
+  return <TopTabs options={[{ value: 'checklist' as Tab, label: 'Checklist' }, { value: 'packing' as Tab, label: 'Packing' }, { value: 'docs' as Tab, label: 'Docs' }]} value={tab} onChange={onChange} />;
 }
 
 /* ------------------------------------------------------------------ */

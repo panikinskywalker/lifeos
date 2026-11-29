@@ -1,15 +1,16 @@
-import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import React, { useRef } from 'react';
+import { Pressable, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { ObjectRecord } from '@core/domain/types';
 import type { LifeOSContext } from '@core/registry/context';
 import { useLive } from '@ui/hooks';
 import { EmptyState, Screen, useToast } from '@ui/kit';
-import { dayMonth, flightTrips, isoOf, legChip, legTimes, missingCheckIn, serviceName, tripJourneys, moneyOf, overlappingStays, statusOf, stayMoney, stopsOf, tripFlights, tripOthers, tripStays, tripTickets, type FlightTrip, type StopData, type TravelEvent, type TripData } from '@modules/travel';
+import { flightTrips, missingCheckIn, ticketItems, moneyOf, overlappingStays, statusOf, stayMoney, stopsOf, tripFlights, tripOthers, tripStays, tripTickets, type FlightTrip, type StopData, type TravelEvent, type TripData } from '@modules/travel';
 import { firstName, shortDay, shortIso, timeOf } from './parts';
 import { C, FACE, isJapan, TripHeader, TripScreen, tripRoutes } from './jp/shell';
 import { Anim, MONO } from './jp/kit';
-import { AskRow, Btn, CardHead, Chip, Ico, LedBoard, Line, Lines, modeIcon, P, PayChip, RoundIcon, StopMark, T, Tile, useAmt } from './jp/bookparts';
+import { JumpBar, TicketsSection } from './jp/tickets';
+import { AskRow, Btn, CardHead, Chip, Ico, LedBoard, Line, P, PayChip, RoundIcon, StopMark, T, Tile, useAmt } from './jp/bookparts';
 
 /**
  * Bookings (the trip template; JP-Bookings): the next flight on the platform
@@ -31,6 +32,8 @@ const shortCity = (s: string) => s.replace(/\b(international|intl\.?|airport)\b/
 
 export function BookingsScreen({ ctx, params }: { ctx: LifeOSContext; params: Record<string, string> }) {
   const router = useRouter();
+  const scroller = useRef<ScrollView>(null);
+  const marks = useRef<Record<string, number>>({});
   const toast = useToast();
   const d = useLive(
     (os) => {
@@ -41,9 +44,7 @@ export function BookingsScreen({ ctx, params }: { ctx: LifeOSContext; params: Re
       const tickets = tripTickets(os, trip.id)
         .filter((e) => statusOf(e) !== 'cancelled')
         .map((e) => ({ e, who: (e.data.personIds ?? []).map((id) => name(id)).filter((x): x is string => !!x)[0] ?? 'You', payer: name(e.data.paidBy) }));
-      return { trip, stops: new Map(all.map((s) => [s.id, s])), airports: all.filter((s) => s.data.kind === 'airport'), stays: tripStays(os, trip.id), tickets, flights: tripFlights(os, trip.id), others: tripOthers(os, trip.id),
-        // Trains and buses between the stops (flights are above), by day.
-        journeys: tripJourneys(os, trip.id).filter((e) => statusOf(e) !== 'cancelled' && e.data.startAt && !/plane|flight|fly/i.test(e.data.mode ?? '')).sort((a, b) => a.data.startAt! - b.data.startAt!) };
+      return { trip, stops: new Map(all.map((s) => [s.id, s])), airports: all.filter((s) => s.data.kind === 'airport'), stays: tripStays(os, trip.id), tickets, flights: tripFlights(os, trip.id), others: tripOthers(os, trip.id), tickets2: ticketItems(os, trip) };
     },
     [params.trip],
   );
@@ -69,40 +70,12 @@ export function BookingsScreen({ ctx, params }: { ctx: LifeOSContext; params: Re
   const next = ways.find((w) => w.departAt >= now - 3_600_000) ?? null;
   const going = ways[0] ?? null;
   const home = ways.length > 1 ? ways[ways.length - 1]! : null;
-  // Trains and buses between the stops: first on the page while one can be booked now (they sell out), else after the flights.
-  const trainRows = d.journeys.map((e) => ({ e, chip: legChip(e, now) }));
-  const bookNow = trainRows.some((r) => r.chip.kind === 'open');
-  const trains = d.journeys.length ? (() => {
-    const rows = trainRows;
-    const count = (k: string) => rows.filter((r) => r.chip.kind === k).length;
-    const sub = [count('open') ? `${count('open')} to book now` : null, count('seats') ? `${count('seats')} open later` : null, count('booked') ? `${count('booked')} booked` : null].filter(Boolean).join(' · ') || 'nothing to book';
-    const where = (id?: string) => (id ? d.stops.get(id)?.title : undefined);
-    return (
-      <Tile>
-        <CardHead title="Trains and buses" sub={sub} />
-        <Lines>
-          {rows.map(({ e, chip }) => {
-            const from = where(e.data.fromStopId), to = where(e.data.toStopId);
-            const service = serviceName(e.data.bookNote, e.data.mode);
-            const today = chip.label === `seats open ${dayMonth(isoOf(now))}`;
-            const tone = chip.kind === 'open' ? 'coral' : chip.kind === 'seats' ? 'yellow' : chip.kind === 'booked' ? 'lime' : 'raised';
-            const label = chip.kind === 'open' ? 'Book now' : chip.kind === 'seats' ? (today ? 'opens today' : chip.label.replace('seats open', 'opens')) : chip.kind === 'booked' ? 'Booked' : 'No booking';
-            return (
-              <Line
-                key={e.id}
-                icon={modeIcon(e.data.mode)}
-                color={chip.kind === 'open' ? '#FF8A7A' : chip.kind === 'booked' ? C.lime : C.mid}
-                title={from && to ? `${from} → ${to}` : e.title}
-                sub={[shortDay(e.data.startAt!), service || null, legTimes(e) || null].filter(Boolean).join(' · ')}
-                right={<Chip label={label} tone={tone} />}
-                onPress={() => router.push(tripRoutes.day(trip.id, isoOf(e.data.startAt!), 'travel'))}
-              />
-            );
-          })}
-        </Lines>
-      </Tile>
-    );
-  })() : null;
+  // Everything still to book (trains, buses, things, other bookings), and where each part starts, for the jump bar.
+  const tickets = d.tickets2;
+  const jump = (key: string) => scroller.current?.scrollTo({ y: Math.max(0, (marks.current[key] ?? 0) - 12), animated: true });
+  const at = (key: string) => (e: LayoutChangeEvent) => {
+    marks.current[key] = e.nativeEvent.layout.y;
+  };
   const asks = [missing.length ? 'Find missing check-in times' : null, 'What’s still to pay?', 'Cancellation deadlines'].filter((x): x is string => !!x);
 
   // What is left to pay at the stays, in ₹ when every currency converts (else the main one as it is).
@@ -122,14 +95,77 @@ export function BookingsScreen({ ctx, params }: { ctx: LifeOSContext; params: Re
   const needs = overlaps.length + cancelled.length;
 
   return (
-    <TripScreen tripId={trip.id} active="bookings">
+    <TripScreen tripId={trip.id} active="bookings" scrollRef={scroller}>
       <TripHeader trip={trip} label="Bookings" />
       <Anim k="jr" delay={110} style={{ minWidth: 0 }}>
         <AskRow tripId={trip.id} asks={asks} />
       </Anim>
 
-      {trains && bookNow ? trains : null}
+      <JumpBar items={[{ key: 'stays', mark: '宿', label: 'Stays', n: listed.length }, { key: 'tickets', mark: '券', label: 'Tickets', n: tickets.filter((x) => !x.booked).length }, { key: 'flights', mark: '空', label: 'Flights', n: ways.length }]} onJump={jump} />
 
+      <View onLayout={at('stays')} style={{ gap: 12 }}>
+      <Tile>
+        <CardHead title="Stays" sub={listed.length ? [`${confirmed} confirmed`, listed.length - confirmed ? `${listed.length - confirmed} not yet` : null, missing.length ? `${missing.length} without a check-in time` : null].filter(Boolean).join(' · ') : 'none yet'} />
+        {curs.length ? (
+          <>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12, minWidth: 0 }}>
+              <View style={{ flexDirection: 'column', gap: 4, minWidth: 0, flexShrink: 1 }}>
+                <Text style={T.caps}>TO PAY AT THE STAYS</Text>
+                <Text style={{ color: C.white, fontSize: 30, lineHeight: 31, letterSpacing: -1, fontVariant: ['tabular-nums'], fontFamily: 'PlusJakartaSans_700Bold' }} numberOfLines={1}>{amt.fmt(toPay, stayCur)}</Text>
+              </View>
+              <View style={{ flexGrow: 1 }} />
+              <View style={{ flexDirection: 'column', alignItems: 'flex-end', minWidth: 0 }}>
+                {amt.alt(toPay, stayCur) ? <Text style={{ color: C.white, fontSize: 14, lineHeight: 18, fontVariant: ['tabular-nums'], fontFamily: 'PlusJakartaSans_700Bold' }}>{amt.alt(toPay, stayCur)}</Text> : null}
+                <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: 'PlusJakartaSans_500Medium' }}>{paid + toPay > 0 ? `${Math.round((paid / (paid + toPay)) * 100)}% paid` : ''}</Text>
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 3 }}>
+              <Anim k="jbar" style={{ flexGrow: Math.max(0.015, paid / Math.max(1, paid + toPay)), flexShrink: 1, flexBasis: 0, height: 8, backgroundColor: C.lime, borderRadius: 8 }} />
+              <View style={{ flexGrow: Math.max(0.015, toPay / Math.max(1, paid + toPay)), flexShrink: 1, flexBasis: 0, height: 8, backgroundColor: '#303036', borderRadius: 8 }} />
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minWidth: 0 }}>
+              <Text style={[T.mono, { color: C.lime }]}>PAID {amt.fmt(paid, stayCur)}</Text>
+              <Text style={T.mono}>UNPAID {amt.fmt(toPay, stayCur)}</Text>
+            </View>
+          </>
+        ) : null}
+      </Tile>
+
+      {listed.length ? (
+        <View style={{ flexDirection: 'column', gap: 8, minWidth: 0 }}>
+          {listed.map((e, i) => {
+            const stop = e.data.stopId ? d.stops.get(e.data.stopId) : undefined;
+            const m = moneyOf(e);
+            const planned = statusOf(e) === 'planned';
+            return (
+              <Anim key={e.id} k="jr" delay={200 + i * 40} style={{ minWidth: 0 }}>
+                <Pressable accessibilityRole="button" accessibilityLabel={e.title.replace(/^Stay · /, '')} onPress={() => open(e.id)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 66, paddingVertical: 10, paddingHorizontal: 14, backgroundColor: C.tile, borderRadius: 22, opacity: pressed ? 0.8 : planned ? 0.72 : 1 })}>
+                  {stop ? <StopMark stop={stop} look={look} /> : <View style={{ justifyContent: 'center', alignItems: 'center', width: 44, height: 44, borderRadius: 22, backgroundColor: C.raised }}><Ico p={P.bed!} size={18} color={C.mid} /></View>}
+                  <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
+                    <Text style={{ color: C.white, fontSize: 15, lineHeight: 20, fontFamily: 'PlusJakartaSans_600SemiBold' }} numberOfLines={1}>{e.title.replace(/^Stay · /, '')}</Text>
+                    <Text style={{ color: C.mid, fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular' }} numberOfLines={1}>
+                      {`${shortDay(e.data.startAt!)}${e.data.endAt ? `–${shortDay(e.data.endAt)}` : ''} · `}
+                      {e.data.checkIn?.trim() ? `check-in ${/^\d/.test(e.data.checkIn) ? `from ${e.data.checkIn}` : e.data.checkIn}` : <Text style={{ color: '#FFB547' }}>check-in time missing</Text>}
+                    </Text>
+                  </View>
+                  <View style={{ flexDirection: 'column', alignItems: 'flex-end', flexShrink: 0, gap: 4 }}>
+                    {m.total != null ? <Text style={{ color: C.white, fontSize: 15, fontVariant: ['tabular-nums'], fontFamily: 'PlusJakartaSans_700Bold' }}>{amt.fmt(m.toPay > 0.5 ? m.toPay : m.total, m.currency)}</Text> : null}
+                    <PayChip e={e} />
+                  </View>
+                </Pressable>
+              </Anim>
+            );
+          })}
+        </View>
+      ) : null}
+
+      </View>
+
+      <View onLayout={at('tickets')}>
+        <TicketsSection trip={trip} items={tickets} />
+      </View>
+
+      <View onLayout={at('flights')} style={{ gap: 12 }}>
       {next ? <NextFlight w={next} delay={170} onPress={() => router.push(`/entity/event/${next.legs[0]!.e.id}` as never)} /> : null}
 
       {ways.length || d.tickets.length ? (
@@ -186,62 +222,7 @@ export function BookingsScreen({ ctx, params }: { ctx: LifeOSContext; params: Re
         </Anim>
       ) : null}
 
-      {trains && !bookNow ? trains : null}
-
-      <Tile>
-        <CardHead title="Stays" sub={listed.length ? [`${confirmed} confirmed`, listed.length - confirmed ? `${listed.length - confirmed} not yet` : null, missing.length ? `${missing.length} without a check-in time` : null].filter(Boolean).join(' · ') : 'none yet'} />
-        {curs.length ? (
-          <>
-            <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12, minWidth: 0 }}>
-              <View style={{ flexDirection: 'column', gap: 4, minWidth: 0, flexShrink: 1 }}>
-                <Text style={T.caps}>TO PAY AT THE STAYS</Text>
-                <Text style={{ color: C.white, fontSize: 30, lineHeight: 31, letterSpacing: -1, fontVariant: ['tabular-nums'], fontFamily: 'PlusJakartaSans_700Bold' }} numberOfLines={1}>{amt.fmt(toPay, stayCur)}</Text>
-              </View>
-              <View style={{ flexGrow: 1 }} />
-              <View style={{ flexDirection: 'column', alignItems: 'flex-end', minWidth: 0 }}>
-                {amt.alt(toPay, stayCur) ? <Text style={{ color: C.white, fontSize: 14, lineHeight: 18, fontVariant: ['tabular-nums'], fontFamily: 'PlusJakartaSans_700Bold' }}>{amt.alt(toPay, stayCur)}</Text> : null}
-                <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: 'PlusJakartaSans_500Medium' }}>{paid + toPay > 0 ? `${Math.round((paid / (paid + toPay)) * 100)}% paid` : ''}</Text>
-              </View>
-            </View>
-            <View style={{ flexDirection: 'row', gap: 3 }}>
-              <Anim k="jbar" style={{ flexGrow: Math.max(0.015, paid / Math.max(1, paid + toPay)), flexShrink: 1, flexBasis: 0, height: 8, backgroundColor: C.lime, borderRadius: 8 }} />
-              <View style={{ flexGrow: Math.max(0.015, toPay / Math.max(1, paid + toPay)), flexShrink: 1, flexBasis: 0, height: 8, backgroundColor: '#303036', borderRadius: 8 }} />
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minWidth: 0 }}>
-              <Text style={[T.mono, { color: C.lime }]}>PAID {amt.fmt(paid, stayCur)}</Text>
-              <Text style={T.mono}>UNPAID {amt.fmt(toPay, stayCur)}</Text>
-            </View>
-          </>
-        ) : null}
-      </Tile>
-
-      {listed.length ? (
-        <View style={{ flexDirection: 'column', gap: 8, minWidth: 0 }}>
-          {listed.map((e, i) => {
-            const stop = e.data.stopId ? d.stops.get(e.data.stopId) : undefined;
-            const m = moneyOf(e);
-            const planned = statusOf(e) === 'planned';
-            return (
-              <Anim key={e.id} k="jr" delay={200 + i * 40} style={{ minWidth: 0 }}>
-                <Pressable accessibilityRole="button" accessibilityLabel={e.title.replace(/^Stay · /, '')} onPress={() => open(e.id)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 66, paddingVertical: 10, paddingHorizontal: 14, backgroundColor: C.tile, borderRadius: 22, opacity: pressed ? 0.8 : planned ? 0.72 : 1 })}>
-                  {stop ? <StopMark stop={stop} look={look} /> : <View style={{ justifyContent: 'center', alignItems: 'center', width: 44, height: 44, borderRadius: 22, backgroundColor: C.raised }}><Ico p={P.bed!} size={18} color={C.mid} /></View>}
-                  <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
-                    <Text style={{ color: C.white, fontSize: 15, lineHeight: 20, fontFamily: 'PlusJakartaSans_600SemiBold' }} numberOfLines={1}>{e.title.replace(/^Stay · /, '')}</Text>
-                    <Text style={{ color: C.mid, fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular' }} numberOfLines={1}>
-                      {`${shortDay(e.data.startAt!)}${e.data.endAt ? `–${shortDay(e.data.endAt)}` : ''} · `}
-                      {e.data.checkIn?.trim() ? `check-in ${/^\d/.test(e.data.checkIn) ? `from ${e.data.checkIn}` : e.data.checkIn}` : <Text style={{ color: '#FFB547' }}>check-in time missing</Text>}
-                    </Text>
-                  </View>
-                  <View style={{ flexDirection: 'column', alignItems: 'flex-end', flexShrink: 0, gap: 4 }}>
-                    {m.total != null ? <Text style={{ color: C.white, fontSize: 15, fontVariant: ['tabular-nums'], fontFamily: 'PlusJakartaSans_700Bold' }}>{amt.fmt(m.toPay > 0.5 ? m.toPay : m.total, m.currency)}</Text> : null}
-                    <PayChip e={e} />
-                  </View>
-                </Pressable>
-              </Anim>
-            );
-          })}
-        </View>
-      ) : null}
+      </View>
 
       <View style={{ flexDirection: 'column', gap: 12, padding: 16, borderWidth: 1.5, borderColor: 'rgba(245,245,247,0.2)', borderStyle: 'dashed', borderRadius: 24 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
