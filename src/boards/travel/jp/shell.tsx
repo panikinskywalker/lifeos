@@ -226,11 +226,11 @@ export function Stepper({ stage }: { stage: Stage }) {
 
 export type TripTab = 'overview' | 'plan' | 'bookings' | 'money' | 'prep' | null;
 const TABS: Array<{ key: Exclude<TripTab, null>; label: string; short: string; icon: React.ReactNode | ((c: string) => React.ReactNode) }> = [
-  { key: 'overview', short: 'Trip', label: 'Overview', icon: (c: string) => <Icon size={21} color={c} d={['m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z']}><Circle cx={12} cy={12} r={10} /></Icon> },
-  { key: 'plan', short: 'Plan', label: 'Plan', icon: (c: string) => <Icon size={21} color={c} d={['M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z', 'M15 5.764v15', 'M9 3.236v15']} /> },
-  { key: 'bookings', short: 'Bookings', label: 'Bookings', icon: (c: string) => <Icon size={21} color={c} d={['M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z', 'M13 5v2', 'M13 17v2', 'M13 11v2']} /> },
-  { key: 'money', short: 'Money', label: 'Money', icon: (c: string) => <Icon size={21} color={c} d={['M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1', 'M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4']} /> },
-  { key: 'prep', short: 'Prep', label: 'Prep', icon: (c: string) => <Icon size={21} color={c} d={['m3 17 2 2 4-4', 'm3 7 2 2 4-4', 'M13 6h8', 'M13 12h8', 'M13 18h8']} /> },
+  { key: 'overview', short: 'Trip', label: 'Overview', icon: (c: string) => <Icon size={20} color={c} d={['m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z']}><Circle cx={12} cy={12} r={10} /></Icon> },
+  { key: 'plan', short: 'Plan', label: 'Plan', icon: (c: string) => <Icon size={20} color={c} d={['M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z', 'M15 5.764v15', 'M9 3.236v15']} /> },
+  { key: 'bookings', short: 'Book', label: 'Bookings', icon: (c: string) => <Icon size={20} color={c} d={['M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z', 'M13 5v2', 'M13 17v2', 'M13 11v2']} /> },
+  { key: 'money', short: 'Money', label: 'Money', icon: (c: string) => <Icon size={20} color={c} d={['M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1', 'M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4']} /> },
+  { key: 'prep', short: 'Prep', label: 'Prep', icon: (c: string) => <Icon size={20} color={c} d={['m3 17 2 2 4-4', 'm3 7 2 2 4-4', 'M13 6h8', 'M13 12h8', 'M13 18h8']} /> },
 ];
 
 /** The lime pill behind the trip bar's tabs: it springs to the tab you tap. */
@@ -240,7 +240,7 @@ function TabPill({ at }: { at: number }) {
     if (at >= 0) Animated.spring(x, { toValue: at, useNativeDriver: Platform.OS !== 'web', speed: 18, bounciness: 7 }).start();
   }, [at, x]);
   if (at < 0) return null;
-  return <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 5, top: 5, width: 50, height: 52, borderRadius: 26, backgroundColor: C.lime, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 53] }) }] }} />;
+  return <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 5, top: 5, width: 50, height: 52, borderRadius: 18, backgroundColor: C.lime, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 53] }) }] }} />;
 }
 
 /** The trip bar, floating at the bottom: five sections and the copilot. */
@@ -261,10 +261,10 @@ export function TripBar({ tripId, active }: { tripId: string; active: TripTab })
         {TABS.map((t) => {
           const on = t.key === active;
           return (
-            <Pressable key={t.key} accessibilityRole="tab" accessibilityLabel={t.label} accessibilityState={{ selected: on }} onPress={() => { if (Platform.OS !== 'web') void Haptics.selectionAsync().catch(() => {}); go(t.key); }} style={({ pressed }) => ({ width: 50, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', gap: 2, transform: [{ scale: pressed ? 0.9 : 1 }] })}>
+            <Pressable key={t.key} accessibilityRole="tab" accessibilityLabel={t.label} accessibilityState={{ selected: on }} onPress={() => { if (Platform.OS !== 'web') void Haptics.selectionAsync().catch(() => {}); go(t.key); }} style={({ pressed }) => ({ width: 50, height: 52, borderRadius: 18, alignItems: 'center', justifyContent: 'center', gap: 3, transform: [{ scale: pressed ? 0.9 : 1 }] })}>
               {typeof t.icon === 'function' ? t.icon(on ? C.ink : C.mid) : t.icon}
               {/* The word under each icon: the sections are found by name, not guessed from a glyph. */}
-              <Text numberOfLines={1} style={{ color: on ? C.ink : C.mid, fontSize: 9.5, lineHeight: 12, letterSpacing: -0.1, fontFamily: 'PlusJakartaSans_700Bold' }}>{t.short}</Text>
+              <Text numberOfLines={1} style={{ color: on ? C.ink : C.mid, fontSize: 10, lineHeight: 12, fontFamily: 'PlusJakartaSans_700Bold' }}>{t.short}</Text>
             </Pressable>
           );
         })}
