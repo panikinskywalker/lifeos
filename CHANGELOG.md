@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.157 · 29 Nov 2026
+
+**A trip expense you delete stays deleted.** Importing the trip app's file again no longer brings back one you removed. Rushikesh's ₹50,000 cash payment is in the app twice, once under a made-up 8 Nov date, so that copy is removed and stays out.
+
 ## v0.0.156 · 29 Nov 2026
 
 From the travel session: **Book fits its pill on the trip bar** (a rounded tile, not a circle).

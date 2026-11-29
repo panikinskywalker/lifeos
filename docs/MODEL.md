@@ -858,7 +858,7 @@ booking references, so it never goes in the repository: it is fetched again
 from the app when the importer runs and shared into LifeOS as a file (You ›
 Data). Later trips start in LifeOS. The trip, its stops and the Events it
 makes keep a hidden source key (`tripapp:japan-dec-2026…`), so importing the
-same file again updates them in place.
+same file again updates them in place. An expense you deleted here stays deleted on the next import (29 Nov: the app had Rushikesh's ₹50,000 cash payment twice, once under a made-up date).
 
 **Decided 15 Nov**: sharing by members as above, built once a host is chosen;
 Budget each (old trips' budgets read as yours); paybacks between any two people

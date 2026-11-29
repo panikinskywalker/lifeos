@@ -101,6 +101,15 @@ const snap: TripAppSnapshot = {
 };
 
 describe('money on a trip', () => {
+  it('an expense you deleted stays deleted when the trip is imported again', () => {
+    importTripApp(os, snap, { me: 'Asha' });
+    const bills = () => os.records.query<{ sourceKey?: string }>('bill', {}, { limit: 50 });
+    const one = bills()[0]!;
+    os.records.delete(one.id);
+    expect(importTripApp(os, snap, { me: 'Asha' })).toMatchObject({ bills: 2 });
+    expect(bills().some((b) => b.data.sourceKey === one.data.sourceKey)).toBe(false);
+  });
+
   it('the group, Bills from the expenses, the ledger’s three levels, each person’s projected, where it goes', () => {
     const r = importTripApp(os, snap, { me: 'Asha' });
     expect(r).toMatchObject({ bills: 3 });

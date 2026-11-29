@@ -319,6 +319,8 @@ export function importTripApp(os: LifeOSContext, snap: TripAppSnapshot, opts: { 
         const key = `${tripKey}:expense:${x.id}`;
         const data = { kind: payment ? 'payment' : 'spend', amount, currency: str(x.currency) ?? 'INR', inr: num(x.inr), date: String(x.date), category: payment ? undefined : CAT[String(x.category)] ?? 'other', split: { payers, method, shares }, tripId: trip.id, groupId, eventId: str(x.booking) ? bySourceKey(os, 'event', `${tripKey}:booking:${x.booking}`)?.id : undefined, notes: str(x.notes), sourceKey: key };
         const same = bySourceKey(os, 'bill', key);
+        // One you deleted (a payment the app has twice, under another date) stays deleted: a second import never brings it back.
+        if (!same && os.db.all(`SELECT 1 FROM records WHERE object='bill' AND deleted_at IS NOT NULL AND json_extract(data,'$.sourceKey')=? LIMIT 1`, [key]).length) continue;
         if (same) os.records.update(same.id, { title: String(x.what ?? 'Spend'), data }, 'assistant');
         else os.records.create({ object: 'bill', title: String(x.what ?? 'Spend'), data }, 'assistant');
         out.bills++;
