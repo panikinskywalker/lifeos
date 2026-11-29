@@ -7,6 +7,20 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.155 · 29 Nov 2026
+
+Merged from `claude/serene-edison-o0lpvy`.
+
+**The trip's Bookings, as your Japan page now has it.** A jump bar (Stays · Tickets · Flights) and, in that order, **Tickets & reservations**: To book and Booked, each a ticket with its colour band and a big 鉄 / 車 / 券, when booking opens (red when it is open or within a week), the cost, the booking details to copy (a row, or all of it), its links and **Mark booked**; a booked one gets the 済 stamp. Trains and buses, things to do with a booking link, and other bookings are all there.
+
+**Suggested plans on a day.** A day your Japan page suggests shows as its own card: timed stops on a line, a tip, **Use as our plan** or **Hide**.
+
+**Mark paid** on a stay or booking: how much, who paid, and Add to Settle up, split between everyone it covers.
+
+**The trip import** reads the page's booking details, booked legs and things, and suggested days (import the 28 Nov trip file again after this update).
+
+**Feels like one app.** The bottom bar cross-fades instead of sliding a page in; its lime highlight springs to the tab you tap, with a light tick (the app bar and the trip bar); a board's own bar fades between its sections; a trip section's cards rise in on a switch; every top tab row in the trip is one control, the same size everywhere, with a sliding pill.
+
 ## v0.0.154 · 28 Nov 2026
 
 **A share that changes reaches Splitwise again.** When a game's share goes up after it was sent (Rushikesh's 26 Nov game: ₹133 there, ₹138 here), the Splitwise copy is made again for the new amount and the old one deleted. Before, Splitwise kept the first amount.
