@@ -9,17 +9,17 @@ Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
 ## v0.0.155 · 29 Nov 2026
 
-Merged from the travel session (`claude/serene-edison-o0lpvy`).
+Merged from `claude/serene-edison-o0lpvy`.
 
-**A new Bookings page for the trip.** A bar to jump to Stays, Tickets and Flights. Each ticket shows when booking opens, the cost, the details to copy into the booking form (one row or all at once), its links and **Mark booked**, then a 済 stamp once it's booked. Trains, buses and things to do that need booking all show here.
+**The trip's Bookings, as your Japan page now has it.** A jump bar (Stays · Tickets · Flights) and, in that order, **Tickets & reservations**: To book and Booked, each a ticket with its colour band and a big 鉄 / 車 / 券, when booking opens (red when it is open or within a week), the cost, the booking details to copy (a row, or all of it), its links and **Mark booked**; a booked one gets the 済 stamp. Trains and buses, things to do with a booking link, and other bookings are all there.
 
-**Days the trip app suggests.** A suggested day is its own card on that day's page, with its timed stops and a tip, plus **Use as our plan** or **Hide**.
+**Suggested plans on a day.** A day your Japan page suggests shows as its own card: timed stops on a line, a tip, **Use as our plan** or **Hide**.
 
-**Mark paid on a stay or a booking.** Say how much and who paid, and add it to Settle up.
+**Mark paid** on a stay or booking: how much, who paid, and Add to Settle up, split between everyone it covers.
 
-**What the trip app sends now comes in.** The rows to fill in on a booking form, legs already booked there, and its suggested days.
+**The trip import** reads the page's booking details, booked legs and things, and suggested days (import the 28 Nov trip file again after this update).
 
-**Smoother movement.** The bottom bars fade between sections, the highlight springs to the tab you tap with a light tick, and a trip's top tabs slide.
+**Feels like one app.** The bottom bar cross-fades instead of sliding a page in; its lime highlight springs to the tab you tap, with a light tick (the app bar and the trip bar); a board's own bar fades between its sections; a trip section's cards rise in on a switch; every top tab row in the trip is one control, the same size everywhere, with a sliding pill.
 
 ## v0.0.154 · 28 Nov 2026
 
