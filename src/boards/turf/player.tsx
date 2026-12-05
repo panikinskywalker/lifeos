@@ -299,6 +299,8 @@ export function TurfPlayer({ params }: Props) {
   const [matchFilter, setMatchFilter] = useState('all');
   const [matchQuery, setMatchQuery] = useState('');
   const [part, setPart] = useState<number | undefined>(undefined);
+  const [showAllDues, setShowAllDues] = useState(false);
+  const [showSpent, setShowSpent] = useState(false);
 
   const d = useLive(
     (o) => {
@@ -311,9 +313,12 @@ export function TurfPlayer({ params }: Props) {
       // Their shares, for money (the fronter's own share counts as paid; tentative matches don't count).
       const shares = allAppearances(o).filter((a) => a.data.personId === pid).flatMap((a) => {
         const g = o.records.get<GameData>(a.data.gameId);
-        if (!g || g.data.paymentTerms === 'tentative') return [];
+        if (!g || g.data.paymentTerms === 'tentative' || a.data.attendance === 'no_show') return [];
         const share = Math.round((a.data.share ?? 0) * 100);
-        return [{ date: g.data.date, share, put: g.data.frontedById === pid ? share : Math.min(share, Math.round((a.data.amountPaid ?? 0) * 100)) }];
+        const paid = Math.round((a.data.amountPaid ?? 0) * 100);
+        const fronted = g.data.frontedById === pid;
+        const credit = Math.round(o.records.timeline.forEntity(a.id, 200).filter((e) => e.kind === 'payment' && (e.body ?? '').startsWith('Credit from')).reduce((sum, e) => sum + Number(e.meta.amount ?? 0), 0) * 100);
+        return [{ gameId: g.id, date: g.data.date, venue: g.data.venueName ?? '', share, paid, credit, fronted, put: fronted ? share : Math.max(0, Math.min(share, paid)) }];
       });
       return {
         pg: profileGames(o),
@@ -360,6 +365,9 @@ export function TurfPlayer({ params }: Props) {
   const openGames = openPeople.reduce((s, x) => s + x.games.length, 0);
   const scoped = d.shares.filter((s) => games.some((g) => g.date === s.date));
   const spent = scoped.reduce((s, x) => s + x.put, 0);
+  // Dues are all time, whatever season the Overview shows: every match they played, newest first.
+  const history = [...d.shares].sort((a, b) => b.date.localeCompare(a.date));
+  const spentAll = history.reduce((s, x) => s + x.put, 0);
   const shareCount = scoped.length;
   const shareCents = scoped.reduce((s, x) => s + x.share, 0);
   const paidFull = scoped.filter((x) => x.put >= x.share).length;
@@ -830,7 +838,9 @@ export function TurfPlayer({ params }: Props) {
         <>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Tile label={owed ? 'Owes you' : 'Dues'} value={owed ? rupees(owed) : 'Clear'} tone={owed ? W.coralInk : W.lime} sub={owed ? plural(openGames, 'match', 'matches') : 'settled'} />
-            <Tile label="Total spent" value={rupees(spent)} sub={pr.apps ? `${rupees(Math.round(spent / Math.max(1, shareCount)))} a match` : undefined} />
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: showSpent }} accessibilityLabel={`Total spent ${rupees(spentAll)}, per match`} onPress={() => setShowSpent((v) => !v)} style={{ flex: 1, minWidth: 0, flexDirection: 'row' }}>
+              <Tile label="Total spent" value={rupees(spentAll)} sub={history.length ? `all time · ${showSpent ? 'hide' : 'per match'}` : 'all time'} />
+            </Pressable>
             <Tile label="Credit" value={d.credit ? `+${rupees(d.credit)}` : '–'} tone={d.credit ? W.sky : W.ink42} sub={d.credit ? 'off their next' : 'none held'} />
           </View>
           <WCard gap={8}>
@@ -866,6 +876,52 @@ export function TurfPlayer({ params }: Props) {
               </View>
             ) : null}
           </WCard>
+          {showSpent && history.length ? (
+            <WCard gap={8}>
+              <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingTop: 6, paddingHorizontal: 4 }}>
+                <Section>Spent, match by match</Section>
+                <Tx size={13} weight={600} color={W.ink62}>{`${rupees(spentAll)} · ${rupees(Math.round(spentAll / history.length))} a match`}</Tx>
+              </View>
+              {history.map((h, i) => (
+                <React.Fragment key={h.gameId}>
+                  {i > 0 ? <Divider /> : null}
+                  <Pressable accessibilityRole="link" onPress={() => openGame(h.gameId)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Tx size={16} weight={600} lh={21} lines={1}>{`${shortDay(h.date)} · ${h.venue}`}</Tx>
+                      <Tx color={W.ink62} lh={17} lines={1}>{h.fronted ? `paid the venue · ${rupees(h.share)} share` : `of a ${rupees(h.share)} share`}</Tx>
+                    </View>
+                    <Tx size={15} weight={800}>{rupees(h.put)}</Tx>
+                  </Pressable>
+                </React.Fragment>
+              ))}
+            </WCard>
+          ) : null}
+          {history.length ? (
+            <WCard gap={8}>
+              <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingTop: 6, paddingHorizontal: 4 }}>
+                <Section>Every match</Section>
+                <Tx size={13} weight={600} color={W.ink62}>{`${plural(history.length, 'match', 'matches')} · all seasons`}</Tx>
+              </View>
+              {history.slice(0, showAllDues ? undefined : 12).map((h) => {
+                const left = h.fronted ? 0 : h.share - h.paid;
+                return (
+                  <Pressable key={h.gameId} accessibilityRole="link" onPress={() => openGame(h.gameId)} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 48 }}>
+                    <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: W.raised, alignItems: 'center', justifyContent: 'center' }}><Icon name="wallet" size={17} color={W.ink} /></View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Tx size={16} weight={600} lh={21} lines={1}>{`${shortDay(h.date)} · ${h.venue}`}</Tx>
+                      <Tx color={W.ink62} lh={17} lines={1}>{[`${rupees(h.share)} share`, h.fronted ? 'paid the venue' : `${rupees(Math.max(0, h.paid))} paid`, h.credit ? `${rupees(h.credit)} from credit` : null].filter(Boolean).join(' · ')}</Tx>
+                    </View>
+                    {h.fronted ? <WPill tone="lime">Fronted</WPill> : left > 0 ? <WPill tone="coral">{`${rupees(left)} left`}</WPill> : left < 0 ? <WPill tone="sky">{`+${rupees(-left)} credit`}</WPill> : <WPill tone="lime">Paid</WPill>}
+                  </Pressable>
+                );
+              })}
+              {history.length > 12 ? (
+                <Pressable accessibilityRole="button" onPress={() => setShowAllDues((v) => !v)} style={{ height: 40, alignItems: 'center', justifyContent: 'center' }}>
+                  <Tx size={14} weight={700} color={W.lime}>{showAllDues ? 'Show the latest 12' : `Show all ${history.length}`}</Tx>
+                </Pressable>
+              ) : null}
+            </WCard>
+          ) : null}
           <WCard gap={4}>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', marginBottom: 4 }}><View style={{ flex: 1 }}><CardTitle>Contact and notes</CardTitle></View><Faint>only you</Faint></View>
             {([['Phone', d.person.phone], ['UPI / payment ID', d.person.upi], ['Email', d.person.email], ['Notes', p.notes]] as Array<[string, string | undefined]>).map(([l, v]) => (
