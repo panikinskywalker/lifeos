@@ -6,7 +6,7 @@ import type { LifeOSContext } from '@core/registry/context';
 import { bus } from '@core/events/bus';
 import { crmModule } from '@modules/crm';
 import { financeModule, makeBill } from '@modules/finance';
-import type { DebtData } from '@modules/finance/split';
+import { balanceWith, recordPayment, undoSettle, type DebtData } from '@modules/finance/split';
 import { personRecords, udhariActivity, udhariGroups, udhariPeople } from './data';
 
 /** Udhari's home (NR-Udhari-Home): who owes whom from shares and Bills, each group's net, what moved. */
@@ -42,6 +42,20 @@ describe('Udhari', () => {
     const a = udhariActivity(os);
     expect(a.map((r) => [r.title, Math.round(r.amount)])).toEqual([['Kalpak paid you', 600], ['Turf at Wings', 400]]);
     expect(a[1]!.sub).toBe('2 shares · 2 open');
+  });
+});
+
+describe('Settle up', () => {
+  it('records all of what was paid: their shares oldest first, the rest a payment between you; Undo puts it back', () => {
+    const a = debt(kalpak, 200, '2026-11-01');
+    const b = debt(kalpak, 400, '2026-11-10');
+    const r = recordPayment(os, kalpak, 'they_owe', 500, '2026-12-06');
+    expect(os.records.get(a.id)!.status).toBe('settled');
+    expect(os.records.get(b.id)!.status).toBe('open');
+    expect(os.records.get<{ amount: number; kind: string }>(r.billId!)!.data).toMatchObject({ kind: 'payment', amount: 300 });
+    expect(balanceWith(os, kalpak)).toBe(100);
+    undoSettle(os, r);
+    expect(balanceWith(os, kalpak)).toBe(600);
   });
 });
 

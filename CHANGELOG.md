@@ -7,6 +7,14 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.159 · 6 Dec 2026
+
+**Add an expense in Udhari, the Splitwise way.** What it was for, the amount (in any currency), the date, the group, who it's with, who paid, and how it's divided: equally, by amount, by percent, by shares, or equally with a plus or minus for each person. You see each person's part and what that leaves owed before you save. It goes to Splitwise with everyone linked, in its group when that group is linked.
+
+**Settle up in Udhari.** Pick who, say who paid whom and how much (what's owed to start with), and record it. Their shares are settled oldest first and the rest is recorded as a payment, so all of it counts, and Splitwise gets it.
+
+**From a person's sheet:** Add expense and Settle up start with them in it. Tap an expense in their sheet to edit or delete it.
+
 ## v0.0.158 · 5 Dec 2026
 
 **Turf: a player's whole payment history**, as on Turf web. Their profile's

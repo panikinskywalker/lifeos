@@ -9,7 +9,9 @@ import { useTheme } from '@ui/theme/ThemeProvider';
 import { blocks } from '@ui/theme/tokens';
 import { Button, Disc, EmptyState, FilterChip, Icon, IconButton, PickerSheet, ScreenHeader, SectionHead, Sheet, StackedBar, Text, Toggle, useBottomBarInset, useToast } from '@ui/kit';
 import { linkPerson, setSwConfig, SplitwiseClient, suggestPerson, swConfig, unlinkPerson, type SwExpense } from '@modules/finance/splitwise';
-import { AddSheet } from '../../screens/AddSheet';
+import { ExpenseSheet, SettleSheet } from '../../screens/ExpenseSheet';
+import type { BillData } from '@modules/finance/bills';
+import type { ObjectRecord } from '@core/domain/types';
 import { PayOrRemind } from '../../screens/PayOrRemind';
 import { personRecords, swTotals, udhariActivity, udhariGroups, udhariPeople, type ActivityRow, type GroupRow, type PersonRow } from './data';
 import { runSplitwiseSync, signOutSplitwise } from './splitwise';
@@ -50,6 +52,7 @@ export function UdhariHome(_: { ctx: LifeOSContext; params: Record<string, strin
   }, []);
   const [filter, setFilter] = useState<Filter>('all');
   const [adding, setAdding] = useState(false);
+  const [settling, setSettling] = useState(false);
   const [busy, setBusy] = useState(false);
   const connected = !!c.me && !c.signedOut;
   const money = (n: number) => os.format.currency(Math.round(Math.abs(n)));
@@ -107,7 +110,7 @@ export function UdhariHome(_: { ctx: LifeOSContext; params: Record<string, strin
           ) : null}
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Pill label="Add an expense" icon="plus" lime onPress={() => setAdding(true)} />
-            <Pill label="Settle up" icon="check" onPress={() => router.push('/module/finance/debts' as never)} />
+            <Pill label="Settle up" icon="check" onPress={() => setSettling(true)} />
           </View>
         </View>
 
@@ -191,7 +194,8 @@ export function UdhariHome(_: { ctx: LifeOSContext; params: Record<string, strin
           </View>
         ) : null}
       </ScrollView>
-      <AddSheet visible={adding} onClose={() => setAdding(false)} />
+      <ExpenseSheet visible={adding} onClose={() => setAdding(false)} />
+      <SettleSheet visible={settling} onClose={() => setSettling(false)} />
     </View>
   );
 }
@@ -232,7 +236,7 @@ export function UdhariAdd(_: { ctx: LifeOSContext; params: Record<string, string
   const t = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: t.c.bg.ground }}>
-      <AddSheet visible onClose={back(router)} />
+      <ExpenseSheet visible onClose={back(router)} />
     </View>
   );
 }
@@ -275,6 +279,8 @@ function People({ rows }: { rows: PersonRow[] }) {
   const os = useOS();
   const t = useTheme();
   const [open, setOpen] = useState<PersonRow | null>(null);
+  const [adding, setAdding] = useState<{ withPerson?: string; bill?: ObjectRecord<BillData> | null } | null>(null);
+  const [settling, setSettling] = useState<string | null>(null);
   const apart = (r: PersonRow) => !onlySw(r) && r.swAmount !== null && Math.abs(r.swAmount - r.amount) >= 1;
   const said = (n: number) => (n > 0 ? `${os.format.currency(Math.round(n))} to you` : n < 0 ? `you owe ${os.format.currency(Math.round(-n))}` : 'square');
   return (
@@ -311,7 +317,9 @@ function People({ rows }: { rows: PersonRow[] }) {
           </View>
         </Pressable>
       ))}
-      <PersonSheet row={open} onClose={() => setOpen(null)} />
+      <PersonSheet row={open} onClose={() => setOpen(null)} onAdd={(id) => { setOpen(null); setAdding({ withPerson: id }); }} onSettle={(id) => { setOpen(null); setSettling(id); }} onEdit={(id) => { const b = os.records.get<BillData>(id); setOpen(null); if (b) setAdding({ bill: b }); }} />
+      <ExpenseSheet visible={!!adding} onClose={() => setAdding(null)} withPerson={adding?.withPerson} bill={adding?.bill} />
+      <SettleSheet visible={!!settling} onClose={() => setSettling(null)} personId={settling ?? undefined} />
     </View>
   );
 }
@@ -320,7 +328,7 @@ function People({ rows }: { rows: PersonRow[] }) {
  * One person, both sides: what LifeOS has and what Splitwise has (read live),
  * and linking them, so a friend only Splitwise knows joins People.
  */
-function PersonSheet({ row, onClose }: { row: PersonRow | null; onClose: () => void }) {
+function PersonSheet({ row, onClose, onAdd, onSettle, onEdit }: { row: PersonRow | null; onClose: () => void; onAdd: (personId: string) => void; onSettle: (personId: string) => void; /** A Bill, opened to edit. */ onEdit: (billId: string) => void }) {
   const os = useOS();
   const t = useTheme();
   const router = useRouter();
@@ -379,7 +387,15 @@ function PersonSheet({ row, onClose }: { row: PersonRow | null; onClose: () => v
   };
 
   return (
-    <Sheet visible onClose={onClose} title={row.name} footer={personId ? <Button title="Open their page" variant="secondary" onPress={() => { onClose(); router.push(`/entity/person/${personId}` as never); }} /> : undefined}>
+    <Sheet visible onClose={onClose} title={row.name} footer={personId ? (
+      <View style={{ gap: 8 }}>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flex: 1 }}><Button title="Add expense" icon="plus" block onPress={() => onAdd(personId)} /></View>
+          <View style={{ flex: 1 }}><Button title="Settle up" icon="check" variant="secondary" block onPress={() => onSettle(personId)} /></View>
+        </View>
+        <Button title="Open their page" variant="secondary" block onPress={() => { onClose(); router.push(`/entity/person/${personId}` as never); }} />
+      </View>
+    ) : undefined}>
       <View style={{ gap: 18 }}>
         <View style={{ flexDirection: 'row', gap: 10 }}>
           {[['In LifeOS', row.swOnly ? null : row.amount], ['On Splitwise', signedIn && friendId ? (row.swAmount ?? c.friends.find((f) => f.id === friendId)?.balance ?? 0) : null]].map(([label, n]) => (
@@ -420,7 +436,7 @@ function PersonSheet({ row, onClose }: { row: PersonRow | null; onClose: () => v
         {personId ? (
           <View style={{ gap: 8 }}>
             <SectionHead title="In LifeOS" sub={`${local.length} latest`} />
-            {local.length ? <GroupTiles nets={Object.fromEntries(row.by.map((p) => [p.title, p.amount]))} items={local.map((r) => ({ key: r.key, group: r.group, title: r.title, sub: `${format(new Date(`${r.date}T00:00:00`), 'd MMM yyyy')} · ${r.sub}`, amount: r.amount, onPress: () => { onClose(); router.push(r.route as never); } }))} /> : <Text color="secondary" style={{ fontSize: 13 }}>Nothing shared with them in LifeOS.</Text>}
+            {local.length ? <GroupTiles nets={Object.fromEntries(row.by.map((p) => [p.title, p.amount]))} items={local.map((r) => ({ key: r.key, group: r.group, title: r.title, sub: `${format(new Date(`${r.date}T00:00:00`), 'd MMM yyyy')} · ${r.sub}`, amount: r.amount, onPress: () => { if (r.route.startsWith('/entity/bill/')) onEdit(r.route.slice('/entity/bill/'.length)); else { onClose(); router.push(r.route as never); } } }))} /> : <Text color="secondary" style={{ fontSize: 13 }}>Nothing shared with them in LifeOS.</Text>}
           </View>
         ) : null}
       </View>

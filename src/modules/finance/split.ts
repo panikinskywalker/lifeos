@@ -236,6 +236,19 @@ export function applyPayment(os: LifeOSContext, personId: string, direction: Deb
   return { settled, billId: makePayment(os, from, to, pay, { date }).id };
 }
 
+/**
+ * Settle up, Splitwise's way (Udhari's Settle up): all of what was paid is
+ * recorded. Their shares oldest first (Turf's stay Turf's), then the rest as a
+ * payment between you. Returns what Undo (undoSettle) needs.
+ */
+export function recordPayment(os: LifeOSContext, personId: string, direction: DebtData['direction'], amount: number, date: string): { paymentId: null; settled: string[]; billId: string | null } {
+  const settled = settleOldest(os, personId, direction, amount);
+  const covered = settled.reduce((n, id) => n + (os.records.get<DebtData>(id)?.data.amount ?? 0), 0);
+  const rest = paise(amount - covered) / 100;
+  const [from, to] = direction === 'they_owe' ? [personId, 'me'] : ['me', personId];
+  return { paymentId: null, settled, billId: rest >= 0.5 ? makePayment(os, from, to, rest, { date }).id : null };
+}
+
 export function undoSettle(os: LifeOSContext, s: { paymentId: string | null; settled: string[]; payback?: string | null; billId?: string | null }): void {
   os.db.transaction(() => {
     for (const id of s.settled) os.records.setStatus(id, 'open');
