@@ -5,8 +5,7 @@ import { owedOf, splitProblem, type SplitMethod } from '@core/money/split';
 import { useLive, useOS } from '@ui/hooks';
 import { useTheme } from '@ui/theme/ThemeProvider';
 import { blocks } from '@ui/theme/tokens';
-import { Button, DateField, Disc, Icon, MoneyField, Sheet, Text, TextField, useToast } from '@ui/kit';
-import { EntityPicker } from '@ui/components/fields';
+import { Button, DateField, Disc, Icon, MoneyField, PickerSheet, Sheet, Text, TextField, useToast } from '@ui/kit';
 import { billInr, makeBill, type BillData } from '@modules/finance/bills';
 import { balanceWith, recordPayment, undoSettle } from '@modules/finance/split';
 import { tripRatesOf } from '@modules/finance/splitwise';
@@ -50,6 +49,7 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
   const t = useTheme();
   const toast = useToast();
   const groups = useLive((o) => o.records.query<{ memberIds?: string[] }>('group', {}, { limit: 50 }), []);
+  const everyone = useLive((o) => o.records.query('person', {}, { limit: 3000 }).map((p) => ({ id: p.id, title: p.title })), []);
   const name = (p: Party) => (p === 'me' ? 'You' : (os.records.get(p)?.title ?? 'Someone'));
   const first = (p: Party) => name(p).split(' ')[0]!;
   const [what, setWhat] = useState('');
@@ -205,7 +205,7 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
         </View>
         {rate ? <Text color="secondary" style={{ fontSize: 12 }}>{`Counted in rupees at your trip's rate: ${os.format.currency(Math.round(total * rate))}`}</Text> : null}
       </View>
-      <EntityPicker visible={picking} onClose={() => setPicking(false)} types={['person']} selected={people} exclude={people} title="Split with" onSelect={(id) => setPeople([...new Set([...people, id])])} />
+      <PickerSheet visible={picking} onClose={() => setPicking(false)} title="Split with" items={everyone.filter((p) => !people.includes(p.id))} onSelect={(id) => { setPeople([...new Set([...people, id])]); setPicking(false); }} onCreate={(title) => { const p = os.records.create({ object: 'person', title, data: {} }, 'user'); setPeople([...people, p.id]); setPicking(false); }} />
     </Sheet>
   );
 }
@@ -224,6 +224,7 @@ export function SettleSheet({ visible, onClose, personId: start }: { visible: bo
   const [amount, setAmount] = useState<number | undefined>();
   const [date, setDate] = useState(today());
   const [picking, setPicking] = useState(false);
+  const everyone = useLive((o) => o.records.query('person', {}, { limit: 3000 }).map((p) => ({ id: p.id, title: p.title })), []);
   const bal = useLive((o) => (personId ? balanceWith(o, personId) : 0), [personId]);
   useEffect(() => {
     if (!visible) return;
@@ -274,7 +275,7 @@ export function SettleSheet({ visible, onClose, personId: start }: { visible: bo
           </>
         ) : null}
       </View>
-      <EntityPicker visible={picking} onClose={() => setPicking(false)} types={['person']} selected={personId ? [personId] : []} title="Settle up with" onSelect={(id) => { setPersonId(id); setPicking(false); }} />
+      <PickerSheet visible={picking} onClose={() => setPicking(false)} title="Settle up with" items={everyone} onSelect={(id) => { setPersonId(id); setPicking(false); }} />
     </Sheet>
   );
 }

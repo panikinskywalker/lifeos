@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.160 · 6 Dec 2026
+
+**Add someone new while splitting.** In Add an expense, type a name that isn't in People and add them right there.
+
 ## v0.0.159 · 6 Dec 2026
 
 **Add an expense in Udhari, the Splitwise way.** What it was for, the amount (in any currency), the date, the group, who it's with, who paid, and how it's divided: equally, by amount, by percent, by shares, or equally with a plus or minus for each person. You see each person's part and what that leaves owed before you save. It goes to Splitwise with everyone linked, in its group when that group is linked.
