@@ -7,6 +7,12 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.163 · 8 Dec 2026
+
+**Undo reaches Splitwise.** When a Turf payment (or any settled share) is undone here, the payment LifeOS sent to Splitwise for it is deleted there at the next sync. If it settles again, it's sent again.
+
+**A payment on Splitwise pays Turf too.** When Kalpak records that he paid you on Splitwise, it settles his LifeOS shares and Bills first, and whatever is left pays his Turf games, oldest first, as a bank text would. Before, Turf's games were skipped, so the payment went nowhere.
+
 ## v0.0.162 · 7 Dec 2026
 
 **Dollars on the trip.** The trip keeps the trip app's rate for every currency it uses, not only yen, so a spend in dollars ($60 eSIM) counts in rupees at ₹92.85. Log a spend's currency switch has $ too. Import the trip file again to bring the rates in.

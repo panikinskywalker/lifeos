@@ -98,6 +98,23 @@ describe('Splitwise kept in step', () => {
     expect((await syncSplitwise(os, sw.client)).paidThere).toBe(0);
   });
 
+  it('a payment sent there for a share settled here is deleted there when the share is undone, and sent again when it settles again (8 Dec)', async () => {
+    const k = kalpak();
+    linkPerson(os, k.id, { id: KALPAK, name: 'Kalpak Rao' }, 0);
+    const d = debt(k.id, 200);
+    const sw = fakeSplitwise();
+    await syncSplitwise(os, sw.client);
+    os.records.setStatus(d.id, 'settled');
+    await syncSplitwise(os, sw.client);
+    const payId = Object.keys(swConfig(os).paidFor ?? {})[0]!;
+    expect(payId).toBeTruthy();
+    os.records.setStatus(d.id, 'open');
+    expect((await syncSplitwise(os, sw.client)).removed).toBe(1);
+    expect(sw.posts.some((p) => p.path === `delete_expense/${payId}`)).toBe(true);
+    os.records.setStatus(d.id, 'settled');
+    expect((await syncSplitwise(os, sw.client)).paidThere).toBe(1);
+  });
+
   it('a Turf share part-paid after it went to Splitwise is paid back there for what was sent', async () => {
     const k = kalpak();
     linkPerson(os, k.id, { id: KALPAK, name: 'Kalpak Rao' }, 0);

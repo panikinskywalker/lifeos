@@ -23,6 +23,8 @@ export type CoreEvents = {
   'module.installed': { moduleId: string };
   /** You recategorised a payment: the payee / merchant now means that category; `others` earlier payments from them still say something else. */
   'category.learned': { entityId: string; category: string; payee: string; others: string[] };
+  /** Money someone paid you, recorded somewhere else (Splitwise), that LifeOS's own shares did not take: a module that keeps its own shares (Turf) pays them from it. */
+  'money.paidElsewhere': { personId: string; amount: number; date: string; source: 'splitwise'; ref: string };
   /** Any other stored change (removals, snoozes, views, dashboards) so live queries refresh. */
   'data.changed': { table: string; id: string };
 };

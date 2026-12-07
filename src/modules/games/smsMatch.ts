@@ -303,6 +303,25 @@ export function matchRecentPayments(os: LifeOSContext, days = 60): number {
   return n;
 }
 
+/**
+ * Money they paid you recorded somewhere else (on Splitwise): it pays their
+ * open Turf shares, oldest first, up to the amount, each entry noted where it
+ * came from. Returns what it paid.
+ */
+export function payFromElsewhere(os: LifeOSContext, personId: string, amount: number, date: string, where: string): number {
+  let left = Math.round(amount * 100) / 100;
+  os.db.transaction(() => {
+    for (const a of openShares(os, personId, date, true)) {
+      if (left <= 0) break;
+      const part = Math.min(left, owedOn(a.data));
+      if (part <= 0) continue;
+      recordPayment(os, a.id, { amount: part, note: `Paid on ${where}` });
+      left = Math.round((left - part) * 100) / 100;
+    }
+  });
+  return Math.round((amount - left) * 100) / 100;
+}
+
 /** Squad members who owe you, most first: who a payment could be from, picked by hand. */
 export function playersOwing(os: LifeOSContext): Array<{ personId: string; name: string; owed: number }> {
   const members = footballPeople(os);

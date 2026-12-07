@@ -1,6 +1,7 @@
 import type { LifeOSContext } from '@core/registry/context';
 import type { ObjectRecord } from '@core/domain/types';
 import { owedOf } from '@core/money/split';
+import { bus } from '@core/events/bus';
 import { billInr, billsOf, type BillData } from './bills';
 import { applyPayment, type DebtData } from './split';
 
@@ -94,6 +95,8 @@ export interface SwConfig {
   preLinkV1?: string[];
   /** Payments noted here for what is owed only on Splitwise (+ they paid you), sent at the next sync. */
   toSend?: Array<{ debtId: string; personId: string; amount: number }>;
+  /** Each payment sent there, by its Splitwise id: the shares it paid (settled here), or the noted payment it was. Undone here, it goes there. */
+  paidFor?: Record<string, string[]>;
   lastSync?: number;
 }
 
@@ -110,7 +113,7 @@ export function setSwConfig(os: LifeOSContext, patch: Partial<SwConfig>): SwConf
 /** Sign out: what LifeOS knows of Splitwise goes; the links to people stay, for next time. */
 export function forgetSplitwise(os: LifeOSContext): void {
   const c = swConfig(os);
-  os.settings.set(KEY, { ...EMPTY, people: c.people, groups: c.groups, auto: c.auto, pushed: c.pushed, sent: c.sent, ours: c.ours, bills: c.bills, billGroupsSeen: c.billGroupsSeen, toSend: c.toSend, failed: c.failed, noGroup: c.noGroup });
+  os.settings.set(KEY, { ...EMPTY, people: c.people, groups: c.groups, auto: c.auto, pushed: c.pushed, sent: c.sent, ours: c.ours, bills: c.bills, billGroupsSeen: c.billGroupsSeen, toSend: c.toSend, failed: c.failed, noGroup: c.noGroup, paidFor: c.paidFor });
 }
 
 export class SplitwiseError extends Error {
@@ -812,6 +815,16 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
       result.removed++;
     }
 
+    // 2b. A payment sent there for shares settled here, and one of them undone since (a Turf payment taken back): the payment goes there too; what is still settled is paid again below.
+    const paidFor = { ...(c.paidFor ?? {}) };
+    for (const [expenseId, ids] of Object.entries(paidFor)) {
+      if (ids.every((id) => os.records.get<DebtData>(id)?.status === 'settled')) continue;
+      await sw.deleteExpense(Number(expenseId)).catch(() => {});
+      for (const id of ids) sent.delete(id);
+      delete paidFor[expenseId];
+      result.removed++;
+    }
+
     // 3. Settled here: one payment there per person, for what was on Splitwise.
     const byPerson = new Map<string, number>();
     const debtsOf = new Map<string, string[]>();
@@ -830,6 +843,7 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
       try {
         const id = await sw.createExpense({ payment: true, creation_method: 'payment', description: 'Payment', cost: money(Math.abs(amount)), currency_code: 'INR', date: new Date(now).toISOString(), group_id: 0, ...shareParams(c.people[personId]!.sw, me.id, Math.abs(amount), amount > 0) });
         ours.add(id);
+        paidFor[id] = debtsOf.get(personId) ?? [];
         delete failed[`pay:${personId}`];
         result.paidThere++;
       } catch (e) {
@@ -849,6 +863,7 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
       try {
         const id = await sw.createExpense({ payment: true, creation_method: 'payment', description: 'Payment', cost: money(Math.abs(q.amount)), currency_code: 'INR', date: new Date(now).toISOString(), group_id: 0, ...shareParams(link.sw, me.id, Math.abs(q.amount), q.amount > 0) });
         ours.add(id);
+        paidFor[id] = [q.debtId];
         delete failed[key];
         result.paidThere++;
       } catch (e) {
@@ -909,8 +924,17 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
       const iPaidThem = payer.user_id === me.id ? personFor(os, payee.user_id) : null;
       const personId = theyPaidMe ?? iPaidThem;
       if (!personId) continue;
-      const done = applyPayment(os, personId, theyPaidMe ? 'they_owe' : 'i_owe', Number(e.cost), (e.date ?? '').slice(0, 10) || new Date(now).toISOString().slice(0, 10));
+      const date = (e.date ?? '').slice(0, 10) || new Date(now).toISOString().slice(0, 10);
+      const done = applyPayment(os, personId, theyPaidMe ? 'they_owe' : 'i_owe', Number(e.cost), date);
       for (const id of done.settled) sent.add(id);
+      // What LifeOS's shares and Bills did not take pays what Turf keeps (his Turf shares); those are settled by it, never paid there again.
+      const took = done.settled.reduce((n, id) => n + (os.records.get<DebtData>(id)?.data.amount ?? 0), 0) + (done.billId ? (os.records.get<BillData>(done.billId)?.data.amount ?? 0) : 0);
+      const left = Math.round((Number(e.cost) - took) * 100) / 100;
+      if (theyPaidMe && left >= 0.5) {
+        const openBefore = new Set(os.records.query<DebtData>('debt', { filter: { and: [{ field: 'data.personId', op: 'eq', value: personId }, { field: 'status', op: 'eq', value: 'open' }] } }, { limit: 500 }).map((d) => d.id));
+        bus.emit('money.paidElsewhere', { personId, amount: left, date, source: 'splitwise', ref: String(e.id) });
+        for (const id of openBefore) if (os.records.get<DebtData>(id)?.status === 'settled') { sent.add(id); result.settledHere++; }
+      }
       // A payback Bill made for it is this payment, so it is never sent back.
       const bill = done.billId ? os.records.get<BillData>(done.billId) : null;
       if (bill) billState.bills[bill.id] = { id: e.id, sig: billSig(bill) };
@@ -932,7 +956,7 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
       }
     }
     const sentQueue = new Set(queued.map((q) => q.debtId).filter((id) => !keepQueued.has(id)));
-    setSwConfig(os, { pushed, amounts, sent: [...sent], ours: [...ours].slice(-2000), lastSync: now, ...billState, failed, toSend: (swConfig(os).toSend ?? []).filter((q) => !sentQueue.has(q.debtId)) });
+    setSwConfig(os, { pushed, amounts, sent: [...sent], ours: [...ours].slice(-2000), lastSync: now, ...billState, failed, paidFor, toSend: (swConfig(os).toSend ?? []).filter((q) => !sentQueue.has(q.debtId)) });
     return result;
   } catch (e) {
     if (e instanceof SplitwiseError && e.signedOut) setSwConfig(os, { signedOut: true });

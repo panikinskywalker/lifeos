@@ -4,7 +4,7 @@ import { gamesAiTools } from './aiTools';
 import { gamesBrain } from './brain';
 import { turfWebSource } from './sources';
 import { bus } from '@core/events/bus';
-import { matchRecentPayments, matchTransaction } from './smsMatch';
+import { matchRecentPayments, matchTransaction, payFromElsewhere } from './smsMatch';
 import { linkVenuePayments, matchVenuePayment } from './venuePay';
 
 export * from './types';
@@ -75,6 +75,14 @@ export const gamesModule: ModuleManifest = {
         matchTransaction(os, relation.fromId);
       } catch (e) {
         console.warn('[turf] SMS share match failed', e);
+      }
+    });
+    // Paid on Splitwise: his Turf shares are paid from it, as a bank text would.
+    bus.on('money.paidElsewhere', ({ personId, amount, date, source }) => {
+      try {
+        payFromElsewhere(os, personId, amount, date, source === 'splitwise' ? 'Splitwise' : source);
+      } catch (e) {
+        console.warn('[turf] payment from Splitwise failed', e);
       }
     });
     bus.on('entity.created', ({ entity }) => {

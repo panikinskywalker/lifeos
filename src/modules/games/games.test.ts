@@ -816,6 +816,12 @@ describe('shares paid by SMS (R9c.6)', () => {
     expect(asks()).toHaveLength(0);
   });
 
+  it('a payment recorded on Splitwise pays their Turf shares, oldest first (8 Dec)', () => {
+    bus.emit('money.paidElsewhere', { personId: person('Karan').id, amount: 600, date: '2026-10-20', source: 'splitwise', ref: '1' });
+    expect(appearance('Karan', '2026-10-14').data.amountPaid).toBe(500);
+    expect(appearance('Karan', '2026-10-17').data.amountPaid).toBe(100);
+  });
+
   it('a payment from a sender nobody knew is matched the moment you confirm who sent it', () => {
     const tx = sms(450, '2026-10-18', 'PAYTM USER 8812', 'Rs.450.00 credited from VPA 98xxxx8812@paytm');
     expect(paid()).toHaveLength(0);
