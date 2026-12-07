@@ -2,6 +2,7 @@ import type { LifeOSContext } from '@core/registry/context';
 import type { PhotoAsk } from '@core/brain/photo';
 import { categoryFor } from './filing/rules';
 import { cashAccount } from './filing/transactions';
+import { linkPayee, payeeFor } from './filing/payee';
 import { CATEGORIES, type TransactionData } from './types';
 
 /**
@@ -105,5 +106,8 @@ export function saveQuick(os: LifeOSContext, p: QuickPayment, account: string | 
   const accountId = account === 'cash' ? (cashAccount(os) ?? undefined) : (account ?? undefined);
   const note = [p.items.join(', '), p.tax ? `tax ${os.format.currency(p.tax)}` : ''].filter(Boolean).join(' · ') || undefined;
   const tx = os.records.create<TransactionData>({ object: 'transaction', title: p.payee || 'Payment', data: { amount: p.amount, kind: 'expense', category: p.category, date: p.date, merchant: p.payee || undefined, accountId, note, source: 'manual' } as TransactionData }, 'user');
-  return { id: tx.id, undo: () => os.records.delete(tx.id, 'user') };
+  // Who was paid: the payee or person with that name, else a new payee, as a bank text's is.
+  const m = p.payee ? payeeFor(os, p.payee) : null;
+  if (m) linkPayee(os, tx.id, m, p.payee, null, 'manual');
+  return { id: tx.id, undo: () => { os.records.delete(tx.id, 'user'); if (m?.created) os.records.delete(m.id, 'user'); } };
 }

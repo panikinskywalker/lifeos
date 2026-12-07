@@ -88,6 +88,8 @@ export function TransactionForm({ id, initial, onSaved, linkTo }: RecordFormProp
   const usedForPayee = payee && d.accountId && lastFor(payee) === d.accountId ? payeeRef?.title : null;
   const instOf = (a: ObjectRecord<AccountData>) => (a.data.institutionId ? title(a.data.institutionId) : a.data.institution);
 
+  // "Add “HDFC card”": an account made from its name, a card or cash when it says so; its page has the rest.
+  const newAccount = (name: string) => os.records.create<AccountData>({ object: 'account', title: name, data: { kind: /card|credit/i.test(name) ? 'credit' : /wallet/i.test(name) ? 'wallet' : /cash/i.test(name) ? 'cash' : 'bank', openingBalance: 0 } as AccountData }, 'user').id;
   const pickPayee = (pid: string) => {
     setPayee(pid);
     // New payment, no account yet: the one last used for this payee.
@@ -168,11 +170,11 @@ export function TransactionForm({ id, initial, onSaved, linkTo }: RecordFormProp
           <View style={[box, { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingLeft: 8, paddingRight: 10 }]}>
             {payeeRef ? (
               <>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingLeft: 4, paddingRight: 10, borderRadius: 999, backgroundColor: t.c.bg.tileRaised, flexShrink: 1 }}>
+                <Pressable accessibilityRole="button" accessibilityLabel={`${payeeRef.title}, change who was paid`} onPress={() => setPicking('payee')} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingLeft: 4, paddingRight: 10, borderRadius: 999, backgroundColor: t.c.bg.tileRaised, flexShrink: 1 }}>
                   <Disc name={payeeRef.title} colorKey={payeeRef.id} size={32} />
                   <Text numberOfLines={1} style={{ fontSize: 15, lineHeight: 20, fontWeight: '600', flexShrink: 1 }}>{payeeRef.title}</Text>
                   <Text color="secondary" style={{ fontSize: 12, lineHeight: 16, fontWeight: '500' }}>{os.registry.object(payeeRef.object).label}</Text>
-                </View>
+                </Pressable>
                 <View style={{ flex: 1 }} />
                 <IconButton icon="x" size={36} accessibilityLabel={`Remove ${payeeRef.title}`} color={t.c.fg.secondary} onPress={() => setPayee(null)} />
               </>
@@ -238,6 +240,10 @@ export function TransactionForm({ id, initial, onSaved, linkTo }: RecordFormProp
           <Labelled label="Note">
             <TextInput accessibilityLabel="Note" value={d.note ?? ''} onChangeText={(s) => set('note', s)} multiline numberOfLines={3} placeholder="Anything to remember" placeholderTextColor={t.c.fg.tertiary} selectionColor={t.c.accent.mustard} style={[box, INPUT, { minHeight: 86, paddingHorizontal: 18, paddingVertical: 16, lineHeight: 22, color: t.c.fg.primary, textAlignVertical: 'top' }]} />
           </Labelled>
+          {/* Your share (a split sets it; a payback is 0), and Refund on money in: money back for a purchase, off spending. */}
+          {def.fields.filter((f) => (f.key === 'share' && (d.kind === 'expense' || d.kind === 'income')) || (f.key === 'refund' && d.kind === 'income')).map((f) => (
+            <FieldInput key={f.key} field={f} value={d[f.key]} onChange={(v) => set(f.key, v)} />
+          ))}
           {customFields.map((c) => {
             const key = `custom_${c.key}`;
             return <FieldInput key={key} field={{ key, label: c.label, type: c.fieldType, options: c.options.options }} value={d[key]} onChange={(v) => set(key, v)} />;
@@ -272,8 +278,8 @@ export function TransactionForm({ id, initial, onSaved, linkTo }: RecordFormProp
       {SINGLE_LINKS.filter((l) => os.registry.hasObject(l.object)).map((l) => (
         <EntityPicker key={l.key} visible={picking === l.key} onClose={() => setPicking(null)} types={[l.object]} title={l.label} selected={d[l.key] ? [d[l.key] as string] : []} onSelect={(rid) => { set(l.key, d[l.key] === rid ? undefined : rid); setPicking(null); }} />
       ))}
-      <PickerSheet visible={picking === 'account'} onClose={() => setPicking(null)} title="Account" items={accounts.map((a) => ({ id: a.id, title: a.title, subtitle: instOf(a), icon: accountIcon(a.data.kind) }))} selected={d.accountId ? [d.accountId] : []} onSelect={(a) => { set('accountId', d.accountId === a ? undefined : a); setPicking(null); }} />
-      <PickerSheet visible={picking === 'toAccountId'} onClose={() => setPicking(null)} title="To account" items={accounts.map((a) => ({ id: a.id, title: a.title, subtitle: instOf(a), icon: accountIcon(a.data.kind) }))} selected={d.toAccountId ? [d.toAccountId] : []} onSelect={(a) => { set('toAccountId', d.toAccountId === a ? undefined : a); setPicking(null); }} />
+      <PickerSheet visible={picking === 'account'} onClose={() => setPicking(null)} title="Account" items={accounts.map((a) => ({ id: a.id, title: a.title, subtitle: instOf(a), icon: accountIcon(a.data.kind) }))} selected={d.accountId ? [d.accountId] : []} onSelect={(a) => { set('accountId', d.accountId === a ? undefined : a); setPicking(null); }} onCreate={(q) => { set('accountId', newAccount(q)); setPicking(null); }} />
+      <PickerSheet visible={picking === 'toAccountId'} onClose={() => setPicking(null)} title="To account" items={accounts.map((a) => ({ id: a.id, title: a.title, subtitle: instOf(a), icon: accountIcon(a.data.kind) }))} selected={d.toAccountId ? [d.toAccountId] : []} onSelect={(a) => { set('toAccountId', d.toAccountId === a ? undefined : a); setPicking(null); }} onCreate={(q) => { set('toAccountId', newAccount(q)); setPicking(null); }} />
       <PickerSheet visible={picking === 'category'} onClose={() => setPicking(null)} title="Category" items={categories.map((c) => ({ id: c.value, title: c.label }))} selected={d.category ? [d.category] : []} onSelect={(c) => { set('category', c); setPicking(null); }} onCreate={(q) => { const c = addCategory(os, { label: q }); if (c) set('category', c.value); setPicking(null); }} />
       <PickerSheet visible={picking === 'status'} onClose={() => setPicking(null)} title="Status" items={(def.statuses ?? []).map((s) => ({ id: s.value, title: s.label }))} selected={[status]} onSelect={(s) => { setStatus(s); setPicking(null); }} />
       <PickerSheet visible={picking === 'currency'} onClose={() => setPicking(null)} title="Currency" items={CURRENCIES.map((c) => ({ id: c, title: c }))} selected={[d.currency ?? os.format.defaultCurrency()]} onSelect={(c) => { set('currency', c); setPicking(null); }} />

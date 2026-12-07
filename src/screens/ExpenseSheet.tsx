@@ -285,7 +285,7 @@ export function SettleSheet({ visible, onClose, personId: start }: { visible: bo
           </>
         ) : null}
       </View>
-      <PickerSheet visible={picking} onClose={() => setPicking(false)} title="Settle up with" items={everyone} onSelect={(id) => { setPersonId(id); setPicking(false); }} />
+      <PickerSheet visible={picking} onClose={() => setPicking(false)} title="Settle up with" items={everyone} onSelect={(id) => { setPersonId(id); setPicking(false); }} onCreate={(title) => { setPersonId(os.records.create({ object: 'person', title, data: {} }, 'user').id); setPicking(false); }} />
     </Sheet>
   );
 }

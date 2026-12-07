@@ -7,6 +7,16 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.164 · 8 Dec 2026
+
+**Money's small things.**
+- Quick add ties the payment to who was paid: the payee or person with that name, or a new payee, the way a bank text is. Before, the name was only kept as text.
+- The payment form's Account pickers can add an account from its name ("HDFC card" is a card, "Cash" is cash) when it isn't there, including when there are none yet.
+- Tap the chosen payee on a payment to change it. You no longer have to remove it and pick again.
+- Settle up can add someone new.
+- The payment form now has **Your share**, and **Refund** on money in.
+- Empty Spend and Udhari pages offer to add a payment or an expense.
+
 ## v0.0.163 · 8 Dec 2026
 
 **Undo reaches Splitwise.** When a Turf payment (or any settled share) is undone here, the payment LifeOS sent to Splitwise for it is deleted there at the next sync. If it settles again, it's sent again.

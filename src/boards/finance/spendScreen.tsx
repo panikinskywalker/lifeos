@@ -210,7 +210,7 @@ export function SpendScreen() {
             ) : null}
             <View style={{ paddingVertical: 28, paddingHorizontal: 20, borderRadius: 24, borderWidth: 1, borderStyle: 'dashed', borderColor: t.c.fg.tertiary, alignItems: 'center', gap: 12 }}>
               <Text color="secondary" style={{ fontSize: 14, lineHeight: 18, textAlign: 'center' }}>{active.length ? 'Nothing here for these filters.' : 'Nothing here yet.'}</Text>
-              {active.length ? <SmallPill title="Clear filters" onPress={clear} /> : null}
+              {active.length ? <SmallPill title="Clear filters" onPress={clear} /> : <SmallPill title="Add a payment" icon="plus" onPress={() => setAdding(true)} />}
             </View>
           </View>
         }

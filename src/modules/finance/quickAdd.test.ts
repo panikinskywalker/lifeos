@@ -57,3 +57,19 @@ describe('Add a payment', () => {
     expect(os.records.query('transaction')).toHaveLength(0);
   });
 });
+
+describe('who was paid', () => {
+  it('quick add links the payee with that name, or makes one; Undo takes back one it made', async () => {
+    const { placesModule } = await import('@modules/places');
+    const os = await createLifeOS({ db: createBetterSqliteAdapter(':memory:'), modules: [crmModule, placesModule, financeModule], registry: new Registry() });
+    const p = { payee: 'Shree Sagar', amount: 640, date: '2026-12-08', category: 'food', items: [], lines: [], tax: null, service: null, paidWith: null, splitWith: [] };
+    const first = saveQuick(os, p, null);
+    const payee = os.links.forEntity(first.id).find((l) => l.relation.kind === 'payee')?.other;
+    expect(payee?.title).toBe('Shree Sagar');
+    const again = saveQuick(os, p, null);
+    expect(os.links.forEntity(again.id).find((l) => l.relation.kind === 'payee')?.other.id).toBe(payee!.id);
+    again.undo();
+    expect(os.records.get(payee!.id)).toBeTruthy();
+    os.db.close();
+  });
+});

@@ -122,7 +122,7 @@ export function UdhariHome(_: { ctx: LifeOSContext; params: Record<string, strin
           <FilterChip label="Settled" selected={filter === 'settled'} onPress={() => setFilter('settled')} />
         </ScrollView>
 
-        {nothing && (filter === 'all' || filter === 'owe' || filter === 'owed') ? <EmptyState icon="check" line="All square with everyone. Split a payment, a game or a trip and it shows here." bare /> : null}
+        {nothing && (filter === 'all' || filter === 'owe' || filter === 'owed') ? <EmptyState icon="check" line="All square with everyone. Split a payment, a game or a trip and it shows here." action="Add an expense" onAction={() => setAdding(true)} bare /> : null}
 
         {show('owe') && people.owe.length ? (
           <View style={{ gap: 10 }}>
@@ -209,7 +209,7 @@ export function UdhariGroups(_: { ctx: LifeOSContext; params: Record<string, str
     <View style={{ flex: 1, backgroundColor: t.c.bg.ground }}>
       <ScrollView contentContainerStyle={style}>
         <ScreenHeader title="Groups" subtitle="each one’s net for you" onBack={back(router)} />
-        {groups.length ? <Groups rows={groups} /> : <EmptyState icon="people" line="No group has shares yet. Pick a group when you split a payment, or start a trip." bare />}
+        {groups.length ? <Groups rows={groups} /> : <EmptyState icon="people" line="No group has shares yet. Pick a group when you split a payment, or start a trip." action="Add an expense" onAction={() => router.push('/board/udhari/add' as never)} bare />}
       </ScrollView>
     </View>
   );
@@ -224,7 +224,7 @@ export function UdhariActivity(_: { ctx: LifeOSContext; params: Record<string, s
     <View style={{ flex: 1, backgroundColor: t.c.bg.ground }}>
       <ScrollView contentContainerStyle={style}>
         <ScreenHeader title="Activity" subtitle="shares, Bills and paybacks" onBack={back(router)} />
-        {rows.length ? <Activity rows={rows} /> : <EmptyState icon="history" line="Nothing shared yet." bare />}
+        {rows.length ? <Activity rows={rows} /> : <EmptyState icon="history" line="Nothing shared yet." action="Add an expense" onAction={() => router.push('/board/udhari/add' as never)} bare />}
       </ScrollView>
     </View>
   );
