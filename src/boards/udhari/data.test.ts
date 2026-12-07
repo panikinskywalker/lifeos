@@ -45,6 +45,15 @@ describe('Udhari', () => {
   });
 });
 
+describe('Each their own', () => {
+  it('an eSIM each, paid by each: counted for both, nobody owes anyone', () => {
+    makeBill(os, 'eSIM', { amount: 120, currency: 'USD', rate: 85, date: '2026-12-06', split: { payers: { me: 60, [kalpak]: 60 }, method: 'exact', shares: { me: 60, [kalpak]: 60 } }, groupId: group });
+    expect(udhariPeople(os).owe).toEqual([]);
+    expect(udhariPeople(os).owed).toEqual([]);
+    expect(balanceWith(os, kalpak)).toBe(0);
+  });
+});
+
 describe('Settle up', () => {
   it('records all of what was paid: their shares oldest first, the rest a payment between you; Undo puts it back', () => {
     const a = debt(kalpak, 200, '2026-11-01');

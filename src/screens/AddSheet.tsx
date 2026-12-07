@@ -15,6 +15,7 @@ import { categoryOf, type AccountData } from '@modules/finance/types';
 import { suggestPerson } from '@modules/finance/splitwise';
 import { applySplit } from '@modules/finance/split';
 import { catColor } from './moneyColors';
+import { ExpenseSheet } from './ExpenseSheet';
 
 type Phase = { at: 'pick' } | { at: 'reading' } | { at: 'review'; p: QuickPayment; account: string | 'cash' | null } | { at: 'failed'; why: string };
 
@@ -54,6 +55,7 @@ export function AddSheet({ visible, onClose, onUpload }: { visible: boolean; onC
     if (visible) setPhase({ at: 'pick' });
   }, [visible]);
   const [said, setSaid] = useState('');
+  const [sharing, setSharing] = useState(false);
   const accounts = useLive((o) => o.records.query<AccountData>('account', {}, { limit: 50 }).filter((a) => a.data.kind !== 'investment' && a.data.kind !== 'loan'), []);
   const close = () => {
     setPhase({ at: 'pick' });
@@ -123,6 +125,7 @@ export function AddSheet({ visible, onClose, onUpload }: { visible: boolean; onC
   );
 
   return (
+    <>
     <Sheet visible={visible} onClose={close} title="Add a payment">
       {phase.at === 'pick' ? (
         <View style={{ gap: 16 }}>
@@ -135,6 +138,11 @@ export function AddSheet({ visible, onClose, onUpload }: { visible: boolean; onC
             <TextInput accessibilityLabel="Say it in words" value={said} onChangeText={setSaid} onSubmitEditing={fromSaid} returnKeyType="done" placeholder="₹640 at Shree Sagar, paid in cash" placeholderTextColor={t.c.fg.secondary} style={{ flex: 1, minWidth: 0, color: t.c.fg.primary, fontSize: 15 }} />
             <IconButton icon="arrow-up" accessibilityLabel="Read it" filled={t.c.accent.mustard} color={t.c.accent.mustardInk} disabled={!said.trim()} onPress={fromSaid} />
           </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Shared with people or on a trip: add it the Splitwise way" onPress={() => { close(); setSharing(true); }} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: t.c.bg.tileRaised, opacity: pressed ? 0.8 : 1 })}>
+            <Icon name="people" size={18} color={t.c.accent.mustard} />
+            <Text style={{ flex: 1, fontSize: 14, lineHeight: 19, fontWeight: '600' }}>Shared, or on a trip? Who paid, who's in, each their own</Text>
+            <Icon name="chevron.right" size={16} color={t.c.fg.secondary} />
+          </Pressable>
           {onUpload ? (
             <Pressable accessibilityRole="button" accessibilityLabel="Upload a statement instead" onPress={() => { close(); onUpload(); }} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, borderWidth: 1, borderStyle: 'dashed', borderColor: t.c.line, opacity: pressed ? 0.8 : 1 })}>
               <Icon name="file" size={18} color={t.c.accent.gold} />
@@ -202,5 +210,7 @@ export function AddSheet({ visible, onClose, onUpload }: { visible: boolean; onC
         </View>
       ) : null}
     </Sheet>
+    <ExpenseSheet visible={sharing} onClose={() => setSharing(false)} />
+    </>
   );
 }

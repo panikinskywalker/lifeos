@@ -29,6 +29,8 @@ const METHODS: Array<{ value: SplitMethod; label: string; a11y: string }> = [
 ];
 const CURRENCIES = ['INR', 'JPY', 'USD', 'EUR', 'GBP', 'AED', 'SGD'];
 const today = () => new Date().toISOString().slice(0, 10);
+/** Paid by, "each their own". */
+const OWN = '*own';
 
 function Caps({ children }: { children: string }) {
   return <Text color="secondary" style={{ fontSize: 11, lineHeight: 14, fontWeight: '700', letterSpacing: 0.9 }}>{children}</Text>;
@@ -72,21 +74,26 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
     setGroupId(d?.groupId ?? startGroup ?? null);
     const inIt = d ? [...new Set([...Object.keys(d.split.payers), ...Object.keys(d.split.shares)])].filter((p) => p !== 'me') : startGroup ? os.groups.members(startGroup).map((m) => m.memberId) : withPerson ? [withPerson] : [];
     setPeople(inIt);
-    setPayer(d ? (Object.keys(d.split.payers)[0] ?? 'me') : 'me');
+    setPayer(d ? (Object.keys(d.split.payers).length > 1 ? OWN : (Object.keys(d.split.payers)[0] ?? 'me')) : 'me');
+    if (d && Object.keys(d.split.payers).length > 1) setAmount(Object.values(d.split.payers)[0]);
     setMethod(d?.split.method ?? 'equal');
     setValues(d && d.split.method !== 'equal' ? Object.fromEntries(Object.entries(d.split.shares).map(([p, v]) => [p, String(v)])) : {});
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const parties: Party[] = ['me', ...people];
-  const total = amount ?? 0;
-  const shares = method === 'equal' ? Object.fromEntries(parties.map((p) => [p, 1])) : Object.fromEntries(parties.map((p) => [p, Number(values[p] ?? '') || 0]));
-  const spec = { payers: { [payer]: total }, method, shares };
-  const problem = !what.trim() ? 'Say what it was for.' : !total ? 'Put in the amount.' : !people.length ? 'Add who it is with.' : splitProblem(total, spec);
+  // Each their own (an eSIM each): the amount is each person's, they each paid it for themselves, and nobody owes anyone.
+  const own = payer === OWN;
+  const each = amount ?? 0;
+  const total = own ? each * parties.length : each;
+  const shares = own ? Object.fromEntries(parties.map((p) => [p, each])) : method === 'equal' ? Object.fromEntries(parties.map((p) => [p, 1])) : Object.fromEntries(parties.map((p) => [p, Number(values[p] ?? '') || 0]));
+  const spec = own ? { payers: Object.fromEntries(parties.map((p) => [p, each])), method: 'exact' as const, shares } : { payers: { [payer]: total }, method, shares };
+  // Just you is fine too: your own spend, on a trip or in a group.
+  const problem = !what.trim() ? 'Say what it was for.' : !total ? 'Put in the amount.' : splitProblem(total, spec);
   const owed = useMemo(() => (total ? owedOf(total, spec) : {}), [total, method, payer, JSON.stringify(shares)]); // eslint-disable-line react-hooks/exhaustive-deps
   const rate = currency !== 'INR' ? tripRatesOf(os)[currency] : undefined;
   const money = (n: number) => (currency === 'INR' ? os.format.currency(Math.round(n * 100) / 100) : `${currency} ${(Math.round(n * 100) / 100).toLocaleString()}`);
   const mine = owed.me ?? 0;
-  const net = payer === 'me' ? total - mine : -mine;
+  const net = own ? 0 : payer === 'me' ? total - mine : -mine;
 
   const pickGroup = (id: string) => {
     const on = groupId === id ? null : id;
@@ -95,7 +102,9 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
   };
   const save = () => {
     if (problem) return;
-    const data = { kind: 'spend' as const, amount: total, currency, date, split: spec, ...(rate ? { rate } : {}), inr: billInr({ amount: total, currency, rate }), groupId: groupId ?? undefined };
+    // In a trip's group: it is the trip's too, so it counts in what the trip cost.
+    const tripId = groupId && os.registry.objects.has('trip') ? os.records.query('trip', { filter: { and: [{ field: 'data.groupId', op: 'eq', value: groupId }] } }, { limit: 1 })[0]?.id : undefined;
+    const data = { kind: 'spend' as const, amount: total, currency, date, split: spec, ...(rate ? { rate } : {}), inr: billInr({ amount: total, currency, rate }), groupId: groupId ?? undefined, tripId };
     if (bill) {
       const before = { title: bill.title, data: bill.data };
       os.records.update<BillData>(bill.id, { title: what.trim(), data }, 'user');
@@ -129,7 +138,7 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
         <TextField label="What for" value={what} onChange={setWhat} placeholder="Dinner, cab, groceries…" />
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <View style={{ flex: 1 }}>
-            <MoneyField label="Amount" value={amount} onChange={setAmount} symbol={currency === 'INR' ? '₹' : currency} />
+            <MoneyField label={own ? 'Each paid' : 'Amount'} value={amount} onChange={setAmount} symbol={currency === 'INR' ? '₹' : currency} />
           </View>
           <View style={{ flex: 1 }}>
             <DateField label="Date" value={date} onChange={(v) => setDate(typeof v === 'string' ? v.slice(0, 10) : today())} />
@@ -169,10 +178,11 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
           <Caps>PAID BY</Caps>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {parties.map((p) => <Choice key={p} label={first(p)} on={payer === p} onPress={() => setPayer(p)} />)}
+            {people.length ? <Choice label="Each their own" on={own} onPress={() => setPayer(OWN)} /> : null}
           </View>
         </View>
 
-        <View style={{ gap: 10 }}>
+        {!own ? <View style={{ gap: 10 }}>
           <Caps>DIVIDE</Caps>
           <View style={{ flexDirection: 'row', padding: 3, borderRadius: 999, backgroundColor: t.c.bg.tileRaised }}>
             {METHODS.map((m) => (
@@ -181,14 +191,14 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
               </Pressable>
             ))}
           </View>
-        </View>
+        </View> : null}
 
         <View>
           {parties.map((p, i) => (
             <View key={p} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, borderTopWidth: i ? 1 : 0, borderColor: t.c.line }}>
               <Text numberOfLines={1} style={{ flex: 1, fontSize: 15, fontWeight: '600' }}>{name(p)}</Text>
-              {payer === p ? <Text color="secondary" style={{ fontSize: 12 }}>paid</Text> : null}
-              {method !== 'equal' ? (
+              {payer === p || own ? <Text color="secondary" style={{ fontSize: 12 }}>paid</Text> : null}
+              {method !== 'equal' && !own ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 36, paddingHorizontal: 10, borderRadius: 12, backgroundColor: t.c.bg.tileRaised }}>
                   <TextInput accessibilityLabel={`${name(p)}, ${METHODS.find((m) => m.value === method)!.a11y}`} keyboardType="numbers-and-punctuation" value={values[p] ?? ''} onChangeText={(s) => setValues({ ...values, [p]: s.replace(/[^0-9.\-]/g, '') })} placeholder={method === 'shares' ? '1' : '0'} placeholderTextColor={t.c.fg.tertiary} style={{ width: 56, color: t.c.fg.primary, fontSize: 14, textAlign: 'right', paddingVertical: 0 }} />
                   <Text color="secondary" style={{ fontSize: 12 }}>{method === 'percent' ? '%' : method === 'shares' ? '×' : method === 'adjust' ? '±' : currency === 'INR' ? '₹' : currency}</Text>
@@ -200,7 +210,7 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
         </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 20, backgroundColor: t.c.bg.ground }}>
-          <Text color={problem ? t.c.alert.coralText : 'secondary'} style={{ flex: 1, fontSize: 13, lineHeight: 17 }}>{problem ?? (groupId ? 'Goes to Splitwise in its group when it is linked.' : 'Goes to Splitwise with everyone linked.')}</Text>
+          <Text color={problem ? t.c.alert.coralText : 'secondary'} style={{ flex: 1, fontSize: 13, lineHeight: 17 }}>{problem ?? (own ? `${parties.length} × ${money(each)}, each paid their own: nobody owes.` : !people.length ? 'Just yours: counted in what you spent.' : groupId ? 'Goes to Splitwise in its group when it is linked.' : 'Goes to Splitwise with everyone linked.')}</Text>
           {!problem && net ? <Text style={{ fontSize: 17, fontWeight: '700', color: net > 0 ? blocks.lime : t.c.alert.coralText }}>{net > 0 ? `${money(net)} to you` : `you owe ${money(-net)}`}</Text> : null}
         </View>
         {rate ? <Text color="secondary" style={{ fontSize: 12 }}>{`Counted in rupees at your trip's rate: ${os.format.currency(Math.round(total * rate))}`}</Text> : null}

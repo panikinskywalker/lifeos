@@ -7,6 +7,14 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.161 · 7 Dec 2026
+
+**Each paid their own.** On a trip's Log a spend, pick **Each own**, type what each person paid ($60) and tick who: your eSIM and Parth's go in as one spend, each counted for the person who paid it, and nobody owes anyone. Udhari's Add an expense has the same, as **Each their own** under Paid by.
+
+**Just them.** On a trip, the one-person split is now whoever paid ("Just Parth" when Parth paid for his own thing). Before, it always meant you, so Parth paying showed as him paying for you.
+
+**Your own spend, anywhere.** Udhari's Add an expense saves with just you in it, and an expense in a trip's group now counts in what that trip cost. Money's + sheet has a row for a shared or trip expense that opens the same sheet.
+
 ## v0.0.160 · 6 Dec 2026
 
 **Add someone new while splitting.** In Add an expense, type a name that isn't in People and add them right there.
