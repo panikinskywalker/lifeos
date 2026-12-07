@@ -110,6 +110,20 @@ export class RecordRepo {
     return { title: t, subtitle: st, occurredAt: occ };
   }
 
+  /**
+   * A record made from just a name, as a picker's "Add “…”" does: the Object's
+   * Field defaults, the name in its `name` Field (else its first required text
+   * Field). Null when the Object needs more than a name; then its own form is the way.
+   */
+  createNamed(object: string, name: string, actor: Actor = 'user'): ObjectRecord | null {
+    const def = this.def(object);
+    const data: Record<string, unknown> = Object.fromEntries(def.fields.filter((f) => f.default !== undefined).map((f) => [f.key, f.default]));
+    const key = def.fields.find((f) => f.key === 'name')?.key ?? def.fields.find((f) => f.required && f.type === 'text')?.key;
+    if (key) data[key] = name;
+    if (!def.schema.safeParse(data).success) return null;
+    return this.create({ object, title: name, data }, actor);
+  }
+
   create<T extends object>(input: CreateInput<T>, actor: Actor = 'user'): ObjectRecord<T> {
     const def = this.def(input.object);
     const data = def.schema.parse(input.data) as T;

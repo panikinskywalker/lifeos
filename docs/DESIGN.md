@@ -87,6 +87,20 @@ is built in `src/ui/kit` first.
 
 Every NR-KitCharts and NR-KitInstruments piece is now in code (14 Nov), in `src/ui/kit/KitCharts.tsx` and `RingBadges.tsx`, shown with the kit's own figures in You › Component gallery › Noir charts. NR-KitComponents was already in code.
 
+### Interaction patterns (8 Dec 2026)
+
+Every board follows these, so a simple task never dead-ends. Why: the critique in `docs/research/interaction-gaps.md` (for example, a payment's payee could only be an organisation that already existed).
+
+| Pattern | The rule | In code |
+|---|---|---|
+| **Pick or add** | A link Field's picker searches what exists and, for a typed name that isn't there, offers **Add “name”** (one row per Object it can link to: "As a new organisation", "As a new person"). Adding makes the record, picks it and keeps the form as typed. An Object that needs more than a name says so in a toast. | `EntityPicker` → `os.records.createNamed` (done); `PickerSheet onCreate` for lists that aren't records (categories, accounts) |
+| **Change, don't remove-then-pick** | Tapping a chosen link opens the picker on it. | `RelationField` chips |
+| **Every record can be edited and removed** | Edit and More (Archive, Delete) on every record page, full-screen ones (a trip, a Turf match) in their own header. | `RecordControls` |
+| **Undo on every reversible change** | Delete, Archive, mark paid, settle, remove: one Toast with Undo. A confirm dialog only for what can't be undone. | `Toast` with `UNDO_MS` |
+| **A date can be cleared** | Every date that isn't required has a clear (×), on the phone as on the web. | `DateField` |
+| **Empty means "add one"** | An empty list or board offers its add, with one line on where things come from. | `EmptyState` with its button |
+| **Make it where you need it** | A thing you can link to has a screen where it lives and can be added on purpose (organisations on Places, spaces on Home), not only from inside another form. | per board |
+
 ## History: v1.1 Calm bento (25 Sep 2026, retired 22 Oct)
 
 Sources of truth: **colours** from the Stitch "LifeOS Android design system" (M1.5, `stitch_lifeos_android_design_system.zip`, Material 3 roles); **layout and components** from the **LifeOS** Claude Design canvas (https://claude.ai/artifact/RVT9hLfcQ7tvgXvZN1x6cF) and, phase by phase (MILESTONES M1.5), the Stitch screens. Code lives in `src/ui/theme/tokens.ts`.

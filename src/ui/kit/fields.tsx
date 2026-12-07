@@ -287,7 +287,7 @@ export function PickerSheet({ visible, onClose, title, items, selected = [], onS
       />
       {header}
       {onCreate && q.trim() && !items.some((i) => i.title.toLowerCase() === q.trim().toLowerCase()) ? (
-        <RowItem icon="plus" title={`Add “${q.trim()}”`} subtitle="A new one — you can change its colour and icon later" chevron={false} onPress={() => {
+        <RowItem icon="plus" title={`Add “${q.trim()}”`} subtitle="A new one; you can change its colour and icon later" chevron={false} onPress={() => {
           onCreate(q.trim());
           setQ('');
         }} />

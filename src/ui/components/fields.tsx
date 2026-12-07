@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import type { Field, FieldOption } from '@core/domain/types';
 import { patternError } from '@core/domain/fields';
 import { tintForModule } from '../theme/moduleTint';
-import { Chip, ChipsField, DateField as KitDateField, FormField, FilterChip, MoneyField, NumberField, OptionPills, PickerSheet, RelationField as KitRelationField, SelectField as KitSelectField, SwitchField, TagsField, TextField } from '../kit';
+import { Chip, ChipsField, DateField as KitDateField, FormField, FilterChip, MoneyField, NumberField, OptionPills, PickerSheet, RelationField as KitRelationField, RowItem, SelectField as KitSelectField, SwitchField, TagsField, TextField, useToast } from '../kit';
 import { useLive, useOS, useSettings } from '../hooks';
 
 /*
@@ -142,9 +142,14 @@ export function RelationField({ field, value, onChange, error }: FieldInputProps
   );
 }
 
-/** Search records of the given types (all types when empty), with type chips. */
+/**
+ * Search records of the given types (all types when empty), with type chips.
+ * When given types, a typed name that isn't there can be added as a new one
+ * of each, made and picked without leaving the form (docs/DESIGN.md, Pick or add).
+ */
 export function EntityPicker({ visible, onClose, types, selected = [], onSelect, title, exclude }: { visible: boolean; onClose: () => void; types: string[]; selected?: string[]; onSelect: (id: string, type: string) => void; multi?: boolean; title?: string; exclude?: string[] }) {
   const os = useOS();
+  const toast = useToast();
   const [q, setQ] = useState('');
   const [typeFilter, setTypeFilter] = useState<string | null>(types.length === 1 ? types[0]! : null);
   const allTypes = types.length ? types : [...os.registry.objects.values()].filter((d) => !d.hidden).map((d) => d.id);
@@ -158,6 +163,16 @@ export function EntityPicker({ visible, onClose, types, selected = [], onSelect,
     [visible, q, typeFilter, allTypes.join(',')],
   ).filter((r) => !exclude?.includes(r.id));
   const typeOf = new Map(results.map((r) => [r.id, r.type]));
+  const name = q.trim();
+  const canAdd = name && types.length > 0 && !results.some((r) => r.title.toLowerCase() === name.toLowerCase());
+  const addAs = (typeFilter ? [typeFilter] : types).map((ty) => os.registry.objects.get(ty)).filter((d) => !!d);
+  const add = (type: string, label: string) => {
+    const made = os.records.createNamed(type, name);
+    if (made) {
+      onSelect(made.id, type);
+      toast.show({ message: `${name} added`, icon: 'check' });
+    } else toast.show({ message: `A new ${label.toLowerCase()} needs more than a name; add it from its own page.` });
+  };
   return (
     <PickerSheet
       visible={visible}
@@ -171,15 +186,20 @@ export function EntityPicker({ visible, onClose, types, selected = [], onSelect,
         return { id: r.id, title: r.title, subtitle: [d?.label, r.subtitle].filter(Boolean).join(' · '), icon: d?.icon };
       })}
       header={
-        allTypes.length > 1 ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            <FilterChip label="All" selected={!typeFilter} onPress={() => setTypeFilter(null)} />
-            {allTypes.map((ty) => {
-              const d = os.registry.objects.get(ty);
-              return d ? <FilterChip key={ty} label={d.labelPlural} selected={typeFilter === ty} onPress={() => setTypeFilter(ty)} /> : null;
-            })}
-          </View>
-        ) : null
+        <>
+          {allTypes.length > 1 ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <FilterChip label="All" selected={!typeFilter} onPress={() => setTypeFilter(null)} />
+              {allTypes.map((ty) => {
+                const d = os.registry.objects.get(ty);
+                return d ? <FilterChip key={ty} label={d.labelPlural} selected={typeFilter === ty} onPress={() => setTypeFilter(ty)} /> : null;
+              })}
+            </View>
+          ) : null}
+          {canAdd
+            ? addAs.map((d) => <RowItem key={d.id} icon="plus" title={`Add “${name}”`} subtitle={addAs.length > 1 ? `As a new ${d.label.toLowerCase()}` : `A new ${d.label.toLowerCase()}`} chevron={false} onPress={() => add(d.id, d.label)} />)
+            : null}
+        </>
       }
     />
   );

@@ -162,7 +162,15 @@ export function RecordScreen({ id, say }: { id: string; say?: (entity: ObjectRec
               router.push(`/entity/${copy.object}/${copy.id}`);
             },
           },
-          { label: entity.archived ? 'Unarchive' : 'Archive', icon: 'archive', onPress: () => os.records.update(entity.id, { archived: !entity.archived }) },
+          {
+            label: entity.archived ? 'Unarchive' : 'Archive',
+            icon: 'archive',
+            onPress: () => {
+              const was = entity.archived;
+              os.records.update(entity.id, { archived: !was });
+              toast.show({ message: `${def.label} ${was ? 'unarchived' : 'archived'}`, icon: 'archive', undo: () => void os.records.update(entity.id, { archived: was }) });
+            },
+          },
           { label: 'Delete', icon: 'trash', destructive: true, onPress: remove },
         ]}
       />
