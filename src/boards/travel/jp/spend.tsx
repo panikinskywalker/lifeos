@@ -49,10 +49,10 @@ export function SheetFrame({ trip, title, onClose, right, children }: { trip: Ob
 }
 
 /** ₹ / local, inside a sheet: which currency the amount is in. */
-export function CurSwitch({ local, value, onChange }: { local: string; value: string; onChange: (c: string) => void }) {
+export function CurSwitch({ local, value, onChange, more = [] }: { local: string; value: string; onChange: (c: string) => void; /** Other currencies the trip has a rate for (USD). */ more?: string[] }) {
   return (
     <View style={{ flexDirection: 'row', padding: 3, backgroundColor: C.raised, borderRadius: 999 }}>
-      {['INR', local].map((c) => (
+      {[...new Set(['INR', local, ...more])].map((c) => (
         <Pressable key={c} accessibilityRole="button" accessibilityLabel={`In ${c}`} accessibilityState={{ selected: value === c }} onPress={() => onChange(c)} style={{ justifyContent: 'center', alignItems: 'center', width: 30, height: 30, backgroundColor: value === c ? C.white : 'transparent', borderRadius: 15 }}>
           <Text style={{ color: value === c ? C.ink : C.mid, fontSize: 13, fontFamily: F.b }}>{symOf(c).trim()}</Text>
         </Pressable>
@@ -178,7 +178,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
   const cats = BILL_CATEGORIES.filter((c) => c.value !== 'flights' || cat === 'flights');
   const tiles = method === 'me' ? [payer] : parties;
   return (
-    <SheetFrame trip={trip} title={edit ? 'Edit the spend' : 'Log a spend'} onClose={close} right={local !== 'INR' ? <CurSwitch local={local} value={cur} onChange={setCur} /> : undefined}>
+    <SheetFrame trip={trip} title={edit ? 'Edit the spend' : 'Log a spend'} onClose={close} right={local !== 'INR' ? <CurSwitch local={local} value={cur} onChange={setCur} more={Object.keys(trip.data.rates ?? {})} /> : undefined}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Amount ${money(n, cur)}`} onPress={() => setFocus('total')} style={{ alignItems: 'center', gap: 2, paddingVertical: 6 }}>
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 4 }}>
           <Text style={{ color: C.mid, fontSize: 24, fontFamily: F.b }}>{symOf(cur).trim()}</Text>

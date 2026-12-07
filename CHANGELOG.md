@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.162 · 7 Dec 2026
+
+**Dollars on the trip.** The trip keeps the trip app's rate for every currency it uses, not only yen, so a spend in dollars ($60 eSIM) counts in rupees at ₹92.85. Log a spend's currency switch has $ too. Import the trip file again to bring the rates in.
+
 ## v0.0.161 · 7 Dec 2026
 
 **Each paid their own.** On a trip's Log a spend, pick **Each own**, type what each person paid ($60) and tick who: your eSIM and Parth's go in as one spend, each counted for the person who paid it, and nobody owes anyone. Udhari's Add an expense has the same, as **Each their own** under Paid by.

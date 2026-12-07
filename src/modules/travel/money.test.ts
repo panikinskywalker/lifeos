@@ -10,7 +10,7 @@ import { financeModule, makeBill, makePayment, billBalanceWith } from '../financ
 import { balanceWith, settleUp, undoSettle } from '../finance/split';
 import { projectsModule } from '../projects';
 import { placesModule } from '../places';
-import { byCategory, categoryLines, checklistOf, costByDay, JR_PASS_7, moneyInsights, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
+import { byCategory, categoryLines, checklistOf, costByDay, JR_PASS_7, moneyInsights, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
 
 /**
  * The trip template, slices 4 and 5: money shared Splitwise's way (core's
@@ -101,6 +101,12 @@ const snap: TripAppSnapshot = {
 };
 
 describe('money on a trip', () => {
+  it('keeps the trip app’s rate for every currency (dollars for an eSIM), not only the local one', () => {
+    const r = importTripApp(os, { ...snap, meta: { ...snap.meta, fx: { JPY: 0.6, USD: 92.85 } } }, { me: 'Asha' });
+    const t = os.records.get<TripData>(r.tripId)!;
+    expect([rateFor(t, 'JPY'), rateFor(t, 'USD'), rateFor(t, 'GBP')]).toEqual([0.6, 92.85, null]);
+  });
+
   it('an expense you deleted stays deleted when the trip is imported again', () => {
     importTripApp(os, snap, { me: 'Asha' });
     const bills = () => os.records.query<{ sourceKey?: string }>('bill', {}, { limit: 50 });

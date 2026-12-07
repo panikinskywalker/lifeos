@@ -28,6 +28,8 @@ export interface TripData {
   dailyAllowance?: number;
   /** ₹ for one of the local currency, and the day it was taken. */
   fxRate?: number;
+  /** ₹ for one of each other currency the trip uses (USD for an eSIM), from the trip app. */
+  rates?: Record<string, number>;
   fxDate?: string;
   /** Hidden: the trip this one was started from (word `copied_from`). */
   fromTripId?: string;
@@ -57,7 +59,7 @@ export const tripType: ObjectDef<TripData> = {
   label: 'Trip',
   labelPlural: 'Trips',
   icon: 'airplane',
-  schema: z.object({ destination: z.string().min(1), placeId: z.string().optional(), startDate: z.string().optional(), endDate: z.string().optional(), budget: z.coerce.number().optional(), purpose: z.string().optional(), personIds: z.array(z.string()).optional(), notes: z.string().optional(), localCurrency: z.string().optional(), packed: z.array(z.string()).optional(), groupId: z.string().optional(), dailyAllowance: z.coerce.number().optional(), fxRate: z.coerce.number().optional(), fxDate: z.string().optional(), fromTripId: z.string().optional(), look: z.string().optional(), sourceKey: z.string().optional(), wallet: z.object({ cash: z.coerce.number().optional(), ic: z.coerce.number().optional(), currency: z.string().optional() }).optional(), keep: z.object({ packing: z.boolean().optional(), todo: z.boolean().optional(), group: z.boolean().optional() }).optional() }),
+  schema: z.object({ destination: z.string().min(1), placeId: z.string().optional(), startDate: z.string().optional(), endDate: z.string().optional(), budget: z.coerce.number().optional(), purpose: z.string().optional(), personIds: z.array(z.string()).optional(), notes: z.string().optional(), localCurrency: z.string().optional(), packed: z.array(z.string()).optional(), groupId: z.string().optional(), dailyAllowance: z.coerce.number().optional(), fxRate: z.coerce.number().optional(), rates: z.record(z.string(), z.coerce.number()).optional(), fxDate: z.string().optional(), fromTripId: z.string().optional(), look: z.string().optional(), sourceKey: z.string().optional(), wallet: z.object({ cash: z.coerce.number().optional(), ic: z.coerce.number().optional(), currency: z.string().optional() }).optional(), keep: z.object({ packing: z.boolean().optional(), todo: z.boolean().optional(), group: z.boolean().optional() }).optional() }),
   fields: [
     { key: 'destination', label: 'Destination', type: 'text', required: true, placeholder: 'Tokyo, Goa, …' },
     { key: 'startDate', label: 'Starts', type: 'date', summary: true },

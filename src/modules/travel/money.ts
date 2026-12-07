@@ -48,7 +48,7 @@ export interface LedgerItem {
 export const tripParties = (trip: ObjectRecord<TripData>): Party[] => ['me', ...(trip.data.personIds ?? [])];
 
 /** ₹ for one of a currency on this trip: 1 for ₹, the trip's rate for its local currency, else unknown. */
-export const rateFor = (trip: ObjectRecord<TripData>, cur: string | undefined): number | null => (!cur || cur === 'INR' ? 1 : cur === trip.data.localCurrency && trip.data.fxRate ? trip.data.fxRate : null);
+export const rateFor = (trip: ObjectRecord<TripData>, cur: string | undefined): number | null => (!cur || cur === 'INR' ? 1 : cur === trip.data.localCurrency && trip.data.fxRate ? trip.data.fxRate : (trip.data.rates?.[cur] ?? null));
 
 export const billInrOf = (b: Pick<BillLike, 'amount' | 'currency' | 'inr' | 'rate'>, trip?: ObjectRecord<TripData>) => b.inr ?? (b.currency === 'INR' ? b.amount : b.rate ? b.amount * b.rate : trip ? b.amount * (rateFor(trip, b.currency) ?? 0) : 0);
 

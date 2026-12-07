@@ -177,6 +177,7 @@ export function importTripApp(os: LifeOSContext, snap: TripAppSnapshot, opts: { 
       dailyAllowance: num(m.dailyPP),
       localCurrency: local,
       fxRate: local ? num(m.fx?.[local]) : undefined,
+      rates: m.fx ? Object.fromEntries(Object.entries(m.fx).filter(([c, v]) => c !== 'INR' && Number(v) > 0).map(([c, v]) => [c, Number(v)])) : undefined,
       fxDate: str(m.fxDate),
       look: str(snap.look),
       purpose: 'leisure',

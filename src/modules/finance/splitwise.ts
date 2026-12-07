@@ -387,7 +387,10 @@ export function billFromExpense(e: SwExpense, meId: number, people: SwConfig['pe
 export function tripRatesOf(os: LifeOSContext): Record<string, number> {
   if (!os.registry.objects.has('trip')) return {};
   const out: Record<string, number> = {};
-  for (const t of os.records.query<{ localCurrency?: string; fxRate?: number }>('trip', {}, { limit: 500 })) if (t.data.localCurrency && t.data.fxRate) out[t.data.localCurrency] = t.data.fxRate;
+  for (const t of os.records.query<{ localCurrency?: string; fxRate?: number; rates?: Record<string, number> }>('trip', {}, { limit: 500 })) {
+    Object.assign(out, t.data.rates ?? {});
+    if (t.data.localCurrency && t.data.fxRate) out[t.data.localCurrency] = t.data.fxRate;
+  }
   return out;
 }
 /** A Splitwise expense in no linked group as a Bill's data: in its own currency, in rupees at a trip's rate when there is one. */
