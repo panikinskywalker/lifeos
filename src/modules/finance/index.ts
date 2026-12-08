@@ -17,6 +17,7 @@ import { learnCategory, payeeOf } from './filing/rules';
 import { foldSplitShares } from './split';
 import { bus } from '@core/events/bus';
 import { settleFromPayment } from './settleUpi';
+import { refileUntrusted } from '@core/filing/messages';
 
 export const financeModule: ModuleManifest = {
   id: 'finance',
@@ -84,6 +85,12 @@ export const financeModule: ModuleManifest = {
   filingTools: financeFilingTools,
   brain: financeBrain,
   onStart: async (os) => {
+    // Texts set aside while their sender was not known as a bank, from one that now is (Scapia's card, 8 Dec): filed now.
+    try {
+      refileUntrusted(os);
+    } catch (e) {
+      console.warn('[finance] re-reading set-aside texts failed', e);
+    }
     // Your own categories join the built-in list in every category picker.
     for (const def of [transactionType, subscriptionType]) trackCategoryField(def.fields.find((f) => f.key === 'category'));
     applyCategories(os);

@@ -7,6 +7,12 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.168 · 8 Dec 2026
+
+**Scapia card texts are read.** Charges on the Scapia Federal credit card ("Your txn of ₹35,603.07 at Booking…", from AX-FEDSCP-S) were set aside because that sender wasn't known as Federal Bank. Now it is, and a sender whose text names its bank or says "credit card" or "txn of" is trusted. Texts set aside that way in the last 60 days are filed when the app opens, so the ₹35,603 charge comes in and is matched to your trip booking.
+
+**The parser's export can be found.** You › Data sources › SMS › Help fix the parser opens Message samples, with the export.
+
 ## v0.0.167 · 8 Dec 2026
 
 **One booking, one answer.** When two charges look like the same booking (Magome Chaya on 20 Nov and 5 Dec), saying Yes to one closes the question about the other.

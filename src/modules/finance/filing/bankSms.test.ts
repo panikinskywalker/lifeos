@@ -162,3 +162,12 @@ describe('card bills (from Rutvij\'s texts, masked)', () => {
     expect(parseBankSms('Payment of Rs 26,046.50 has been received on your ICICI Bank Credit Card XX3007 through Bharat Bill Payment System on 26-OCT-26.', 'JM-ICICIT-S').kind).toBe('txn');
   });
 });
+
+describe('Scapia Federal card texts (8 Dec)', () => {
+  const body = 'Hi! Your txn of ₹35,603.07 at Booking on your Scapia Federal Visa credit card was successful. Not you? Go to Scapia support on the app.- Federal Bank';
+  it('come from a sender read as Federal Bank, trusted, and are a card spend', () => {
+    expect(looksLikeBankSender('AX-FEDSCP-S', body)).toBe(true);
+    expect(bankOf('AX-FEDSCP-S')).toBe('federal');
+    expect(parseBankSms(body, 'AX-FEDSCP-S')).toMatchObject({ kind: 'txn', txn: { amount: 35603.07, direction: 'debit', isCard: true, counterparty: 'Booking', bank: 'federal' } });
+  });
+});

@@ -131,7 +131,7 @@ const HEADERS: Array<[RegExp, string, string]> = [
   [/HSBC/i, 'hsbc', 'HSBC'],
   [/ONECRD|ONECARD/i, 'onecard', 'OneCard'],
   [/AUBANK|AUSFB/i, 'au', 'AU Bank'],
-  [/FEDBNK|FEDERAL/i, 'federal', 'Federal Bank'],
+  [/FEDBNK|FEDSCP|FEDERAL/i, 'federal', 'Federal Bank'],
   [/CANBNK|CANARA/i, 'canara', 'Canara Bank'],
   [/UNIONB/i, 'union', 'Union Bank'],
   [/PAYTM/i, 'paytm', 'Paytm'],
@@ -156,7 +156,8 @@ export function looksLikeBankSender(sender: string, sampleText = ''): boolean {
   if (/^\+?\d{10,}$/.test(s)) return false; // a person's phone number
   const dlt = /^[A-Z]{2}-[A-Z0-9]{4,8}(-[A-Z])?$/.test(s) || /^[A-Z0-9]{5,9}$/.test(s);
   if (!dlt) return false;
-  return !!bankOf(s) || /(debited|credited|spent|a\/c|acct|avl bal|upi|card ending|withdrawn)/i.test(sampleText);
+  // A card's own header (Scapia's FEDSCP) may not name the bank; its text does ("- Federal Bank", "credit card").
+  return !!bankOf(s, sampleText) || /(debited|credited|spent|a\/c|acct|avl bal|upi|card ending|withdrawn|txn of|credit card)/i.test(sampleText);
 }
 
 /** Every money mention: "Rs.450", "INR 1,240.00", "USD 45.00", "$45", "£12.50", "¥3,200", "AED 150", "45.00 USD". */

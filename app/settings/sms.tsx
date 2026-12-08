@@ -65,6 +65,12 @@ export default function SmsSendersScreen() {
             }}
           />
         </Section>
+        <Section title="Help fix the parser">
+          <Text variant="caption" color="secondary">
+            Your bank texts as examples (no codes, no friends), and the file of what the parser read from each, to share when a text was missed. Only you send it.
+          </Text>
+          <Button title="Message samples and export" icon="file" variant="secondary" onPress={() => router.push('/settings/samples' as never)} />
+        </Section>
       </View>
     </Screen>
   );

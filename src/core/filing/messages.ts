@@ -124,6 +124,26 @@ export function refileMessage(os: LifeOSContext, id: string, parserId: string): 
   return fileReads(os, m, id, 'live', [{ parser, read }]);
 }
 
+/**
+ * Texts set aside because their sender was not yet known as a bank, from a
+ * sender that now reads as one (a card's own header, Scapia's FEDSCP): read and
+ * filed now, as if they had just come. Returns how many were filed.
+ */
+export function refileUntrusted(os: LifeOSContext, days = 60): number {
+  const since = Date.now() - days * 86_400_000;
+  const rows = os.db.all<{ id: string }>(`SELECT id FROM ingest_queue WHERE source='sms' AND status='dismissed' AND error='sender not trusted' AND received_at >= ?`, [since]);
+  let n = 0;
+  for (const { id } of rows) {
+    const item = messageItem(os, id);
+    if (!item?.text) continue;
+    const m: RawMessage = { source: 'sms', from: item.from, account: item.account, title: item.title, body: item.text, receivedAt: item.receivedAt };
+    if (!senderHint(os, m)?.trusted) continue;
+    setQueueItem(os, id, { status: 'pending', entityId: null, note: null, parsed: null });
+    if (dispatch(os, m, id, 'live').status !== 'dismissed') n++;
+  }
+  return n;
+}
+
 /** First-run review: file the proposals you kept; the rest are dismissed. */
 export function confirmProposed(os: LifeOSContext, keep: string[], dismiss: string[] = []): number {
   let n = 0;
