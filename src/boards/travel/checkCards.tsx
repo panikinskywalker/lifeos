@@ -22,11 +22,11 @@ function ChargeCard({ filing }: { filing: Filing }) {
   const t = useTheme();
   const toast = useToast();
   const v = useLive((o) => {
-    const a = filing.before as unknown as (ChargeAsk & { billId?: string }) | null;
+    const a = filing.before as unknown as (ChargeAsk & { done?: boolean }) | null;
     const e = a ? o.records.get<TravelEvent>(a.eventId) : null;
     const tx = a ? o.records.get<{ amount: number }>(a.txId) : null;
     const who = e ? (e.data.kind === 'ticket' && (e.data.personIds ?? []).length ? e.data.personIds! : ['me', ...(e.data.personIds ?? [])]) : ['me'];
-    return { answered: !!a?.billId, n: who.length, amount: tx?.data.amount ?? 0, names: who.map((p) => (p === 'me' ? 'you' : (o.records.get(p)?.title ?? 'someone').split(' ')[0])) };
+    return { answered: !!a?.done, inSettle: !!a?.billId && !(a as { made?: boolean }).made, n: who.length, amount: tx?.data.amount ?? 0, names: who.map((p) => (p === 'me' ? 'you' : (o.records.get(p)?.title ?? 'someone').split(' ')[0])) };
   }, [filing.id, filing.before]);
   const each = v.n ? v.amount / v.n : v.amount;
   const yes = () => {
@@ -41,8 +41,10 @@ function ChargeCard({ filing }: { filing: Filing }) {
       <Text style={{ fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.2 }}>{filing.label}</Text>
       <Text color="secondary" style={{ fontSize: 14, lineHeight: 20 }}>
         {v.answered
-          ? `Marked paid by you · split between ${v.names.join(', ')} in Settle up, and on Splitwise.`
-          : v.n > 1
+          ? v.inSettle ? 'Tied to it in Settle up, paid by you. Only your part counts as your spending.' : `Marked paid by you · split between ${v.names.join(', ')} in Settle up, and on Splitwise.`
+          : v.inSettle
+            ? 'It’s in Settle up already. Yes ties this payment to it, paid by you, so only your part counts as your spending (and Splitwise shows you paid).'
+            : v.n > 1
             ? `Yes marks it paid by you and splits it between ${v.names.join(', ')}: ${os.format.currency(Math.round(each))} each, in Settle up and on Splitwise. Only your part counts as your spending.`
             : 'Yes marks it paid by you and keeps the payment as the booking.'}
       </Text>

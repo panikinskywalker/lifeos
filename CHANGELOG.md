@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.169 · 8 Dec 2026
+
+**A charge for a booking already in Settle up is asked about too.** Oyado Kien Ryogoku came in from the trip app as paid and in Settle up, so your ₹35,603 card charge for it wasn't asked about. Now it is: **Yes** ties the payment to that Settle up entry and makes you the one who paid (Splitwise gets the change), so only your part counts as your spending. A booking with a deposit in Settle up and the rest still to pay gets a new entry for the rest instead.
+
 ## v0.0.168 · 8 Dec 2026
 
 **Scapia card texts are read.** Charges on the Scapia Federal credit card ("Your txn of ₹35,603.07 at Booking…", from AX-FEDSCP-S) were set aside because that sender wasn't known as Federal Bank. Now it is, and a sender whose text names its bank or says "credit card" or "txn of" is trusted. Texts set aside that way in the last 60 days are filed when the app opens, so the ₹35,603 charge comes in and is matched to your trip booking.

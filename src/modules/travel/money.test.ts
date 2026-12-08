@@ -121,6 +121,23 @@ describe('money on a trip', () => {
     expect(os.records.get<{ share?: number }>(tx.id)!.data.share).toBeUndefined();
   });
 
+  it('a charge for a booking already in Settle up is tied to that Bill, paid by you; Undo puts back who paid (8 Dec)', () => {
+    const r = importTripApp(os, snap, { me: 'Asha' });
+    const t = os.records.get<TripData>(r.tripId)!;
+    const inn = os.records.query<{ sourceKey?: string }>('event', {}, { limit: 50 }).find((e) => e.data.sourceKey?.endsWith(':booking:s2'))!;
+    const ben = t.data.personIds![0]!;
+    const bill = makeBill(os, 'Paid inn', { amount: 9000, currency: 'JPY', rate: 0.6, date: '2026-11-20', split: { payers: { [ben]: 9000 }, method: 'equal', shares: { me: 1, [ben]: 1, [t.data.personIds![1]!]: 1 } }, tripId: t.id, groupId: t.data.groupId, eventId: inn.id });
+    const tx = os.records.create({ object: 'transaction', data: { amount: 5450, kind: 'expense', category: 'other', date: '2026-12-08', merchant: 'Booking' } });
+    const ask = os.filings.forSource(tx.id).find((f) => f.kind === TRIP_CHARGE)!;
+    expect((ask.before as { billId?: string }).billId).toBe(bill.id);
+    expect(confirmBookingCharge(os, ask.id)).toBe(bill.id);
+    expect(os.records.get<{ split: { payers: Record<string, number> } }>(bill.id)!.data.split.payers).toEqual({ me: 9000 });
+    expect(os.records.get<{ share?: number }>(tx.id)!.data.share).toBeCloseTo(1800, 0);
+    undoBookingCharge(os, ask.id);
+    expect(os.records.get<{ split: { payers: Record<string, number> } }>(bill.id)!.data.split.payers).toEqual({ [ben]: 9000 });
+    expect(os.records.get<{ share?: number }>(tx.id)!.data.share).toBeUndefined();
+  });
+
   it('keeps the trip app’s rate for every currency (dollars for an eSIM), not only the local one', () => {
     const r = importTripApp(os, { ...snap, meta: { ...snap.meta, fx: { JPY: 0.6, USD: 92.85 } } }, { me: 'Asha' });
     const t = os.records.get<TripData>(r.tripId)!;
