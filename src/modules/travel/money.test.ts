@@ -103,10 +103,14 @@ const snap: TripAppSnapshot = {
 describe('money on a trip', () => {
   it('a bank charge like a booking’s cost is asked about; Yes marks it paid by you and splits it in Settle up; Undo puts it back (8 Dec)', () => {
     const r = importTripApp(os, snap, { me: 'Asha' });
-    const tx = os.records.create<{ share?: number }>({ object: 'transaction', data: { amount: 5500, kind: 'expense', category: 'other', date: '2026-12-08', merchant: 'BOOKING.COM' } });
+    const tx = os.records.create({ object: 'transaction', data: { amount: 5500, kind: 'expense', category: 'other', date: '2026-12-08', merchant: 'BOOKING.COM' } });
     const ask = os.filings.forSource(tx.id).find((f) => f.kind === TRIP_CHARGE)!;
     expect(ask.label).toBe(`Is ₹5,500 Paid inn, for ${os.records.get(r.tripId)!.title}?`);
+    const tx2 = os.records.create({ object: 'transaction', data: { amount: 5450, kind: 'expense', category: 'other', date: '2026-12-09', merchant: 'BOOKING.COM' } });
+    const ask2 = os.filings.forSource(tx2.id).find((f) => f.kind === TRIP_CHARGE)!;
     const billId = confirmBookingCharge(os, ask.id)!;
+    // The second charge's question for the same booking is closed by the first Yes.
+    expect(os.filings.get(ask2.id)!.checked).toBe(true);
     const bill = os.records.get<{ amount: number; eventId?: string; split: { shares: Record<string, number> } }>(billId)!;
     expect(bill.data.amount).toBe(5500);
     expect(Object.keys(bill.data.split.shares)).toHaveLength(3);

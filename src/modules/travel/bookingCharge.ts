@@ -115,6 +115,8 @@ export function confirmBookingCharge(os: LifeOSContext, filingId: string): strin
     os.records.update(a.txId, { data: { share: who.includes('me') ? each : 0 } }, 'user');
     os.filings.update(filingId, { before: { ...a, billId, eventBefore: before } });
     os.filings.setChecked(filingId);
+    // Another charge asked about for the same booking is answered by this one.
+    for (const o of os.filings.ofKind(TRIP_CHARGE, { open: true, limit: 500 })) if (o.id !== filingId && (o.before as { eventId?: string } | null)?.eventId === e.id) os.filings.setChecked(o.id);
   });
   return billId;
 }

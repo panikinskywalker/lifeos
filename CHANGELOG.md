@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.167 · 8 Dec 2026
+
+**One booking, one answer.** When two charges look like the same booking (Magome Chaya on 20 Nov and 5 Dec), saying Yes to one closes the question about the other.
+
 ## v0.0.166 · 8 Dec 2026
 
 **A charge for a booking is asked about.** When a bank text shows money out close to what a trip booking costs or still has to pay (within 1% in rupees, 6% for one in another currency, for the card's exchange), To check asks "Is ₹35,000 Sakura Hostel, for Japan?". **Yes** marks the booking paid by you and puts it in Settle up, split equally between everyone on it, so it reaches Udhari and Splitwise. The payment then counts only your part as your spending. **Not this** leaves it as yours, and **Undo** puts everything back. Charges from the last 30 days are looked at when the app opens.
