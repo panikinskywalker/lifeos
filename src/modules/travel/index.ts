@@ -8,6 +8,7 @@ import { foldStops } from './stops';
 import { travelParsers } from './filing/parser';
 import { linkTripPlace, nextTrip, trips, tripSpend } from './trips';
 import { travelBrain } from './brain';
+import { matchBookingCharge, matchBookingCharges } from './bookingCharge';
 
 export * from './types';
 export * from './trips';
@@ -26,6 +27,7 @@ export * from './tickets';
 export * from './search';
 export * from './copilot';
 export * from './travelhome';
+export * from './bookingCharge';
 export { travelBrain, AIRLINE_SITES } from './brain';
 export { parseFlight, parseStay, type ParsedFlight, type ParsedStay } from './filing/bookings';
 
@@ -64,7 +66,21 @@ export const travelModule: ModuleManifest = {
     // A trip saved without a Place gets the one its destination names.
     bus.on('entity.created', ({ entity }) => {
       if (entity.object === 'trip') linkTripPlace(os, entity as unknown as ObjectRecord<TripData>);
+      // A charge from the bank that looks like a booking: asked about in To check.
+      if (entity.object === 'transaction') {
+        try {
+          matchBookingCharge(os, entity.id);
+        } catch (e) {
+          console.warn('[travel] booking charge match failed', e);
+        }
+      }
     });
+    // Charges filed while the app was closed, once on start.
+    try {
+      matchBookingCharges(os);
+    } catch (e) {
+      console.warn('[travel] booking charge match failed', e);
+    }
     bus.on('entity.updated', ({ entity, changed }) => {
       if (entity.object === 'trip' && (changed.includes('data.destination') || changed.includes('data.placeId'))) linkTripPlace(os, entity as unknown as ObjectRecord<TripData>);
     });

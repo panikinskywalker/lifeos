@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.166 · 8 Dec 2026
+
+**A charge for a booking is asked about.** When a bank text shows money out close to what a trip booking costs or still has to pay (within 1% in rupees, 6% for one in another currency, for the card's exchange), To check asks "Is ₹35,000 Sakura Hostel, for Japan?". **Yes** marks the booking paid by you and puts it in Settle up, split equally between everyone on it, so it reaches Udhari and Splitwise. The payment then counts only your part as your spending. **Not this** leaves it as yours, and **Undo** puts everything back. Charges from the last 30 days are looked at when the app opens.
+
 ## v0.0.165 · 8 Dec 2026
 
 **Add it where you pick it.** Every picker that links to something (a payment's Paid to, an account's bank, a debt's person, the people on a split, a trip, a project, people on an event, a place's city) now offers **Add “name”** for a name that isn't there: one row for each kind it can be ("As a new organisation", "As a new person"). It is made, picked, and the form keeps what you typed. **Archive has Undo**, like Delete. The rules every board now follows are in `docs/DESIGN.md` (Interaction patterns), from the walkthrough in `docs/research/interaction-gaps.md`.

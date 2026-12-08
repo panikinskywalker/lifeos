@@ -18,6 +18,7 @@ import { ReceiptScreen } from './jp/receipt';
 import { PaybackScreen } from './jp/payback';
 import { SearchScreen } from './jp/search';
 import { CopilotScreen } from './jp/copilot';
+import { travelCheckCards } from './checkCards';
 import { ListenScreen } from './jp/listen';
 import { ViewOnlyScreen } from './jp/viewonly';
 
@@ -36,6 +37,7 @@ export const travelBoard: BoardManifest = {
   placement: 'module',
   overview: travelOverview,
   tiles: travelTiles,
+  checkCards: travelCheckCards,
   // Every screen but Travel home draws its own bottom (the trip bar, or none), so the app's bar stays off them.
   screens: [
     { key: 'index', title: 'Travel', component: TravelHome },

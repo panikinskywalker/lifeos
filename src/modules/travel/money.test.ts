@@ -10,7 +10,7 @@ import { financeModule, makeBill, makePayment, billBalanceWith } from '../financ
 import { balanceWith, settleUp, undoSettle } from '../finance/split';
 import { projectsModule } from '../projects';
 import { placesModule } from '../places';
-import { byCategory, categoryLines, checklistOf, costByDay, JR_PASS_7, moneyInsights, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
+import { byCategory, categoryLines, checklistOf, costByDay, JR_PASS_7, moneyInsights, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
 
 /**
  * The trip template, slices 4 and 5: money shared Splitwise's way (core's
@@ -101,6 +101,22 @@ const snap: TripAppSnapshot = {
 };
 
 describe('money on a trip', () => {
+  it('a bank charge like a booking’s cost is asked about; Yes marks it paid by you and splits it in Settle up; Undo puts it back (8 Dec)', () => {
+    const r = importTripApp(os, snap, { me: 'Asha' });
+    const tx = os.records.create<{ share?: number }>({ object: 'transaction', data: { amount: 5500, kind: 'expense', category: 'other', date: '2026-12-08', merchant: 'BOOKING.COM' } });
+    const ask = os.filings.forSource(tx.id).find((f) => f.kind === TRIP_CHARGE)!;
+    expect(ask.label).toBe(`Is ₹5,500 Paid inn, for ${os.records.get(r.tripId)!.title}?`);
+    const billId = confirmBookingCharge(os, ask.id)!;
+    const bill = os.records.get<{ amount: number; eventId?: string; split: { shares: Record<string, number> } }>(billId)!;
+    expect(bill.data.amount).toBe(5500);
+    expect(Object.keys(bill.data.split.shares)).toHaveLength(3);
+    expect(os.records.get<{ share?: number }>(tx.id)!.data.share).toBeCloseTo(1833.33, 1);
+    expect(os.records.get<{ paidBy?: string }>(bill.data.eventId!)!.data.paidBy).toBe('me');
+    undoBookingCharge(os, ask.id);
+    expect(os.records.get(billId)).toBeFalsy();
+    expect(os.records.get<{ share?: number }>(tx.id)!.data.share).toBeUndefined();
+  });
+
   it('keeps the trip app’s rate for every currency (dollars for an eSIM), not only the local one', () => {
     const r = importTripApp(os, { ...snap, meta: { ...snap.meta, fx: { JPY: 0.6, USD: 92.85 } } }, { me: 'Asha' });
     const t = os.records.get<TripData>(r.tripId)!;
