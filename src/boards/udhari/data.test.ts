@@ -60,6 +60,12 @@ describe('a group’s page', () => {
     expect(groupRecords(os, group).map((r) => [r.sub, r.amount])).toEqual([['you paid Kalpak', -100], ['Kalpak paid you', 300]]);
   });
 
+  it('on a person’s page too, a payment from them is + and one to them is −', () => {
+    makePayment(os, kalpak, 'me', 300, { date: '2026-11-24', groupId: group });
+    makePayment(os, 'me', kalpak, 100, { date: '2026-11-25', groupId: group });
+    expect(personRecords(os, kalpak).map((r) => r.amount)).toEqual([-100, 300]);
+  });
+
   it('says whose it was when nothing is owed to or by you: yours, theirs, each their own', () => {
     makeBill(os, 'My visa', { amount: 4000, date: '2026-11-14', split: { payers: { me: 4000 }, method: 'equal', shares: { me: 1 } }, groupId: group });
     makeBill(os, 'His insurance', { amount: 2200, date: '2026-11-11', split: { payers: { [kalpak]: 2200 }, method: 'equal', shares: { [kalpak]: 1 } }, groupId: group });

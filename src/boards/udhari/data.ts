@@ -231,7 +231,10 @@ export function personRecords(os: LifeOSContext, personId: string): RecordRow[] 
     const paid = b.data.split.payers;
     const rate = b.data.amount ? (b.data.inr ?? b.data.amount) / b.data.amount : 1;
     // Between the two of you: what they owe you from it, less what you owe them.
-    const net = paid.me && owed[personId] ? owed[personId]! : paid[personId] && owed.me ? -owed.me : b.data.kind === 'payment' ? (paid[personId] ? b.data.amount : -b.data.amount) : 0;
+    // A payback is money moving: + when they paid you, − when you paid them. An expense is what it leaves owed between you.
+    const net = b.data.kind === 'payment'
+      ? paid[personId] && owed.me ? owed.me : paid.me && owed[personId] ? -owed[personId]! : 0
+      : paid.me && owed[personId] ? owed[personId]! : paid[personId] && owed.me ? -owed.me : 0;
     rows.push({ key: b.id, date: b.data.date, title: b.title, sub: b.data.kind === 'payment' ? 'a payback' : paid.me ? 'you paid' : paid[personId] ? 'they paid' : 'someone else paid', amount: net * rate, route: `/entity/bill/${b.id}`, group: groupOf(b.data.groupId), aside: Math.abs(net) < 0.005 ? asideOf(os, b.data.amount * rate, owed, paid, b.data.kind === 'payment') : undefined });
   }
   return rows.sort((a, b) => b.date.localeCompare(a.date));

@@ -9,6 +9,8 @@ Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
 ## v0.0.173 · 10 Dec 2026
 
+**A payment on a person's page reads right too.** "Parth paid you" was −₹7,140 in red there. It's now +₹7,140 in lime, the same as on the group page.
+
 **Every row says what it is to you.** An expense that leaves nothing owed to or by you now shows, in sky blue, whose it was: **yours ₹4,000** (your own visa fee), **Parth's ₹2,200** (his insurance), **each their own ₹120** (the eSIMs), or **theirs** when it's between others. Before, those rows had no amount at all.
 
 ## v0.0.172 · 10 Dec 2026
