@@ -7,7 +7,7 @@ import { bus } from '@core/events/bus';
 import { crmModule } from '@modules/crm';
 import { financeModule, makeBill } from '@modules/finance';
 import { balanceWith, recordPayment, undoSettle, type DebtData } from '@modules/finance/split';
-import { personRecords, udhariActivity, udhariGroups, udhariPeople } from './data';
+import { groupBalances, groupRecords, personRecords, udhariActivity, udhariGroups, udhariPeople } from './data';
 
 /** Udhari's home (NR-Udhari-Home): who owes whom from shares and Bills, each group's net, what moved. */
 
@@ -42,6 +42,16 @@ describe('Udhari', () => {
     const a = udhariActivity(os);
     expect(a.map((r) => [r.title, Math.round(r.amount)])).toEqual([['Kalpak paid you', 600], ['Turf at Wings', 400]]);
     expect(a[1]!.sub).toBe('2 shares · 2 open');
+  });
+});
+
+describe('a group’s page', () => {
+  it('lists its expenses newest first with what each means for you, and each member’s balance with you in it', () => {
+    makeBill(os, 'Ramen', { amount: 1000, date: '2026-11-20', split: { payers: { me: 1000 }, method: 'equal', shares: { me: 1, [kalpak]: 1 } }, groupId: group });
+    makeBill(os, 'Taxi', { amount: 600, date: '2026-11-22', split: { payers: { [kalpak]: 600 }, method: 'equal', shares: { me: 1, [kalpak]: 1 } }, groupId: group });
+    makeBill(os, 'Elsewhere', { amount: 400, date: '2026-11-23', split: { payers: { me: 400 }, method: 'equal', shares: { me: 1, [yash]: 1 } } });
+    expect(groupRecords(os, group).map((r) => [r.title, r.amount, r.sub])).toEqual([['Taxi', -300, 'Kalpak paid ₹600'], ['Ramen', 500, 'you paid ₹1,000']]);
+    expect(groupBalances(os, group)).toEqual([{ personId: kalpak, name: 'Kalpak Rao', amount: 200 }]);
   });
 });
 

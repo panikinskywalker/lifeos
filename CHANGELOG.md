@@ -7,6 +7,21 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.170 · 10 Dec 2026
+
+**Udhari works like Splitwise.** Tap a person and their page opens:
+- what's between you, and what Splitwise says
+- **Add expense** and **Settle up**, plus Remind or Pay
+- every expense with them under its group, which you tap to edit or delete
+
+Tap a group and its page opens:
+- your total in it
+- **Add expense** (in that group) and **Settle up**
+- **Balances**, each person with you in that group, with Settle up on each
+- its expenses by month
+
+Before, a person opened a small sheet and a group opened a plain record page.
+
 ## v0.0.169 · 8 Dec 2026
 
 **A charge for a booking already in Settle up is asked about too.** Oyado Kien Ryogoku came in from the trip app as paid and in Settle up, so your ₹35,603 card charge for it wasn't asked about. Now it is: **Yes** ties the payment to that Settle up entry and makes you the one who paid (Splitwise gets the change), so only your part counts as your spending. A booking with a deposit in Settle up and the rest still to pay gets a new entry for the rest instead.

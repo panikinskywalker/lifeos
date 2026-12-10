@@ -251,7 +251,7 @@ function Stat({ label, value, color, onPress }: { label: string; value: string; 
   );
 }
 
-function Pill({ label, icon, lime, small, onPress }: { label: string; icon?: string; lime?: boolean; small?: boolean; onPress: () => void }) {
+export function Pill({ label, icon, lime, small, onPress }: { label: string; icon?: string; lime?: boolean; small?: boolean; onPress: () => void }) {
   const t = useTheme();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => ({ flex: small ? undefined : 1, height: small ? 34 : 48, paddingHorizontal: small ? 14 : 16, borderRadius: 999, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: lime ? blocks.lime : t.c.bg.tileRaised, opacity: pressed ? 0.85 : 1 })}>
@@ -278,15 +278,14 @@ const onlySw = (r: PersonRow) => r.swOnly || (!r.amount && !!r.swAmount);
 function People({ rows }: { rows: PersonRow[] }) {
   const os = useOS();
   const t = useTheme();
-  const [open, setOpen] = useState<PersonRow | null>(null);
-  const [adding, setAdding] = useState<{ withPerson?: string; bill?: ObjectRecord<BillData> | null } | null>(null);
-  const [settling, setSettling] = useState<string | null>(null);
+  const router = useRouter();
+  const openPage = (r: PersonRow) => router.push(`/board/udhari/friend?id=${encodeURIComponent(r.personId)}` as never);
   const apart = (r: PersonRow) => !onlySw(r) && r.swAmount !== null && Math.abs(r.swAmount - r.amount) >= 1;
   const said = (n: number) => (n > 0 ? `${os.format.currency(Math.round(n))} to you` : n < 0 ? `you owe ${os.format.currency(Math.round(-n))}` : 'square');
   return (
     <View style={{ paddingHorizontal: 16, paddingVertical: 4, borderRadius: 28, backgroundColor: t.c.bg.tile }}>
       {rows.map((r, i) => (
-        <Pressable key={r.personId} accessibilityRole="button" accessibilityLabel={`${r.name}, ${said(valueOf(r))}${r.swOnly ? ', only on Splitwise' : ''}`} onPress={() => setOpen(r)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderColor: t.c.line }}>
+        <Pressable key={r.personId} accessibilityRole="button" accessibilityLabel={`${r.name}, ${said(valueOf(r))}${r.swOnly ? ', only on Splitwise' : ''}`} onPress={() => openPage(r)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderColor: t.c.line }}>
           <View>
             <Disc name={r.name} colorKey={r.personId} size={40} />
             {r.linked ? <View style={{ position: 'absolute', right: -2, bottom: -2, width: 13, height: 13, borderRadius: 7, backgroundColor: blocks.mint, borderWidth: 2, borderColor: t.c.bg.tile }} /> : null}
@@ -313,13 +312,10 @@ function People({ rows }: { rows: PersonRow[] }) {
           </View>
           <View style={{ alignItems: 'flex-end', gap: 6 }}>
             <Text style={{ fontSize: 17, lineHeight: 22, fontWeight: '700', color: valueOf(r) > 0 ? blocks.lime : valueOf(r) < 0 ? t.c.alert.coralText : t.c.fg.secondary }}>{valueOf(r) ? os.format.currency(Math.round(Math.abs(valueOf(r)))) : 'Settled'}</Text>
-            {r.swOnly ? <Pill label="Link" small lime onPress={() => setOpen(r)} /> : r.amount ? <PayOrRemind personId={r.personId} name={r.name} balance={r.amount} open={r.open} compact /> : null}
+            {r.swOnly ? <Pill label="Link" small lime onPress={() => openPage(r)} /> : r.amount ? <PayOrRemind personId={r.personId} name={r.name} balance={r.amount} open={r.open} compact /> : null}
           </View>
         </Pressable>
       ))}
-      <PersonSheet row={open} onClose={() => setOpen(null)} onAdd={(id) => { setOpen(null); setAdding({ withPerson: id }); }} onSettle={(id) => { setOpen(null); setSettling(id); }} onEdit={(id) => { const b = os.records.get<BillData>(id); setOpen(null); if (b) setAdding({ bill: b }); }} />
-      <ExpenseSheet visible={!!adding} onClose={() => setAdding(null)} withPerson={adding?.withPerson} bill={adding?.bill} />
-      <SettleSheet visible={!!settling} onClose={() => setSettling(null)} personId={settling ?? undefined} />
     </View>
   );
 }
@@ -328,7 +324,7 @@ function People({ rows }: { rows: PersonRow[] }) {
  * One person, both sides: what LifeOS has and what Splitwise has (read live),
  * and linking them, so a friend only Splitwise knows joins People.
  */
-function PersonSheet({ row, onClose, onAdd, onSettle, onEdit }: { row: PersonRow | null; onClose: () => void; onAdd: (personId: string) => void; onSettle: (personId: string) => void; /** A Bill, opened to edit. */ onEdit: (billId: string) => void }) {
+export function PersonBody({ row, onEdit, onLinked }: { row: PersonRow | null; /** A Bill, opened to edit. */ onEdit: (billId: string) => void; /** After linking (a friend only on Splitwise becomes a Person). */ onLinked?: (personId: string) => void }) {
   const os = useOS();
   const t = useTheme();
   const router = useRouter();
@@ -367,7 +363,7 @@ function PersonSheet({ row, onClose, onAdd, onSettle, onEdit }: { row: PersonRow
   const link = (pid: string, fid: number) => {
     linkPerson(os, pid, { id: fid, name: friendName(fid) });
     toast.show({ message: `${friendName(fid)} linked`, icon: 'check', undo: () => unlinkPerson(os, pid) });
-    onClose();
+    onLinked?.(pid);
   };
   // Splitwise's lines under a heading for each group, as LifeOS's are: the group with the newest first.
   const swGroupOf = (e: SwExpense) => (e.group_id ? (c.swGroups.find((g) => g.id === e.group_id)?.name ?? 'A group') : 'Between you');
@@ -387,15 +383,7 @@ function PersonSheet({ row, onClose, onAdd, onSettle, onEdit }: { row: PersonRow
   };
 
   return (
-    <Sheet visible onClose={onClose} title={row.name} footer={personId ? (
-      <View style={{ gap: 8 }}>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <View style={{ flex: 1 }}><Button title="Add expense" icon="plus" block onPress={() => onAdd(personId)} /></View>
-          <View style={{ flex: 1 }}><Button title="Settle up" icon="check" variant="secondary" block onPress={() => onSettle(personId)} /></View>
-        </View>
-        <Button title="Open their page" variant="secondary" block onPress={() => { onClose(); router.push(`/entity/person/${personId}` as never); }} />
-      </View>
-    ) : undefined}>
+    <>
       <View style={{ gap: 18 }}>
         <View style={{ flexDirection: 'row', gap: 10 }}>
           {[['In LifeOS', row.swOnly ? null : row.amount], ['On Splitwise', signedIn && friendId ? (row.swAmount ?? c.friends.find((f) => f.id === friendId)?.balance ?? 0) : null]].map(([label, n]) => (
@@ -436,20 +424,20 @@ function PersonSheet({ row, onClose, onAdd, onSettle, onEdit }: { row: PersonRow
         {personId ? (
           <View style={{ gap: 8 }}>
             <SectionHead title="In LifeOS" sub={`${local.length} latest`} />
-            {local.length ? <GroupTiles nets={Object.fromEntries(row.by.map((p) => [p.title, p.amount]))} items={local.map((r) => ({ key: r.key, group: r.group, title: r.title, sub: `${format(new Date(`${r.date}T00:00:00`), 'd MMM yyyy')} · ${r.sub}`, amount: r.amount, onPress: () => { if (r.route.startsWith('/entity/bill/')) onEdit(r.route.slice('/entity/bill/'.length)); else { onClose(); router.push(r.route as never); } } }))} /> : <Text color="secondary" style={{ fontSize: 13 }}>Nothing shared with them in LifeOS.</Text>}
+            {local.length ? <GroupTiles nets={Object.fromEntries(row.by.map((p) => [p.title, p.amount]))} items={local.map((r) => ({ key: r.key, group: r.group, title: r.title, sub: `${format(new Date(`${r.date}T00:00:00`), 'd MMM yyyy')} · ${r.sub}`, amount: r.amount, onPress: () => { if (r.route.startsWith('/entity/bill/')) onEdit(r.route.slice('/entity/bill/'.length)); else router.push(r.route as never); } }))} /> : <Text color="secondary" style={{ fontSize: 13 }}>Nothing shared with them in LifeOS.</Text>}
           </View>
         ) : null}
       </View>
       <PickerSheet visible={picking === 'person'} onClose={() => setPicking(null)} title={`Who is ${row.name}?`} items={free} onSelect={(id) => { setPicking(null); link(id, row.friendId!); }} onCreate={(name) => { const p = os.records.create({ object: 'person', title: name, data: {} }, 'user'); setPicking(null); link(p.id, row.friendId!); }} />
       <PickerSheet visible={picking === 'friend'} onClose={() => setPicking(null)} title={`${row.name} on Splitwise`} items={freeFriends.map((f) => ({ id: String(f.id), title: f.name }))} onSelect={(id) => { setPicking(null); if (personId) link(personId, Number(id)); }} />
-    </Sheet>
+    </>
   );
 }
 
 interface TileItem { key: string; group: string; title: string; sub: string; amount: number; currency?: string; onPress?: () => void }
 
 /** A person's records, one tile per group (a trip, Football, between you): its name and what is owed in it on top, its records under it. */
-function GroupTiles({ items, nets }: { items: TileItem[]; nets?: Record<string, number> }) {
+export function GroupTiles({ items, nets }: { items: TileItem[]; nets?: Record<string, number> }) {
   const os = useOS();
   const t = useTheme();
   const money = (n: number, cur?: string) => (cur && cur !== 'INR' ? `${cur} ${Math.round(Math.abs(n)).toLocaleString()}` : os.format.currency(Math.round(Math.abs(n))));
@@ -525,7 +513,7 @@ function Groups({ rows }: { rows: GroupRow[] }) {
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
       {rows.map((g, i) => (
-        <Pressable key={g.id} accessibilityRole="button" accessibilityLabel={`${g.title}, ${g.net > 0 ? `${os.format.currency(g.net)} to you` : g.net < 0 ? `you owe ${os.format.currency(-g.net)}` : 'square'}`} onPress={() => router.push(`/entity/group/${g.id}` as never)} style={({ pressed }) => ({ width: '47%', flexGrow: 1, minHeight: 168, padding: 16, borderRadius: 24, backgroundColor: GROUP_FILLS[i % GROUP_FILLS.length], justifyContent: 'space-between', opacity: pressed ? 0.85 : 1 })}>
+        <Pressable key={g.id} accessibilityRole="button" accessibilityLabel={`${g.title}, ${g.net > 0 ? `${os.format.currency(g.net)} to you` : g.net < 0 ? `you owe ${os.format.currency(-g.net)}` : 'square'}`} onPress={() => router.push(`/board/udhari/group?id=${g.id}` as never)} style={({ pressed }) => ({ width: '47%', flexGrow: 1, minHeight: 168, padding: 16, borderRadius: 24, backgroundColor: GROUP_FILLS[i % GROUP_FILLS.length], justifyContent: 'space-between', opacity: pressed ? 0.85 : 1 })}>
           <View style={{ flexDirection: 'row' }}>
             {g.memberIds.slice(0, 4).map((m, j) => (
               <View key={m} style={{ marginLeft: j ? -10 : 0, borderRadius: 16, borderWidth: 2, borderColor: GROUP_FILLS[i % GROUP_FILLS.length] }}>

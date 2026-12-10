@@ -1,6 +1,7 @@
 import type { BoardManifest } from '@core/registry/types';
 import { UdhariActivity, UdhariAdd, UdhariGroups, UdhariHome } from './home';
 import { SplitwiseScreen } from './splitwise';
+import { UdhariFriend, UdhariGroup } from './pages';
 
 /**
  * Udhari (docs/MODEL.md, Splitwise and settling up; NR-Udhari-Home): a Browse
@@ -32,5 +33,7 @@ export const udhariBoard: BoardManifest = {
     { key: 'activity', title: 'Activity', component: UdhariActivity },
     { key: 'splitwise', title: 'Splitwise', component: SplitwiseScreen },
     { key: 'add', title: 'Add an expense', component: UdhariAdd },
+    { key: 'friend', title: 'Friend', component: UdhariFriend },
+    { key: 'group', title: 'Group', component: UdhariGroup },
   ],
 };

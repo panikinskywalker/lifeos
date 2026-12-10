@@ -234,3 +234,41 @@ export function personRecords(os: LifeOSContext, personId: string): RecordRow[] 
   }
   return rows.sort((a, b) => b.date.localeCompare(a.date));
 }
+
+/**
+ * A group's page (Splitwise's group screen): its expenses and paybacks, newest
+ * first, each with what it means for you (a game's many shares as one line),
+ * and each member's balance with you in it.
+ */
+export function groupRecords(os: LifeOSContext, groupId: string): RecordRow[] {
+  const rows: RecordRow[] = [];
+  const title = os.records.get(groupId)?.title ?? 'A group';
+  const games = new Map<string, Array<ObjectRecord<DebtData>>>();
+  for (const d of os.records.query<DebtData>('debt', { filter: { and: [{ field: 'data.groupId', op: 'eq', value: groupId }] }, sort: [{ field: 'data.date', dir: 'desc' }] }, { limit: 500 })) {
+    const k = `${d.data.transactionId ?? d.data.reason}|${d.data.date}|${d.data.kind}`;
+    games.set(k, [...(games.get(k) ?? []), d]);
+  }
+  for (const list of games.values()) {
+    const d = list[0]!;
+    const toYou = (x: ObjectRecord<DebtData>) => (x.data.kind === 'payment' ? x.data.direction === 'i_owe' : x.data.direction === 'they_owe');
+    const net = list.reduce((n, x) => n + (toYou(x) ? x.data.amount : -x.data.amount), 0);
+    const open = list.filter((x) => x.status !== 'settled').length;
+    rows.push({ key: d.id, date: d.data.date, title: d.data.kind === 'payment' ? 'A payback' : d.data.reason || 'A share', sub: list.length > 1 ? `${list.length} shares · ${open} open` : `${toYou(d) ? `${os.records.get(d.data.personId)?.title.split(' ')[0] ?? 'Someone'} owes you` : `you owe ${os.records.get(d.data.personId)?.title.split(' ')[0] ?? 'someone'}`}${d.status === 'settled' ? ' · settled' : ''}`, amount: net, route: `/entity/debt/${d.id}`, group: title });
+  }
+  const name = (id: string) => (id === 'me' ? 'you' : (os.records.get(id)?.title ?? 'someone').split(' ')[0]!);
+  for (const b of billsOf(os, { groupId })) {
+    const owed = owedOf(b.data.amount, b.data.split);
+    const paid = b.data.split.payers;
+    const rate = b.data.amount ? (b.data.inr ?? b.data.amount) / b.data.amount : 1;
+    const payers = Object.keys(paid);
+    const net = ((paid.me ?? 0) - (owed.me ?? 0)) * rate;
+    const sub = b.data.kind === 'payment' ? `${name(payers[0] ?? 'me')} paid ${name(Object.keys(owed)[0] ?? 'me')}` : payers.length > 1 ? 'each paid their own' : `${name(payers[0] ?? 'me')} paid ${os.format.currency(Math.round(b.data.amount * rate))}`;
+    rows.push({ key: b.id, date: b.data.date, title: b.title, sub, amount: net, route: `/entity/bill/${b.id}`, group: title });
+  }
+  return rows.sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/** Each member's balance with you in a group (+ they owe you), the most first. */
+export function groupBalances(os: LifeOSContext, groupId: string): Array<{ personId: string; name: string; amount: number }> {
+  return balances(os, groupId).map((b) => ({ ...b, name: os.records.get(b.personId)?.title ?? 'Someone' }));
+}
