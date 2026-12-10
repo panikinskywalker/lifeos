@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.171 · 10 Dec 2026
+
+**A person's and a group's page open.** In v0.0.170 they opened as "Not here", because the page's link clashed with the board's own. On a person's page, Remind or Pay now sits under the coloured card so its line is readable, and the two figures aren't repeated below.
+
 ## v0.0.170 · 10 Dec 2026
 
 **Udhari works like Splitwise.** Tap a person and their page opens:

@@ -49,7 +49,7 @@ export function UdhariFriend({ params }: { ctx: LifeOSContext; params: Record<st
   const os = useOS();
   const router = useRouter();
   const { t, style } = useLayout();
-  const id = params.id ?? '';
+  const id = params.person ?? '';
   const row = useLive((o): PersonRow | null => {
     const p = udhariPeople(o);
     const found = [...p.owe, ...p.owed, ...p.settled].find((r) => r.personId === id);
@@ -98,11 +98,11 @@ export function UdhariFriend({ params }: { ctx: LifeOSContext; params: Record<st
                 <HeroButton title="Add expense" icon="plus" onPress={() => setAdding({})} />
                 <HeroButton title="Settle up" icon="check" light onPress={() => setSettling(true)} />
               </View>
-              {row.amount ? <PayOrRemind personId={row.personId} name={row.name} balance={row.amount} open={row.open} /> : null}
             </View>
           ) : null}
         </View>
-        <PersonBody row={row} onEdit={(billId) => { const b = os.records.get<BillData>(billId); if (b) setAdding({ bill: b }); }} onLinked={(pid) => router.replace(`/board/udhari/friend?id=${encodeURIComponent(pid)}` as never)} />
+        {row.amount && !row.swOnly ? <PayOrRemind personId={row.personId} name={row.name} balance={row.amount} open={row.open} /> : null}
+        <PersonBody row={row} page onEdit={(billId) => { const b = os.records.get<BillData>(billId); if (b) setAdding({ bill: b }); }} onLinked={(pid) => router.replace(`/board/udhari/friend?person=${encodeURIComponent(pid)}` as never)} />
       </ScrollView>
       <ExpenseSheet visible={!!adding} onClose={() => setAdding(null)} withPerson={row.swOnly ? undefined : row.personId} bill={adding?.bill} />
       <SettleSheet visible={settling} onClose={() => setSettling(false)} personId={row.swOnly ? undefined : row.personId} />
@@ -115,7 +115,7 @@ export function UdhariGroup({ params }: { ctx: LifeOSContext; params: Record<str
   const os = useOS();
   const router = useRouter();
   const { t, style } = useLayout();
-  const id = params.id ?? '';
+  const id = params.group ?? '';
   const d = useLive((o) => {
     const g = o.records.get(id);
     if (!g) return null;
@@ -165,7 +165,7 @@ export function UdhariGroup({ params }: { ctx: LifeOSContext; params: Record<str
             <View style={{ paddingHorizontal: 16, paddingVertical: 4, borderRadius: 24, backgroundColor: t.c.bg.tile }}>
               {d.members.map((m, i) => (
                 <View key={m.personId} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderColor: t.c.line }}>
-                  <Pressable accessibilityRole="button" accessibilityLabel={`${m.name}, open`} onPress={() => router.push(`/board/udhari/friend?id=${encodeURIComponent(m.personId)}` as never)} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`${m.name}, open`} onPress={() => router.push(`/board/udhari/friend?person=${encodeURIComponent(m.personId)}` as never)} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                     <Disc name={m.name} colorKey={m.personId} size={36} />
                     <View style={{ flex: 1 }}>
                       <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: '600' }}>{m.name}</Text>

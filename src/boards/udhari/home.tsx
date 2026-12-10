@@ -279,7 +279,7 @@ function People({ rows }: { rows: PersonRow[] }) {
   const os = useOS();
   const t = useTheme();
   const router = useRouter();
-  const openPage = (r: PersonRow) => router.push(`/board/udhari/friend?id=${encodeURIComponent(r.personId)}` as never);
+  const openPage = (r: PersonRow) => router.push(`/board/udhari/friend?person=${encodeURIComponent(r.personId)}` as never);
   const apart = (r: PersonRow) => !onlySw(r) && r.swAmount !== null && Math.abs(r.swAmount - r.amount) >= 1;
   const said = (n: number) => (n > 0 ? `${os.format.currency(Math.round(n))} to you` : n < 0 ? `you owe ${os.format.currency(Math.round(-n))}` : 'square');
   return (
@@ -324,7 +324,7 @@ function People({ rows }: { rows: PersonRow[] }) {
  * One person, both sides: what LifeOS has and what Splitwise has (read live),
  * and linking them, so a friend only Splitwise knows joins People.
  */
-export function PersonBody({ row, onEdit, onLinked }: { row: PersonRow | null; /** A Bill, opened to edit. */ onEdit: (billId: string) => void; /** After linking (a friend only on Splitwise becomes a Person). */ onLinked?: (personId: string) => void }) {
+export function PersonBody({ row, page, onEdit, onLinked }: { row: PersonRow | null; /** On the person's page, whose header already shows both figures. */ page?: boolean; /** A Bill, opened to edit. */ onEdit: (billId: string) => void; /** After linking (a friend only on Splitwise becomes a Person). */ onLinked?: (personId: string) => void }) {
   const os = useOS();
   const t = useTheme();
   const router = useRouter();
@@ -385,7 +385,7 @@ export function PersonBody({ row, onEdit, onLinked }: { row: PersonRow | null; /
   return (
     <>
       <View style={{ gap: 18 }}>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
+        {page && !row.swOnly ? null : <View style={{ flexDirection: 'row', gap: 10 }}>
           {[['In LifeOS', row.swOnly ? null : row.amount], ['On Splitwise', signedIn && friendId ? (row.swAmount ?? c.friends.find((f) => f.id === friendId)?.balance ?? 0) : null]].map(([label, n]) => (
             <View key={label as string} style={{ flex: 1, padding: 14, borderRadius: 20, backgroundColor: t.c.bg.tileRaised, gap: 4 }}>
               <Text color="secondary" style={{ fontSize: 12, lineHeight: 16 }}>{label as string}</Text>
@@ -393,7 +393,7 @@ export function PersonBody({ row, onEdit, onLinked }: { row: PersonRow | null; /
               {label === 'On Splitwise' && n !== null && Object.keys(row.swOther).length ? <Text color="secondary" style={{ fontSize: 11, lineHeight: 14 }}>{`Splitwise keeps ${Object.entries(row.swOther).map(([cur, v]) => `${cur} ${Math.round(v).toLocaleString()}`).join(', ')} apart; counted at your trip's rate`}</Text> : null}
             </View>
           ))}
-        </View>
+        </View>}
 
         {row.swOnly ? (
           <View style={{ gap: 8 }}>
@@ -513,7 +513,7 @@ function Groups({ rows }: { rows: GroupRow[] }) {
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
       {rows.map((g, i) => (
-        <Pressable key={g.id} accessibilityRole="button" accessibilityLabel={`${g.title}, ${g.net > 0 ? `${os.format.currency(g.net)} to you` : g.net < 0 ? `you owe ${os.format.currency(-g.net)}` : 'square'}`} onPress={() => router.push(`/board/udhari/group?id=${g.id}` as never)} style={({ pressed }) => ({ width: '47%', flexGrow: 1, minHeight: 168, padding: 16, borderRadius: 24, backgroundColor: GROUP_FILLS[i % GROUP_FILLS.length], justifyContent: 'space-between', opacity: pressed ? 0.85 : 1 })}>
+        <Pressable key={g.id} accessibilityRole="button" accessibilityLabel={`${g.title}, ${g.net > 0 ? `${os.format.currency(g.net)} to you` : g.net < 0 ? `you owe ${os.format.currency(-g.net)}` : 'square'}`} onPress={() => router.push(`/board/udhari/group?group=${g.id}` as never)} style={({ pressed }) => ({ width: '47%', flexGrow: 1, minHeight: 168, padding: 16, borderRadius: 24, backgroundColor: GROUP_FILLS[i % GROUP_FILLS.length], justifyContent: 'space-between', opacity: pressed ? 0.85 : 1 })}>
           <View style={{ flexDirection: 'row' }}>
             {g.memberIds.slice(0, 4).map((m, j) => (
               <View key={m} style={{ marginLeft: j ? -10 : 0, borderRadius: 16, borderWidth: 2, borderColor: GROUP_FILLS[i % GROUP_FILLS.length] }}>
