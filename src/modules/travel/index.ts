@@ -8,6 +8,7 @@ import { foldStops } from './stops';
 import { travelParsers } from './filing/parser';
 import { linkTripPlace, nextTrip, trips, tripSpend } from './trips';
 import { travelBrain } from './brain';
+import { tripAppSource } from './tripSync';
 import { matchBookingCharge, matchBookingCharges } from './bookingCharge';
 
 export * from './types';
@@ -15,6 +16,7 @@ export * from './trips';
 export * from './packing';
 export * from './stops';
 export * from './importApp';
+export * from './tripSync';
 export * from './booked';
 export * from './outings';
 export * from './money';
@@ -46,6 +48,8 @@ export const travelModule: ModuleManifest = {
   dependencies: ['crm'],
   objects: [tripType, stopType, outingType],
   filing: { parsers: travelParsers },
+  // The Japan app, kept in step through Notion (MODEL.md layer 2).
+  sources: [tripAppSource],
   brain: travelBrain,
   onStart: (os) => {
     // R7d, once: every trip's destination becomes its Place.

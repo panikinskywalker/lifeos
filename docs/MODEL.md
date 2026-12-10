@@ -860,7 +860,7 @@ Data). Later trips start in LifeOS. The trip, its stops and the Events it
 makes keep a hidden source key (`tripapp:japan-dec-2026…`), so importing the
 same file again updates them in place. The trip keeps the app's rate for every currency (`rates`: USD as well as the local yen), so a spend in any of them counts in rupees (7 Dec). An expense you deleted here stays deleted on the next import (29 Nov: the app had Rushikesh's ₹50,000 cash payment twice, once under a made-up date).
 
-**The Japan app and LifeOS in step** (proposed 10 Dec; Rutvij to pick). Rutvij:
+**The Japan app and LifeOS in step** (proposed 10 Dec; **A agreed 10 Dec**, built 11 Dec). Rutvij:
 "have the artifact and this app work in parallel": a change in one shows in
 the other without moving a file by hand. What was found (read 10 Dec):
 - **The app keeps everything in its artifact database**, one collection per
@@ -899,21 +899,38 @@ status and still to pay. Not back: LifeOS's own Fields the app has no place
 for, and nothing raw (no SMS or mail text; only records leave the phone, as
 always).
 
-**Proposed rules, with A**:
+**The rules, with A** (agreed 10 Dec, as built):
+- **The database**: *Japan trip · LifeOS sync*
+  (https://app.notion.com/p/43291ce13f8281098a91dc72b468c415, data source
+  `43291ce1-3f82-81f6-a4ab-000bc2e9fe76`), one page per row: **Key**
+  (`bookings/<id>`, `meta/trip`), Collection, **From** (app · lifeos),
+  **Updated** (the row's own time), **Removed**, **Row** (the row as base64 of
+  its JSON: Notion's connector reads property text as Markdown and mangled
+  plain JSON, 10 Dec). It has to be shared with the LifeOS integration once.
 - **Newest edit wins, per row**: each side stamps `updatedAt`; the later row
-  is kept, and when both changed one row since the last sync the one replaced
-  is shown once in To check (as with Notion People). Deleted on one side is
-  deleted on the other, sent as a removed row; an expense you deleted here
-  stays deleted (as now).
-- **References stay out of Notion**: the `secure` collection is not mirrored
-  (LifeOS already has the references from the import).
+  is kept. Deleted on one side is deleted on the other, sent as a removed row
+  (an expense, a checklist item or a note deleted here since the sync began);
+  one you deleted before then stays deleted here only (29 Nov's duplicate).
+- **A booking's references go too** (changed 11 Dec): the app keeps them on
+  the booking (its `secure` part, merged), the importer needs them there, and
+  they already live in your Notion (the app's papers link to Notion pages).
+- **The app's side** runs only in your own view (your claude.ai id), every
+  45 seconds while it is open and when you come back to it; its Overview shows
+  *LifeOS: in step at 19:12*. It remembers what it sent in a `lifeos/sync`
+  document only you can read. Rushikesh's and Parth's edits reach Notion the
+  next time you open it.
+- **LifeOS's side** is the travel source **tripapp**: the first step of every
+  sync (before Splitwise, so an expense from the app reaches Splitwise in the
+  same run), once your Notion token is on the phone; the Import a trip screen
+  says when it last synced, or what stopped it.
 - **The importer stays**: the mirror carries the same rows a snapshot does, so
   LifeOS files them with the same code (`importApp.ts`), keyed by source key.
 - **Splitwise**: an expense arriving from the app becomes a Bill, which the
   linked group sends to Splitwise as any Bill is; a Bill that came from the
   app is never sent back to the app as new.
-- **Where it lives**: the Notion client moves to core (it is plumbing; crm and
-  travel both use it), and travel gets a **tripapp** source.
+- **Where it lives**: `src/modules/travel/tripSync.ts`, with its own few
+  Notion calls (crm's client guards every write to the People copy, so it is
+  not shared).
 
 **Decided 15 Nov**: sharing by members as above, built once a host is chosen;
 Budget each (old trips' budgets read as yours); paybacks between any two people

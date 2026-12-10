@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.174 · 11 Dec 2026
+
+**Japan stays in step with its trip app.** No more exporting a file and importing it: the trip app and LifeOS now copy their changes to each other through a Notion database. An expense, a booking or a checklist item added or changed in the app arrives on its own. A Bill you make here (a spend, a bank charge you said Yes to, a Settle up payment), a ticked checklist item and a booking's status go back to the app. Where both changed the same thing, the newer edit wins. The trip app sends its side while you have it open; Import a trip says when LifeOS last synced.
+
 ## v0.0.173 · 10 Dec 2026
 
 **A payment on a person's page reads right too.** "Parth paid you" was −₹7,140 in red there. It's now +₹7,140 in lime, the same as on the group page.

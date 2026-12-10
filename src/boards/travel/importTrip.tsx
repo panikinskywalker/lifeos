@@ -6,7 +6,7 @@ import { File } from 'expo-file-system';
 import type { LifeOSContext } from '@core/registry/context';
 import { useTheme } from '@ui/theme/ThemeProvider';
 import { Button, Screen, Text, useToast } from '@ui/kit';
-import { importTripApp, isTripAppSnapshot, type TripAppImport, type TripAppSnapshot } from '@modules/travel';
+import { importTripApp, isTripAppSnapshot, tripSyncState, type TripAppImport, type TripAppSnapshot } from '@modules/travel';
 import { Caps, datesLabel, Note, plural, Row, RowCard } from './parts';
 
 /**
@@ -54,10 +54,18 @@ export function ImportTripScreen({ ctx }: { ctx: LifeOSContext; params: Record<s
     }
   };
 
+  const sync = tripSyncState(ctx);
   const count = (k: 'places' | 'bookings' | 'days' | 'expenses' | 'checklist' | 'alerts') => snap?.[k]?.length ?? 0;
   return (
     <Screen title="Import a trip" subtitle="From its own trip app" onBack={back} contentStyle={{ gap: 14 }}>
       <Note icon="download">Pick the trip app’s export file. LifeOS brings in the trip, its stops, stays, flights, day plans, expenses, checklist and notes; importing the same file again updates them. The file stays on this phone.</Note>
+      <Note icon="refresh">
+        {sync.error
+          ? `Japan isn’t in step with its trip app: ${sync.error}`
+          : sync.last
+            ? `Japan is kept in step with its trip app through Notion: changes come and go on each sync. Last synced ${new Date(sync.last).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.`
+            : 'Japan is kept in step with its trip app through Notion once your Notion token is on this phone and “Japan trip · LifeOS sync” is shared with LifeOS.'}
+      </Note>
       <Button title={snap ? 'Pick another file' : 'Pick the file'} icon="folder" variant={snap ? 'secondary' : 'primary'} onPress={pick} />
       {error ? <Text style={{ color: t.c.alert.coralText, paddingHorizontal: 4 }}>{error}</Text> : null}
       {snap ? (
