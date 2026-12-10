@@ -261,7 +261,8 @@ export function groupRecords(os: LifeOSContext, groupId: string): RecordRow[] {
     const paid = b.data.split.payers;
     const rate = b.data.amount ? (b.data.inr ?? b.data.amount) / b.data.amount : 1;
     const payers = Object.keys(paid);
-    const net = ((paid.me ?? 0) - (owed.me ?? 0)) * rate;
+    // A payback is money moving: + when it came to you, − when you paid it, nothing between two others. An expense is what it leaves owed.
+    const net = b.data.kind === 'payment' ? ((owed.me ?? 0) - (paid.me ?? 0)) * rate : ((paid.me ?? 0) - (owed.me ?? 0)) * rate;
     const sub = b.data.kind === 'payment' ? `${name(payers[0] ?? 'me')} paid ${name(Object.keys(owed)[0] ?? 'me')}` : payers.length > 1 ? 'each paid their own' : `${name(payers[0] ?? 'me')} paid ${os.format.currency(Math.round(b.data.amount * rate))}`;
     rows.push({ key: b.id, date: b.data.date, title: b.title, sub, amount: net, route: `/entity/bill/${b.id}`, group: title });
   }

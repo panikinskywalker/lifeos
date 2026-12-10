@@ -379,7 +379,9 @@ export function PersonBody({ row, page, onEdit, onLinked }: { row: PersonRow | n
     };
     const me = net(c.me?.id);
     const them = net(friendId);
-    return me > 0 && them < 0 ? Math.min(me, -them) : me < 0 && them > 0 ? -Math.min(-me, them) : 0;
+    const between = me > 0 && them < 0 ? Math.min(me, -them) : me < 0 && them > 0 ? -Math.min(-me, them) : 0;
+    // A payment is money moving: + when it came to you, − when you paid.
+    return e.payment ? -between : between;
   };
 
   return (

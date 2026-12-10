@@ -5,7 +5,7 @@ import { Registry } from '@core/registry/registry';
 import type { LifeOSContext } from '@core/registry/context';
 import { bus } from '@core/events/bus';
 import { crmModule } from '@modules/crm';
-import { financeModule, makeBill } from '@modules/finance';
+import { financeModule, makeBill, makePayment } from '@modules/finance';
 import { balanceWith, recordPayment, undoSettle, type DebtData } from '@modules/finance/split';
 import { groupBalances, groupRecords, personRecords, udhariActivity, udhariGroups, udhariPeople } from './data';
 
@@ -52,6 +52,12 @@ describe('a group’s page', () => {
     makeBill(os, 'Elsewhere', { amount: 400, date: '2026-11-23', split: { payers: { me: 400 }, method: 'equal', shares: { me: 1, [yash]: 1 } } });
     expect(groupRecords(os, group).map((r) => [r.title, r.amount, r.sub])).toEqual([['Taxi', -300, 'Kalpak paid ₹600'], ['Ramen', 500, 'you paid ₹1,000']]);
     expect(groupBalances(os, group)).toEqual([{ personId: kalpak, name: 'Kalpak Rao', amount: 200 }]);
+  });
+
+  it('shows a payment as money moving: + when it came to you, − when you paid', () => {
+    makePayment(os, kalpak, 'me', 300, { date: '2026-11-24', groupId: group });
+    makePayment(os, 'me', kalpak, 100, { date: '2026-11-25', groupId: group });
+    expect(groupRecords(os, group).map((r) => [r.sub, r.amount])).toEqual([['you paid Kalpak', -100], ['Kalpak paid you', 300]]);
   });
 });
 
