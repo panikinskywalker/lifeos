@@ -59,6 +59,13 @@ describe('a group’s page', () => {
     makePayment(os, 'me', kalpak, 100, { date: '2026-11-25', groupId: group });
     expect(groupRecords(os, group).map((r) => [r.sub, r.amount])).toEqual([['you paid Kalpak', -100], ['Kalpak paid you', 300]]);
   });
+
+  it('says whose it was when nothing is owed to or by you: yours, theirs, each their own', () => {
+    makeBill(os, 'My visa', { amount: 4000, date: '2026-11-14', split: { payers: { me: 4000 }, method: 'equal', shares: { me: 1 } }, groupId: group });
+    makeBill(os, 'His insurance', { amount: 2200, date: '2026-11-11', split: { payers: { [kalpak]: 2200 }, method: 'equal', shares: { [kalpak]: 1 } }, groupId: group });
+    makeBill(os, 'eSIMs', { amount: 120, date: '2026-11-10', split: { payers: { me: 60, [kalpak]: 60 }, method: 'exact', shares: { me: 60, [kalpak]: 60 } }, groupId: group });
+    expect(groupRecords(os, group).map((r) => [r.title, r.aside])).toEqual([['My visa', 'yours ₹4,000'], ['His insurance', 'Kalpak\'s ₹2,200'], ['eSIMs', 'each their own ₹120']]);
+  });
 });
 
 describe('Each their own', () => {

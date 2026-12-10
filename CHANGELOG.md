@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.173 · 10 Dec 2026
+
+**Every row says what it is to you.** An expense that leaves nothing owed to or by you now shows, in sky blue, whose it was: **yours ₹4,000** (your own visa fee), **Parth's ₹2,200** (his insurance), **each their own ₹120** (the eSIMs), or **theirs** when it's between others. Before, those rows had no amount at all.
+
 ## v0.0.172 · 10 Dec 2026
 
 **Payments read the right way round.** A payment to you ("Parth paid you ₹7,140") is lime **+**, and one you made is coral **−**, on a group's page and in a person's Splitwise lines. Before, a payment to you showed in red because it lowers what they owe. Expenses are unchanged: lime when you lent, coral when you owe.
