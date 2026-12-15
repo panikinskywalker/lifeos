@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.176 · 15 Dec 2026
+
+**Each their own, on a person's page too.** The eSIM you and Parth each paid for yourselves showed as +₹5,432 to you on Parth's page. It now says "each their own". Totals were right all along; only that row was wrong.
+
 ## v0.0.175 · 15 Dec 2026
 
 **Udhari, easier to read and quicker to use.**

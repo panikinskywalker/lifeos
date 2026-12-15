@@ -224,6 +224,9 @@ export function onlyOnSplitwise<T extends { id: number }>(list: T[], c: { bills?
   return list.filter((e) => !here.has(e.id));
 }
 
+/** What an expense leaves between you and them, from what each is up or down on it: nothing when you each paid your own. */
+const betweenUs = (me: number, them: number) => (me > 0 && them < 0 ? Math.min(me, -them) : me < 0 && them > 0 ? -Math.min(-me, them) : 0);
+
 /** What LifeOS has with one person, newest first: their shares and the Bills they are in, each with what it means for you. */
 export function personRecords(os: LifeOSContext, personId: string): RecordRow[] {
   const rows: RecordRow[] = [];
@@ -240,7 +243,7 @@ export function personRecords(os: LifeOSContext, personId: string): RecordRow[] 
     // A payback is money moving: + when they paid you, − when you paid them. An expense is what it leaves owed between you.
     const net = b.data.kind === 'payment'
       ? paid[personId] && owed.me ? owed.me : paid.me && owed[personId] ? -owed[personId]! : 0
-      : paid.me && owed[personId] ? owed[personId]! : paid[personId] && owed.me ? -owed.me : 0;
+      : betweenUs((paid.me ?? 0) - (owed.me ?? 0), (paid[personId] ?? 0) - (owed[personId] ?? 0));
     rows.push({ key: b.id, date: b.data.date, title: b.title, sub: b.data.kind === 'payment' ? 'a payback' : paid.me ? 'you paid' : paid[personId] ? 'they paid' : 'someone else paid', amount: net * rate, route: `/entity/bill/${b.id}`, group: groupOf(b.data.groupId), aside: Math.abs(net) < 0.005 ? asideOf(os, b.data.amount * rate, owed, paid, b.data.kind === 'payment') : undefined });
   }
   return rows.sort((a, b) => b.date.localeCompare(a.date));

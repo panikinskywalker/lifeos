@@ -87,6 +87,8 @@ describe('Each their own', () => {
     expect(udhariPeople(os).owe).toEqual([]);
     expect(udhariPeople(os).owed).toEqual([]);
     expect(balanceWith(os, kalpak)).toBe(0);
+    // And his page says so on the row itself.
+    expect(personRecords(os, kalpak).map((r) => [r.amount, r.aside])).toEqual([[0, 'each their own ₹10,200']]);
   });
 });
 
