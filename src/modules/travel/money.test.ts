@@ -138,6 +138,19 @@ describe('money on a trip', () => {
     expect(os.records.get<{ share?: number }>(tx.id)!.data.share).toBeUndefined();
   });
 
+  it('a paid booking whose spend is in Settle up already offers that spend, not a second one; tied, it counts once (15 Dec)', () => {
+    const r = importTripApp(os, snap, { me: 'Asha' });
+    const t = os.records.get<TripData>(r.tripId)!;
+    const bill = makeBill(os, 'Our inn', { amount: 5420, currency: 'INR', date: '2026-11-20', category: 'stays', split: { payers: { me: 5420 }, method: 'equal', shares: { me: 1, [t.data.personIds![0]!]: 1 } }, tripId: t.id, groupId: t.data.groupId });
+    const [inn] = notInSettleUp(os, t);
+    expect(inn!.same).toEqual({ id: bill.id, title: 'Our inn' });
+    const paid = () => projectedOf(tripLedger(os, t)).paid;
+    const before = paid();
+    os.records.update(bill.id, { data: { eventId: inn!.e.id } });
+    expect(notInSettleUp(os, t)).toEqual([]);
+    expect(Math.round(before - paid())).toBe(5400);
+  });
+
   it('keeps the trip app’s rate for every currency (dollars for an eSIM), not only the local one', () => {
     const r = importTripApp(os, { ...snap, meta: { ...snap.meta, fx: { JPY: 0.6, USD: 92.85 } } }, { me: 'Asha' });
     const t = os.records.get<TripData>(r.tripId)!;

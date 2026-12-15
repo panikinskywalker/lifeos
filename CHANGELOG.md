@@ -7,6 +7,49 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.180 · 15 Dec 2026
+
+From the travel session, where it was numbered v0.0.174:
+
+**Plan a trip in the copilot chat.** On Travel, Plan a trip opens the copilot. Say where, when and who, and it proposes the stops, a stay for each night, the journeys between them and some ideas. Nothing is added until you press Save, and one Undo takes it all back. On a trip you already have, it can change the plan the same way.
+
+**Prep is a to-do list you tick.** It opens on the whole list with a box to add a to-do, open items by section with their full titles, and done items folded away.
+
+## v0.0.179 · 15 Dec 2026
+
+**A booking and its expense count once.** When a paid booking isn't tied to Settle up but an expense there matches it, Not in Settle up yet offers Same one: it ties the two, so your share isn't counted twice and nothing is split again.
+
+## v0.0.178 · 15 Dec 2026
+
+**v0.0.177 reaches the phone.** Its `ui:check` shortcut in `package.json` and a line in `.gitignore` made the phone skip the update, so both are out. Run the check with `node scripts/ui-check.js`.
+
+## v0.0.177 · 15 Dec 2026
+
+From the travel session, without its Notion sync:
+
+**Mark booked asks what it cost and who paid.** On a ticket, say what it cost everyone and who paid, and it goes into Settle up, the same as Mark paid on a stay.
+
+**Trip screens hold long names.** Today's items in Prep take two lines, and a day's Book ahead row wraps. `ui:check` opens every trip screen with long names and fails when text spills out of its pill or card.
+
+**No Notion sync for the Japan trip.** The one added in v0.0.174 is taken out. It never ran on the phone. Bring in changes from the trip app with its export file, as before.
+
+## v0.0.176 · 15 Dec 2026
+
+**Each their own, on a person's page too.** The eSIM you and Parth each paid for yourselves showed as +₹5,432 to you on Parth's page. It now says "each their own". Totals were right all along; only that row was wrong.
+
+## v0.0.175 · 15 Dec 2026
+
+**Udhari, easier to read and quicker to use.**
+- **Add an expense fits on one screen.** Who, what, how much. How it's split is one line, "Paid by you · split equally", and you tap it to change who paid or how it divides. Only rupees and your trips' currencies show, with the rest under Other.
+- **A person's page lists each expense once.** It used to show Splitwise's copy and LifeOS's copy of the same thing. Now it's one list, then **Only on Splitwise** for what LifeOS doesn't have. Linking and Unlink moved to the bottom.
+- **Calmer people rows.** One line for what it's for. A tag only when Splitwise differs, it's only on Splitwise, or it's been a while.
+- **The header has one set of totals,** with Splitwise's in one line under it.
+- **Nothing runs under the clock** when you scroll.
+
+## v0.0.174 · 11 Dec 2026
+
+**Japan stays in step with its trip app.** No more exporting a file and importing it: the trip app and LifeOS now copy their changes to each other through a Notion database. An expense, a booking or a checklist item added or changed in the app arrives on its own. A Bill you make here (a spend, a bank charge you said Yes to, a Settle up payment), a ticked checklist item and a booking's status go back to the app. Where both changed the same thing, the newer edit wins. The trip app sends its side while you have it open; Import a trip says when LifeOS last synced.
+
 ## v0.0.173 · 10 Dec 2026
 
 **A payment on a person's page reads right too.** "Parth paid you" was −₹7,140 in red there. It's now +₹7,140 in lime, the same as on the group page.

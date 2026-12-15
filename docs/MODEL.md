@@ -860,7 +860,11 @@ Data). Later trips start in LifeOS. The trip, its stops and the Events it
 makes keep a hidden source key (`tripapp:japan-dec-2026…`), so importing the
 same file again updates them in place. The trip keeps the app's rate for every currency (`rates`: USD as well as the local yen), so a spend in any of them counts in rupees (7 Dec). An expense you deleted here stays deleted on the next import (29 Nov: the app had Rushikesh's ₹50,000 cash payment twice, once under a made-up date).
 
-**The Japan app and LifeOS in step** (proposed 10 Dec; way A built 15 Dec: the app's side by its own session, LifeOS's side as travel's `tripapp` source in `src/modules/travel/tripappSync.ts`, Notion calls in `src/core/notion/http.ts`; what goes back from LifeOS: checklist ticks, notes handled, legs and things booked, still to pay on a booking, and a spend logged here as a new expense). Rutvij:
+**The Japan app and LifeOS in step: set aside 15 Dec** (Rutvij: "let's skip Notion"). LifeOS has no
+Notion sync for the trip: both versions built (v0.0.174's `tripSync.ts`, which never ran on the phone, and the
+travel branch's `tripappSync.ts`) are out of the code and stay in git. The trip app's export file is the way in,
+as above. What follows is the record of what was found and agreed, for if it is picked up again.
+(Proposed 10 Dec; A agreed 10 Dec, built 11 Dec.) Rutvij:
 "have the artifact and this app work in parallel": a change in one shows in
 the other without moving a file by hand. What was found (read 10 Dec):
 - **The app keeps everything in its artifact database**, one collection per
@@ -899,21 +903,38 @@ status and still to pay. Not back: LifeOS's own Fields the app has no place
 for, and nothing raw (no SMS or mail text; only records leave the phone, as
 always).
 
-**Proposed rules, with A**:
+**The rules, with A** (agreed 10 Dec, as built):
+- **The database**: *Japan trip · LifeOS sync*
+  (https://app.notion.com/p/43291ce13f8281098a91dc72b468c415, data source
+  `43291ce1-3f82-81f6-a4ab-000bc2e9fe76`), one page per row: **Key**
+  (`bookings/<id>`, `meta/trip`), Collection, **From** (app · lifeos),
+  **Updated** (the row's own time), **Removed**, **Row** (the row as base64 of
+  its JSON: Notion's connector reads property text as Markdown and mangled
+  plain JSON, 10 Dec). It has to be shared with the LifeOS integration once.
 - **Newest edit wins, per row**: each side stamps `updatedAt`; the later row
-  is kept, and when both changed one row since the last sync the one replaced
-  is shown once in To check (as with Notion People). Deleted on one side is
-  deleted on the other, sent as a removed row; an expense you deleted here
-  stays deleted (as now).
-- **References stay out of Notion**: the `secure` collection is not mirrored
-  (LifeOS already has the references from the import).
+  is kept. Deleted on one side is deleted on the other, sent as a removed row
+  (an expense, a checklist item or a note deleted here since the sync began);
+  one you deleted before then stays deleted here only (29 Nov's duplicate).
+- **A booking's references go too** (changed 11 Dec): the app keeps them on
+  the booking (its `secure` part, merged), the importer needs them there, and
+  they already live in your Notion (the app's papers link to Notion pages).
+- **The app's side** runs only in your own view (your claude.ai id), every
+  45 seconds while it is open and when you come back to it; its Overview shows
+  *LifeOS: in step at 19:12*. It remembers what it sent in a `lifeos/sync`
+  document only you can read. Rushikesh's and Parth's edits reach Notion the
+  next time you open it.
+- **LifeOS's side** is the travel source **tripapp**: the first step of every
+  sync (before Splitwise, so an expense from the app reaches Splitwise in the
+  same run), once your Notion token is on the phone; the Import a trip screen
+  says when it last synced, or what stopped it.
 - **The importer stays**: the mirror carries the same rows a snapshot does, so
   LifeOS files them with the same code (`importApp.ts`), keyed by source key.
 - **Splitwise**: an expense arriving from the app becomes a Bill, which the
   linked group sends to Splitwise as any Bill is; a Bill that came from the
   app is never sent back to the app as new.
-- **Where it lives**: the Notion client moves to core (it is plumbing; crm and
-  travel both use it), and travel gets a **tripapp** source.
+- **Where it lives**: `src/modules/travel/tripSync.ts`, with its own few
+  Notion calls (crm's client guards every write to the People copy, so it is
+  not shared).
 
 **Decided 15 Nov**: sharing by members as above, built once a host is chosen;
 Budget each (old trips' budgets read as yours); paybacks between any two people
@@ -2231,6 +2252,7 @@ paired, the copy LifeOS sent there (its own name) deleted and the one that came 
 that come in from Splitwise carry `sourceKey: splitwise:<id>`. After a sync that changed anything the
 balances are read again.
 **Splitwise's pages (10 Dec, Rutvij: "have the basics of Splitwise as it is and then build on that; I don't see the options at all"):** a person in Udhari opens their page (NR-Money-Splitwise-Person): the balance in a coloured hero with Splitwise's figure, Add expense, Settle up, Remind or Pay, then linking, Splitwise's side and LifeOS's records under each group. A group opens its page: your net, Add expense in the group, Settle up, Balances (each member with you, Settle up on each), and its expenses by month. An expense on either opens the expense sheet to edit or delete. A payback in these lists is money moving: + (lime) when it came to you, − (coral) when you paid it; an expense is what it leaves owed (10 Dec, "why are payments made to me in red"). One that leaves nothing owed to or by you says whose it was, in sky blue: yours, someone's, each their own, or theirs (10 Dec).
+**One list, one line (15 Dec, Rutvij: "things are inconvenient in this design"):** a person's page lists each expense once, LifeOS's, then *Only on Splitwise* for the ones it has no Bill, share or payment for (`onlyOnSplitwise`); linking comes last. The expense sheet asks who, what and how much; how it is split is one line ("Paid by you · split equally"), opened to change, and open from the start only for an edit that is out of the ordinary. A people row says what it is for in one line and tags only what needs attention.
 **Adding and settling up, Splitwise's way (6 Dec, Rutvij: "Udhari does not even have simple functionality to add a normal expense split; add basic Splitwise functionality there 1:1"):** Udhari's + and *Add an expense* open the expense sheet (NR-Money-Split, `src/screens/ExpenseSheet.tsx`): what for, amount and currency, date, group, with, paid by, divide (equal, ₹, %, shares, ±), each person's part and the net, saved as a Bill (so it reaches Splitwise like any Bill). *Settle up* records a payment with someone: who paid whom, how much (the balance to start with), the date; their shares settle oldest first (Turf's stay Turf's) and the rest is a payment Bill, so all of what was paid counts (`recordPayment`). A person's sheet has both, starting with them, and an expense tapped there opens to edit or delete. **Each their own (7 Dec, Rutvij: "I spent 60 dollars and Parth spent 60 dollars each individually on the eSIM"):** one spend where each person ticked paid the same amount for themselves (`payers` and exact `shares` equal per person), so it counts in each one's spend and nobody owes; on a trip's Log a spend it is *Each own*, in the expense sheet *Each their own* under Paid by. A trip's one-person split is whoever paid (*Just Parth*). The expense sheet saves with only you in it, an expense in a trip's group carries that trip, and Money's + sheet opens it for a shared or trip expense.
 **Where it comes from (28 Nov, Rutvij: "I should see some sort of separation if a thing owed is from a group or trip or football"):** a person owed through more than one place shows their amount split under their name: each group's part (a trip's group, Football, where Turf files its shares) and *Between you* for the rest, the most first; one place shows as a tag. Their sheet lists LifeOS's records under a heading for each, the group with the newest record first, and Splitwise's lines the same way under Splitwise's group names (28 Nov: "see the group that the payment belongs to, if it does").
 **A card's own sender (8 Dec, the Scapia ₹35,603 charge was missed):** an SMS sender is trusted as a bank when its header or its text names one ("- Federal Bank") or the text reads as a card spend ("credit card", "txn of"); FEDSCP is Federal Bank's. Texts set aside as "sender not trusted" in the last 60 days are read again on start and filed when their sender now reads as a bank (`refileUntrusted`).

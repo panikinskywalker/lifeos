@@ -13,12 +13,19 @@ import { ExpenseSheet, SettleSheet } from '../../screens/ExpenseSheet';
 import type { BillData } from '@modules/finance/bills';
 import type { ObjectRecord } from '@core/domain/types';
 import { PayOrRemind } from '../../screens/PayOrRemind';
-import { personRecords, swTotals, udhariActivity, udhariGroups, udhariPeople, type ActivityRow, type GroupRow, type PersonRow } from './data';
+import { onlyOnSplitwise, personRecords, swTotals, udhariActivity, udhariGroups, udhariPeople, type ActivityRow, type GroupRow, type PersonRow } from './data';
 import { runSplitwiseSync, signOutSplitwise } from './splitwise';
 
 const INK = '#0B0B0D';
 const GROUP_FILLS = [blocks.sky, blocks.lilac, blocks.pink, blocks.yellow];
 type Filter = 'all' | 'owe' | 'owed' | 'groups' | 'settled';
+
+/** The status bar's own strip, so what scrolls never runs under the clock. */
+export function TopStrip() {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  return <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top, backgroundColor: t.c.bg.ground }} />;
+}
 
 function useScreen() {
   const t = useTheme();
@@ -98,18 +105,10 @@ export function UdhariHome(_: { ctx: LifeOSContext; params: Record<string, strin
             <Stat label={`You owe ${people.owed.length}`} value={money(youOwe)} color={t.c.alert.coralText} onPress={() => setFilter('owed')} />
           </View>
           {connected && swTo + swOwe > 0 ? (
-            <View style={{ gap: 6 }}>
-              <Text color="secondary" style={{ fontSize: 11, lineHeight: 14, fontWeight: '700', letterSpacing: 1.2 }}>SPLITWISE SAYS</Text>
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <Stat label="To you" value={money(swTo)} color={blocks.lime} onPress={() => setFilter('owe')} />
-                <Stat label="You owe" value={money(swOwe)} color={t.c.alert.coralText} onPress={() => setFilter('owed')} />
-              </View>
-              {Object.keys(sw.unrated).length ? <Text color="secondary" style={{ fontSize: 12, lineHeight: 16 }}>{`and ${Object.entries(sw.unrated).map(([cur, v]) => `${cur} ${Math.round(Math.abs(v)).toLocaleString()} ${v > 0 ? 'to you' : 'you owe'}`).join(' · ')} (no trip rate to count it in rupees)`}</Text> : null}
-              {Math.abs(swTo - owedToYou) >= 1 || Math.abs(swOwe - youOwe) >= 1 ? <Text color="secondary" style={{ fontSize: 12, lineHeight: 16 }}>Apart from LifeOS: tap someone to see both sides, link people and groups to bring them in step.</Text> : null}
-            </View>
+            <Text color="secondary" style={{ fontSize: 13, lineHeight: 18 }}>{`Splitwise says ${money(swTo)} to you, you owe ${money(swOwe)}${Object.entries(sw.unrated).map(([cur, v]) => `, and ${cur} ${Math.round(Math.abs(v)).toLocaleString()} ${v > 0 ? 'to you' : 'you owe'}`).join('')}`}</Text>
           ) : null}
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Pill label="Add an expense" icon="plus" lime onPress={() => setAdding(true)} />
+            <Pill label="Add expense" icon="plus" lime onPress={() => setAdding(true)} />
             <Pill label="Settle up" icon="check" onPress={() => setSettling(true)} />
           </View>
         </View>
@@ -194,6 +193,7 @@ export function UdhariHome(_: { ctx: LifeOSContext; params: Record<string, strin
           </View>
         ) : null}
       </ScrollView>
+      <TopStrip />
       <ExpenseSheet visible={adding} onClose={() => setAdding(false)} />
       <SettleSheet visible={settling} onClose={() => setSettling(false)} />
     </View>
@@ -211,6 +211,7 @@ export function UdhariGroups(_: { ctx: LifeOSContext; params: Record<string, str
         <ScreenHeader title="Groups" subtitle="each one’s net for you" onBack={back(router)} />
         {groups.length ? <Groups rows={groups} /> : <EmptyState icon="people" line="No group has shares yet. Pick a group when you split a payment, or start a trip." action="Add an expense" onAction={() => router.push('/board/udhari/add' as never)} bare />}
       </ScrollView>
+      <TopStrip />
     </View>
   );
 }
@@ -226,6 +227,7 @@ export function UdhariActivity(_: { ctx: LifeOSContext; params: Record<string, s
         <ScreenHeader title="Activity" subtitle="shares, Bills and paybacks" onBack={back(router)} />
         {rows.length ? <Activity rows={rows} /> : <EmptyState icon="history" line="Nothing shared yet." action="Add an expense" onAction={() => router.push('/board/udhari/add' as never)} bare />}
       </ScrollView>
+      <TopStrip />
     </View>
   );
 }
@@ -285,7 +287,7 @@ function People({ rows }: { rows: PersonRow[] }) {
   return (
     <View style={{ paddingHorizontal: 16, paddingVertical: 4, borderRadius: 28, backgroundColor: t.c.bg.tile }}>
       {rows.map((r, i) => (
-        <Pressable key={r.personId} accessibilityRole="button" accessibilityLabel={`${r.name}, ${said(valueOf(r))}${r.swOnly ? ', only on Splitwise' : ''}`} onPress={() => openPage(r)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderColor: t.c.line }}>
+        <Pressable key={r.personId} accessibilityRole="button" accessibilityLabel={`${r.name}, ${said(valueOf(r))}${r.swOnly ? ', only on Splitwise' : ''}`} onPress={() => openPage(r)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, borderTopWidth: i ? 1 : 0, borderColor: t.c.line }}>
           <View>
             <Disc name={r.name} colorKey={r.personId} size={40} />
             {r.linked ? <View style={{ position: 'absolute', right: -2, bottom: -2, width: 13, height: 13, borderRadius: 7, backgroundColor: blocks.mint, borderWidth: 2, borderColor: t.c.bg.tile }} /> : null}
@@ -302,10 +304,9 @@ function People({ rows }: { rows: PersonRow[] }) {
                 ))}
               </View>
             ) : null}
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
-              {r.by.length === 1 ? <Tag label={r.by[0]!.title} /> : null}
-              {r.tags.slice(0, 2).map((x) => <Tag key={x} label={x} />)}
-              {onlySw(r) ? <Tag label={r.swOnly ? 'Only on Splitwise' : 'On Splitwise, not in LifeOS'} color={blocks.sky} /> : r.linked && !apart(r) ? <Tag label="Splitwise" color={blocks.mint} /> : null}
+            {r.by.length <= 1 && !onlySw(r) ? <Text numberOfLines={1} color="secondary" style={{ fontSize: 13, lineHeight: 18 }}>{[r.by[0]?.title, ...r.tags.slice(0, 1)].filter(Boolean).join(' · ')}</Text> : null}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {onlySw(r) ? <Tag label="Only on Splitwise" color={blocks.sky} /> : null}
               {apart(r) ? <Tag label={`Splitwise: ${said(r.swAmount!)}`} color={t.c.alert.coralText} /> : null}
               {r.oldestDays ? <Tag label={`${r.oldestDays} days`} color={t.c.alert.coralText} /> : null}
             </View>
@@ -368,7 +369,7 @@ export function PersonBody({ row, page, onEdit, onLinked }: { row: PersonRow | n
   // Splitwise's lines under a heading for each group, as LifeOS's are: the group with the newest first.
   const swGroupOf = (e: SwExpense) => (e.group_id ? (c.swGroups.find((g) => g.id === e.group_id)?.name ?? 'A group') : 'Between you');
   const swRows = (() => {
-    const list = theirs?.list ?? [];
+    const list = onlyOnSplitwise(theirs?.list ?? [], c);
     return [...new Set(list.map(swGroupOf))].flatMap((g) => list.filter((e) => swGroupOf(e) === g));
   })();
   // Between you and them only (a group expense's other people left out): what they owe you from it, or you them.
@@ -384,9 +385,27 @@ export function PersonBody({ row, page, onEdit, onLinked }: { row: PersonRow | n
     return e.payment ? -between : between;
   };
 
+  const linking = row.swOnly ? (
+    <View style={{ gap: 8 }}>
+      <Text color="secondary" style={{ fontSize: 13, lineHeight: 18 }}>Link them to someone in People: what you share from now goes to Splitwise, and their payments settle here.</Text>
+      {guessPerson ? <Button title={`Link to ${people.find((p) => p.id === guessPerson)?.title}`} icon="link" onPress={() => link(guessPerson, row.friendId!)} /> : null}
+      <Button title={guessPerson ? 'Someone else in People' : 'Pick in People, or add them'} variant="secondary" onPress={() => setPicking('person')} />
+    </View>
+  ) : personId && c.people[personId] ? (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <Text color="secondary" style={{ flex: 1, fontSize: 13, lineHeight: 18 }}>{`Linked to ${c.people[personId]!.name} on Splitwise`}</Text>
+      <Pill label="Unlink" small onPress={() => { const was = c.people[personId]!; unlinkPerson(os, personId); toast.show({ message: `${row.name} unlinked`, icon: 'check', undo: () => linkPerson(os, personId, { id: was.sw, name: was.name }, was.at) }); }} />
+    </View>
+  ) : personId && signedIn ? (
+    <View style={{ gap: 8 }}>
+      {guessFriend ? <Button title={`Link to ${friendName(Number(guessFriend))} on Splitwise`} icon="link" onPress={() => link(personId, Number(guessFriend))} /> : null}
+      <Button title="Pick a Splitwise friend" variant="secondary" onPress={() => setPicking('friend')} />
+    </View>
+  ) : null;
+
   return (
     <>
-      <View style={{ gap: 18 }}>
+      <View style={{ gap: 24 }}>
         {page && !row.swOnly ? null : <View style={{ flexDirection: 'row', gap: 10 }}>
           {[['In LifeOS', row.swOnly ? null : row.amount], ['On Splitwise', signedIn && friendId ? (row.swAmount ?? c.friends.find((f) => f.id === friendId)?.balance ?? 0) : null]].map(([label, n]) => (
             <View key={label as string} style={{ flex: 1, padding: 14, borderRadius: 20, backgroundColor: t.c.bg.tileRaised, gap: 4 }}>
@@ -397,38 +416,24 @@ export function PersonBody({ row, page, onEdit, onLinked }: { row: PersonRow | n
           ))}
         </View>}
 
-        {row.swOnly ? (
-          <View style={{ gap: 8 }}>
-            <Text color="secondary" style={{ fontSize: 13, lineHeight: 18 }}>Link them to someone in People: what you share from now goes to Splitwise, and their payments settle here.</Text>
-            {guessPerson ? <Button title={`Link to ${people.find((p) => p.id === guessPerson)?.title}`} icon="link" onPress={() => link(guessPerson, row.friendId!)} /> : null}
-            <Button title={guessPerson ? 'Someone else in People' : 'Pick in People, or add them'} variant="secondary" onPress={() => setPicking('person')} />
-          </View>
-        ) : personId && c.people[personId] ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <Text color="secondary" style={{ flex: 1, fontSize: 13, lineHeight: 18 }}>{`Linked to ${c.people[personId]!.name} on Splitwise`}</Text>
-            <Pill label="Unlink" small onPress={() => { const was = c.people[personId]!; unlinkPerson(os, personId); toast.show({ message: `${row.name} unlinked`, icon: 'check', undo: () => linkPerson(os, personId, { id: was.sw, name: was.name }, was.at) }); }} />
-          </View>
-        ) : personId && signedIn ? (
-          <View style={{ gap: 8 }}>
-            {guessFriend ? <Button title={`Link to ${friendName(Number(guessFriend))} on Splitwise`} icon="link" onPress={() => link(personId, Number(guessFriend))} /> : null}
-            <Button title="Pick a Splitwise friend" variant="secondary" onPress={() => setPicking('friend')} />
-          </View>
-        ) : null}
-
-        {friendId && signedIn ? (
-          <View style={{ gap: 8 }}>
-            <SectionHead title="On Splitwise" sub={theirs ? `${theirs.list.length} latest` : 'reading…'} />
-            {theirs?.error ? <Text style={{ fontSize: 13, color: t.c.alert.coralText }}>{`Splitwise: ${theirs.error.slice(0, 120)}`}</Text> : null}
-            <GroupTiles items={swRows.map((e) => ({ key: String(e.id), group: swGroupOf(e), title: e.payment ? 'Payment' : e.description, sub: [format(new Date(e.date), 'd MMM yyyy'), `${money(Number(e.cost), e.currency_code)} in all`].join(' · '), amount: mine(e), currency: e.currency_code }))} />
-          </View>
-        ) : null}
+        {row.swOnly ? linking : null}
 
         {personId ? (
           <View style={{ gap: 8 }}>
-            <SectionHead title="In LifeOS" sub={`${local.length} latest`} />
+            <SectionHead title="Between you" sub="tap one to open it" />
             {local.length ? <GroupTiles nets={Object.fromEntries(row.by.map((p) => [p.title, p.amount]))} items={local.map((r) => ({ key: r.key, group: r.group, title: r.title, sub: `${format(new Date(`${r.date}T00:00:00`), 'd MMM yyyy')} · ${r.sub}`, amount: r.amount, aside: r.aside, payment: r.payment, onPress: () => { if (r.route.startsWith('/entity/bill/')) onEdit(r.route.slice('/entity/bill/'.length)); else router.push(r.route as never); } }))} /> : <Text color="secondary" style={{ fontSize: 13 }}>Nothing shared with them in LifeOS.</Text>}
           </View>
         ) : null}
+
+        {friendId && signedIn && (swRows.length || theirs?.error) ? (
+          <View style={{ gap: 8 }}>
+            <SectionHead title="Only on Splitwise" sub="not in LifeOS, so not in the list above" />
+            {theirs?.error ? <Text style={{ fontSize: 13, color: t.c.alert.coralText }}>{`Splitwise: ${theirs.error.slice(0, 120)}`}</Text> : null}
+            <GroupTiles items={swRows.map((e) => ({ key: String(e.id), group: swGroupOf(e), title: e.payment ? 'Payment' : e.description, sub: [format(new Date(e.date), 'd MMM yyyy'), `${money(Number(e.cost), e.currency_code)} in all`].join(' · '), amount: mine(e), currency: e.currency_code, payment: !!e.payment }))} />
+          </View>
+        ) : null}
+
+        {row.swOnly ? null : linking}
       </View>
       <PickerSheet visible={picking === 'person'} onClose={() => setPicking(null)} title={`Who is ${row.name}?`} items={free} onSelect={(id) => { setPicking(null); link(id, row.friendId!); }} onCreate={(name) => { const p = os.records.create({ object: 'person', title: name, data: {} }, 'user'); setPicking(null); link(p.id, row.friendId!); }} />
       <PickerSheet visible={picking === 'friend'} onClose={() => setPicking(null)} title={`${row.name} on Splitwise`} items={freeFriends.map((f) => ({ id: String(f.id), title: f.name }))} onSelect={(id) => { setPicking(null); if (personId) link(personId, Number(id)); }} />

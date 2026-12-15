@@ -220,6 +220,18 @@ export interface RecordRow {
   payment?: boolean;
 }
 
+/** Splitwise's expenses LifeOS has no record of: not a Bill, a share or a payment it sent or brought in. The rest are the same ones twice. */
+export function onlyOnSplitwise<T extends { id: number }>(list: T[], c: { bills?: Record<string, { id: number }>; pushed: Record<string, number>; paidFor?: Record<string, string[]> }): T[] {
+  const here = new Set([...Object.values(c.bills ?? {}).map((b) => b.id), ...Object.values(c.pushed), ...Object.keys(c.paidFor ?? {}).map(Number)]);
+  return list.filter((e) => !here.has(e.id));
+}
+
+/** Everyone who paid paid exactly their own share. */
+const eachOwn = (owed: Record<string, number>, paid: Record<string, number>) => Object.keys(paid).length > 1 && Object.keys(paid).every((p) => Math.abs((paid[p] ?? 0) - (owed[p] ?? 0)) < 0.01);
+
+/** What an expense leaves between you and them, from what each is up or down on it: nothing when you each paid your own. */
+const betweenUs = (me: number, them: number) => (me > 0 && them < 0 ? Math.min(me, -them) : me < 0 && them > 0 ? -Math.min(-me, them) : 0);
+
 /** What LifeOS has with one person, newest first: their shares and the Bills they are in, each with what it means for you. */
 export function personRecords(os: LifeOSContext, personId: string): RecordRow[] {
   const rows: RecordRow[] = [];
@@ -236,8 +248,8 @@ export function personRecords(os: LifeOSContext, personId: string): RecordRow[] 
     // A payback is money moving: + when they paid you, − when you paid them. An expense is what it leaves owed between you.
     const net = b.data.kind === 'payment'
       ? paid[personId] && owed.me ? owed.me : paid.me && owed[personId] ? -owed[personId]! : 0
-      : paid.me && owed[personId] ? owed[personId]! : paid[personId] && owed.me ? -owed.me : 0;
-    rows.push({ key: b.id, date: b.data.date, title: b.title, sub: b.data.kind === 'payment' ? 'a payback' : paid.me ? 'you paid' : paid[personId] ? 'they paid' : 'someone else paid', amount: net * rate, route: `/entity/bill/${b.id}`, group: groupOf(b.data.groupId), payment: b.data.kind === 'payment', aside: Math.abs(net) < 0.005 ? asideOf(os, rate, owed, paid, b.data.kind === 'payment', b.data.amount) : undefined });
+      : betweenUs((paid.me ?? 0) - (owed.me ?? 0), (paid[personId] ?? 0) - (owed[personId] ?? 0));
+    rows.push({ key: b.id, date: b.data.date, title: b.title, sub: b.data.kind === 'payment' ? 'a payback' : eachOwn(owed, paid) ? `you each paid your own · yours ${os.format.currency(Math.round((owed.me ?? 0) * rate))}` : paid.me ? 'you paid' : paid[personId] ? 'they paid' : 'someone else paid', amount: net * rate, route: `/entity/bill/${b.id}`, group: groupOf(b.data.groupId), payment: b.data.kind === 'payment', aside: Math.abs(net) < 0.005 ? asideOf(os, rate, owed, paid, b.data.kind === 'payment', b.data.amount) : undefined });
   }
   return rows.sort((a, b) => b.date.localeCompare(a.date));
 }
@@ -273,7 +285,7 @@ export function groupRecords(os: LifeOSContext, groupId: string): RecordRow[] {
     const cur = (n: number) => os.format.currency(Math.round(n * rate));
     const sub = b.data.kind === 'payment'
       ? `${name(payers[0] ?? 'me')} paid ${name(Object.keys(owed)[0] ?? 'me')} back`
-      : payers.length > 1 ? `${cur(b.data.amount)} · each paid their own share` : paid.me ? `you paid ${cur(b.data.amount)}${owed.me ? ` · your share ${cur(owed.me)}` : ''}` : `${name(payers[0] ?? 'me')} paid ${cur(b.data.amount)}${owed.me ? ` · your share ${cur(owed.me)}` : ''}`;
+      : eachOwn(owed, paid) && owed.me ? `you each paid your own · yours ${cur(owed.me)}` : payers.length > 1 ? `${cur(b.data.amount)} · each paid their own share` : paid.me ? `you paid ${cur(b.data.amount)}${owed.me ? ` · your share ${cur(owed.me)}` : ''}` : `${name(payers[0] ?? 'me')} paid ${cur(b.data.amount)}${owed.me ? ` · your share ${cur(owed.me)}` : ''}`;
     rows.push({ key: b.id, date: b.data.date, title: b.title, sub, amount: net, route: `/entity/bill/${b.id}`, group: title, payment: b.data.kind === 'payment', aside: Math.abs(net) < 0.5 ? asideOf(os, rate, owed, paid, b.data.kind === 'payment', b.data.amount) : undefined });
   }
   return rows.sort((a, b) => b.date.localeCompare(a.date));
@@ -291,7 +303,7 @@ function asideOf(os: LifeOSContext, rate: number, owed: Record<string, number>, 
   const who = Object.keys(owed).filter((p) => (owed[p] ?? 0) > 0.005);
   if (who.length === 1 && who[0] === 'me') return `your own ${cur(total)}`;
   if (who.length === 1) return `${name(who[0]!)}'s own, not yours`;
-  if (Object.keys(paid).length > 1 && Object.keys(paid).every((p) => Math.abs((paid[p] ?? 0) - (owed[p] ?? 0)) < 0.01)) return owed.me ? `you paid your ${cur(owed.me)}` : 'each their own, not yours';
+  if (Object.keys(paid).length > 1 && Object.keys(paid).every((p) => Math.abs((paid[p] ?? 0) - (owed[p] ?? 0)) < 0.01)) return `each their own ${cur(total)}`;
   return 'theirs, not yours';
 }
 

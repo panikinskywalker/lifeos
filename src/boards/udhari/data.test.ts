@@ -7,7 +7,7 @@ import { bus } from '@core/events/bus';
 import { crmModule } from '@modules/crm';
 import { financeModule, makeBill, makePayment } from '@modules/finance';
 import { balanceWith, recordPayment, undoSettle, type DebtData } from '@modules/finance/split';
-import { groupBalances, groupRecords, personRecords, udhariActivity, udhariGroups, udhariPeople } from './data';
+import { groupBalances, groupRecords, onlyOnSplitwise, personRecords, udhariActivity, udhariGroups, udhariPeople } from './data';
 
 /** Udhari's home (NR-Udhari-Home): who owes whom from shares and Bills, each group's net, what moved. */
 
@@ -66,11 +66,18 @@ describe('a group’s page', () => {
     expect(personRecords(os, kalpak).map((r) => r.amount)).toEqual([-100, 300]);
   });
 
-  it('says whose it was when nothing is owed to or by you: yours, theirs, and your part when each paid their own', () => {
+  it('says whose it was when nothing is owed to or by you: yours, theirs, each their own', () => {
     makeBill(os, 'My visa', { amount: 4000, date: '2026-11-14', split: { payers: { me: 4000 }, method: 'equal', shares: { me: 1 } }, groupId: group });
     makeBill(os, 'His insurance', { amount: 2200, date: '2026-11-11', split: { payers: { [kalpak]: 2200 }, method: 'equal', shares: { [kalpak]: 1 } }, groupId: group });
     makeBill(os, 'eSIMs', { amount: 120, date: '2026-11-10', split: { payers: { me: 60, [kalpak]: 60 }, method: 'exact', shares: { me: 60, [kalpak]: 60 } }, groupId: group });
-    expect(groupRecords(os, group).map((r) => [r.title, r.aside])).toEqual([['My visa', 'your own ₹4,000'], ['His insurance', 'Kalpak\'s own, not yours'], ['eSIMs', 'you paid your ₹60']]);
+    expect(groupRecords(os, group).map((r) => [r.title, r.aside])).toEqual([['My visa', 'your own ₹4,000'], ['His insurance', 'Kalpak\'s own, not yours'], ['eSIMs', 'each their own ₹120']]);
+  });
+});
+
+describe('Only on Splitwise', () => {
+  it('leaves out what LifeOS has already: Bills, shares and payments it sent', () => {
+    const list = [1, 2, 3, 4].map((id) => ({ id }));
+    expect(onlyOnSplitwise(list, { bills: { b: { id: 1 } }, pushed: { d: 2 }, paidFor: { '3': ['d'] } })).toEqual([{ id: 4 }]);
   });
 });
 
@@ -80,6 +87,8 @@ describe('Each their own', () => {
     expect(udhariPeople(os).owe).toEqual([]);
     expect(udhariPeople(os).owed).toEqual([]);
     expect(balanceWith(os, kalpak)).toBe(0);
+    // And his page says so on the row itself.
+    expect(personRecords(os, kalpak).map((r) => [r.amount, r.aside])).toEqual([[0, 'each their own ₹10,200']]);
   });
 });
 
