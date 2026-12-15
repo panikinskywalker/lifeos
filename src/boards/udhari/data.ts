@@ -218,6 +218,12 @@ export interface RecordRow {
   aside?: string;
 }
 
+/** Splitwise's expenses LifeOS has no record of: not a Bill, a share or a payment it sent or brought in. The rest are the same ones twice. */
+export function onlyOnSplitwise<T extends { id: number }>(list: T[], c: { bills?: Record<string, { id: number }>; pushed: Record<string, number>; paidFor?: Record<string, string[]> }): T[] {
+  const here = new Set([...Object.values(c.bills ?? {}).map((b) => b.id), ...Object.values(c.pushed), ...Object.keys(c.paidFor ?? {}).map(Number)]);
+  return list.filter((e) => !here.has(e.id));
+}
+
 /** What LifeOS has with one person, newest first: their shares and the Bills they are in, each with what it means for you. */
 export function personRecords(os: LifeOSContext, personId: string): RecordRow[] {
   const rows: RecordRow[] = [];

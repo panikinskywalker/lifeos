@@ -48,7 +48,7 @@ function ChargeCard({ filing }: { filing: Filing }) {
             ? `Yes marks it paid by you and splits it between ${v.names.join(', ')}: ${os.format.currency(Math.round(each))} each, in Settle up and on Splitwise. Only your part counts as your spending.`
             : 'Yes marks it paid by you and keeps the payment as the booking.'}
       </Text>
-      {filing.flag ? <Text color="tertiary" style={{ fontSize: 12, lineHeight: 16 }}>{filing.flag}</Text> : null}
+      {filing.flag ? <Text color="secondary" style={{ fontSize: 13, lineHeight: 18 }}>{filing.flag}</Text> : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {v.answered ? (
           <>

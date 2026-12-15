@@ -14,7 +14,7 @@ import { swConfig } from '@modules/finance/splitwise';
 import { ExpenseSheet, SettleSheet } from '../../screens/ExpenseSheet';
 import { PayOrRemind } from '../../screens/PayOrRemind';
 import { groupBalances, groupRecords, udhariPeople, type PersonRow } from './data';
-import { GroupTiles, PersonBody } from './home';
+import { GroupTiles, PersonBody, TopStrip } from './home';
 
 /**
  * Splitwise's two basic pages, in Udhari: a friend (NR-Money-Splitwise-Person:
@@ -104,6 +104,7 @@ export function UdhariFriend({ params }: { ctx: LifeOSContext; params: Record<st
         {row.amount && !row.swOnly ? <PayOrRemind personId={row.personId} name={row.name} balance={row.amount} open={row.open} /> : null}
         <PersonBody row={row} page onEdit={(billId) => { const b = os.records.get<BillData>(billId); if (b) setAdding({ bill: b }); }} onLinked={(pid) => router.replace(`/board/udhari/friend?person=${encodeURIComponent(pid)}` as never)} />
       </ScrollView>
+      <TopStrip />
       <ExpenseSheet visible={!!adding} onClose={() => setAdding(null)} withPerson={row.swOnly ? undefined : row.personId} bill={adding?.bill} />
       <SettleSheet visible={settling} onClose={() => setSettling(false)} personId={row.swOnly ? undefined : row.personId} />
     </View>
@@ -184,10 +185,11 @@ export function UdhariGroup({ params }: { ctx: LifeOSContext; params: Record<str
         </View>
 
         <View style={{ gap: 8 }}>
-          <SectionHead title="Expenses" sub={`${d.records.length}`} />
+          <SectionHead title="Expenses" sub="newest first; tap one to change it" />
           {byMonth.length ? <GroupTiles items={byMonth} /> : <EmptyState icon="list" line="Nothing in this group yet." action="Add an expense" onAction={() => setAdding({})} bare />}
         </View>
       </ScrollView>
+      <TopStrip />
       <ExpenseSheet visible={!!adding} onClose={() => setAdding(null)} groupId={id} bill={adding?.bill} />
       <SettleSheet visible={settling !== undefined} onClose={() => setSettling(undefined)} personId={settling ?? undefined} />
     </View>

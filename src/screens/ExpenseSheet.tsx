@@ -33,7 +33,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const OWN = '*own';
 
 function Caps({ children }: { children: string }) {
-  return <Text color="secondary" style={{ fontSize: 11, lineHeight: 14, fontWeight: '700', letterSpacing: 0.9 }}>{children}</Text>;
+  return <Text color="secondary" style={{ fontSize: 14, lineHeight: 18, fontWeight: '600' }}>{children}</Text>;
 }
 
 /** A choice pill: white when picked, raised grey otherwise (NR-Money-Split). */
@@ -64,9 +64,14 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
   const [method, setMethod] = useState<SplitMethod>('equal');
   const [values, setValues] = useState<Record<Party, string>>({});
   const [picking, setPicking] = useState(false);
+  const [how, setHow] = useState(false);
+  const [allCurrencies, setAllCurrencies] = useState(false);
   useEffect(() => {
     if (!visible) return;
     const d = bill?.data;
+    // Open on how it is split only when that is out of the ordinary.
+    setHow(!!d && (d.split.method !== 'equal' || Object.keys(d.split.payers).join() !== 'me'));
+    setAllCurrencies(false);
     setWhat(bill?.title ?? '');
     setAmount(d?.amount);
     setCurrency(d?.currency ?? 'INR');
@@ -95,6 +100,7 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
   const mine = owed.me ?? 0;
   const net = own ? 0 : payer === 'me' ? total - mine : -mine;
 
+  const howLine = !people.length ? 'Just yours' : own ? 'Each paid their own' : `Paid by ${payer === 'me' ? 'you' : first(payer)} · split ${{ equal: 'equally', exact: 'by amount', percent: 'by percent', shares: 'by shares', adjust: 'equally, with adjustments' }[method]}`;
   const pickGroup = (id: string) => {
     const on = groupId === id ? null : id;
     setGroupId(on);
@@ -135,30 +141,8 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
       }
     >
       <View style={{ gap: 20 }}>
-        <TextField label="What for" value={what} onChange={setWhat} placeholder="Dinner, cab, groceries…" />
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <View style={{ flex: 1 }}>
-            <MoneyField label={own ? 'Each paid' : 'Amount'} value={amount} onChange={setAmount} symbol={currency === 'INR' ? '₹' : currency} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <DateField label="Date" value={date} onChange={(v) => setDate(typeof v === 'string' ? v.slice(0, 10) : today())} />
-          </View>
-        </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {CURRENCIES.map((c) => <Choice key={c} label={c} on={currency === c} onPress={() => setCurrency(c)} />)}
-        </View>
-
-        {groups.length ? (
-          <View style={{ gap: 10 }}>
-            <Caps>GROUP</Caps>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {groups.map((g) => <Choice key={g.id} label={g.title} on={groupId === g.id} onPress={() => pickGroup(g.id)} />)}
-            </View>
-          </View>
-        ) : null}
-
         <View style={{ gap: 10 }}>
-          <Caps>WITH</Caps>
+          <Caps>With</Caps>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {people.map((p) => (
               <Pressable key={p} accessibilityRole="button" accessibilityLabel={`Remove ${name(p)}`} onPress={() => { setPeople(people.filter((x) => x !== p)); if (payer === p) setPayer('me'); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingLeft: 4, paddingRight: 10, borderRadius: 999, backgroundColor: t.c.bg.tileRaised }}>
@@ -174,8 +158,40 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
           </View>
         </View>
 
+        <TextField label="What for" value={what} onChange={setWhat} placeholder="Dinner, cab, groceries…" />
         <View style={{ gap: 10 }}>
-          <Caps>PAID BY</Caps>
+          <View style={{ flexDirection: 'row', gap: 12 }}>
+            <View style={{ flex: 1 }}>
+              <MoneyField label={own ? 'Each paid' : 'Amount'} value={amount} onChange={setAmount} symbol={currency === 'INR' ? '₹' : currency} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <DateField label="Date" value={date} quick={false} onChange={(v) => setDate(typeof v === 'string' ? v.slice(0, 10) : today())} />
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {(allCurrencies ? CURRENCIES : [...new Set(['INR', ...Object.keys(tripRatesOf(os)), currency])]).map((c) => <Choice key={c} label={c} on={currency === c} onPress={() => setCurrency(c)} />)}
+            {!allCurrencies ? <Choice label="Other…" a11y="Show every currency" on={false} onPress={() => setAllCurrencies(true)} /> : null}
+          </View>
+        </View>
+
+        {groups.length ? (
+          <View style={{ gap: 10 }}>
+            <Caps>Group</Caps>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {groups.map((g) => <Choice key={g.id} label={g.title} on={groupId === g.id} onPress={() => pickGroup(g.id)} />)}
+            </View>
+          </View>
+        ) : null}
+
+        {/* How it is split, in one line; tap to change (Splitwise's "Paid by you and split equally"). */}
+        {people.length ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: how }} accessibilityLabel={`${howLine}. ${how ? 'Hide' : 'Change'}`} onPress={() => setHow(!how)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 16, borderRadius: 20, backgroundColor: t.c.bg.tileRaised, opacity: pressed ? 0.85 : 1 })}>
+          <Text style={{ flex: 1, fontSize: 15, lineHeight: 20, fontWeight: '600' }}>{howLine}</Text>
+          <Text style={{ fontSize: 14, lineHeight: 18, fontWeight: '700', color: blocks.lime }}>{how ? 'Done' : 'Change'}</Text>
+        </Pressable> : null}
+
+        {how && people.length ? <>
+        <View style={{ gap: 10 }}>
+          <Caps>Paid by</Caps>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {parties.map((p) => <Choice key={p} label={first(p)} on={payer === p} onPress={() => setPayer(p)} />)}
             {people.length ? <Choice label="Each their own" on={own} onPress={() => setPayer(OWN)} /> : null}
@@ -183,7 +199,7 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
         </View>
 
         {!own ? <View style={{ gap: 10 }}>
-          <Caps>DIVIDE</Caps>
+          <Caps>Divide</Caps>
           <View style={{ flexDirection: 'row', padding: 3, borderRadius: 999, backgroundColor: t.c.bg.tileRaised }}>
             {METHODS.map((m) => (
               <Pressable key={m.value} accessibilityRole="button" accessibilityState={{ selected: method === m.value }} accessibilityLabel={m.a11y} onPress={() => setMethod(m.value)} style={{ flex: 1, height: 38, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: method === m.value ? t.c.fg.primary : 'transparent' }}>
@@ -208,9 +224,10 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
             </View>
           ))}
         </View>
+        </> : null}
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 20, backgroundColor: t.c.bg.ground }}>
-          <Text color={problem ? t.c.alert.coralText : 'secondary'} style={{ flex: 1, fontSize: 13, lineHeight: 17 }}>{problem ?? (own ? `${parties.length} × ${money(each)}, each paid their own: nobody owes.` : !people.length ? 'Just yours: counted in what you spent.' : groupId ? 'Goes to Splitwise in its group when it is linked.' : 'Goes to Splitwise with everyone linked.')}</Text>
+          <Text color={problem && what.trim() && total ? t.c.alert.coralText : 'secondary'} style={{ flex: 1, fontSize: 13, lineHeight: 17 }}>{problem ?? (own ? `${parties.length} × ${money(each)}, each paid their own: nobody owes.` : !people.length ? 'Just yours: counted in what you spent.' : groupId ? 'Goes to Splitwise in its group when it is linked.' : 'Goes to Splitwise with everyone linked.')}</Text>
           {!problem && net ? <Text style={{ fontSize: 17, fontWeight: '700', color: net > 0 ? blocks.lime : t.c.alert.coralText }}>{net > 0 ? `${money(net)} to you` : `you owe ${money(-net)}`}</Text> : null}
         </View>
         {rate ? <Text color="secondary" style={{ fontSize: 12 }}>{`Counted in rupees at your trip's rate: ${os.format.currency(Math.round(total * rate))}`}</Text> : null}
@@ -257,7 +274,7 @@ export function SettleSheet({ visible, onClose, personId: start }: { visible: bo
     <Sheet visible={visible} onClose={onClose} title="Settle up" footer={<Button title="Record payment" icon="check" block disabled={!personId || !amount} onPress={save} />}>
       <View style={{ gap: 20 }}>
         <View style={{ gap: 10 }}>
-          <Caps>WITH</Caps>
+          <Caps>With</Caps>
           <Pressable accessibilityRole="button" accessibilityLabel={personId ? `${name}, change` : 'Pick who'} onPress={() => setPicking(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 52, paddingLeft: personId ? 6 : 16, paddingRight: 14, borderRadius: 999, backgroundColor: t.c.bg.tileRaised }}>
             {personId ? <Disc name={name} colorKey={personId} size={40} /> : <Icon name="person" size={18} color={t.c.fg.secondary} />}
             <Text style={{ flex: 1, fontSize: 15, fontWeight: '600' }}>{personId ? name : 'Pick who'}</Text>
@@ -267,7 +284,7 @@ export function SettleSheet({ visible, onClose, personId: start }: { visible: bo
         {personId ? (
           <>
             <View style={{ gap: 10 }}>
-              <Caps>WHO PAID</Caps>
+              <Caps>Who paid</Caps>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <Choice label={`${first} paid you`} on={theyPaid} onPress={() => setTheyPaid(true)} />
                 <Choice label={`You paid ${first}`} on={!theyPaid} onPress={() => setTheyPaid(false)} />

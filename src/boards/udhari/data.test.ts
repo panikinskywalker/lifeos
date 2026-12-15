@@ -7,7 +7,7 @@ import { bus } from '@core/events/bus';
 import { crmModule } from '@modules/crm';
 import { financeModule, makeBill, makePayment } from '@modules/finance';
 import { balanceWith, recordPayment, undoSettle, type DebtData } from '@modules/finance/split';
-import { groupBalances, groupRecords, personRecords, udhariActivity, udhariGroups, udhariPeople } from './data';
+import { groupBalances, groupRecords, onlyOnSplitwise, personRecords, udhariActivity, udhariGroups, udhariPeople } from './data';
 
 /** Udhari's home (NR-Udhari-Home): who owes whom from shares and Bills, each group's net, what moved. */
 
@@ -71,6 +71,13 @@ describe('a group’s page', () => {
     makeBill(os, 'His insurance', { amount: 2200, date: '2026-11-11', split: { payers: { [kalpak]: 2200 }, method: 'equal', shares: { [kalpak]: 1 } }, groupId: group });
     makeBill(os, 'eSIMs', { amount: 120, date: '2026-11-10', split: { payers: { me: 60, [kalpak]: 60 }, method: 'exact', shares: { me: 60, [kalpak]: 60 } }, groupId: group });
     expect(groupRecords(os, group).map((r) => [r.title, r.aside])).toEqual([['My visa', 'yours ₹4,000'], ['His insurance', 'Kalpak\'s ₹2,200'], ['eSIMs', 'each their own ₹120']]);
+  });
+});
+
+describe('Only on Splitwise', () => {
+  it('leaves out what LifeOS has already: Bills, shares and payments it sent', () => {
+    const list = [1, 2, 3, 4].map((id) => ({ id }));
+    expect(onlyOnSplitwise(list, { bills: { b: { id: 1 } }, pushed: { d: 2 }, paidFor: { '3': ['d'] } })).toEqual([{ id: 4 }]);
   });
 });
 

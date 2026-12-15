@@ -7,6 +7,15 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.175 · 15 Dec 2026
+
+**Udhari, easier to read and quicker to use.**
+- **Add an expense fits on one screen.** Who, what, how much. How it's split is one line, "Paid by you · split equally", and you tap it to change who paid or how it divides. Only rupees and your trips' currencies show, with the rest under Other.
+- **A person's page lists each expense once.** It used to show Splitwise's copy and LifeOS's copy of the same thing. Now it's one list, then **Only on Splitwise** for what LifeOS doesn't have. Linking and Unlink moved to the bottom.
+- **Calmer people rows.** One line for what it's for. A tag only when Splitwise differs, it's only on Splitwise, or it's been a while.
+- **The header has one set of totals,** with Splitwise's in one line under it.
+- **Nothing runs under the clock** when you scroll.
+
 ## v0.0.174 · 11 Dec 2026
 
 **Japan stays in step with its trip app.** No more exporting a file and importing it: the trip app and LifeOS now copy their changes to each other through a Notion database. An expense, a booking or a checklist item added or changed in the app arrives on its own. A Bill you make here (a spend, a bank charge you said Yes to, a Settle up payment), a ticked checklist item and a booking's status go back to the app. Where both changed the same thing, the newer edit wins. The trip app sends its side while you have it open; Import a trip says when LifeOS last synced.
