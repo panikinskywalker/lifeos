@@ -1,3 +1,4 @@
+import { tripAppSource } from './tripappSync';
 import { z } from 'zod';
 import type { ModuleManifest } from '@core/registry/types';
 import type { ObjectRecord } from '@core/domain/types';
@@ -23,6 +24,7 @@ export * from './weather';
 export * from './overview';
 export * from './today';
 export * from './planview';
+export * from './tripappSync';
 export * from './tickets';
 export * from './search';
 export * from './copilot';
@@ -46,6 +48,8 @@ export const travelModule: ModuleManifest = {
   dependencies: ['crm'],
   objects: [tripType, stopType, outingType],
   filing: { parsers: travelParsers },
+  // The Japan app kept in step through Notion (docs/MODEL.md, The Japan app and LifeOS in step).
+  sources: [tripAppSource],
   brain: travelBrain,
   onStart: (os) => {
     // R7d, once: every trip's destination becomes its Place.

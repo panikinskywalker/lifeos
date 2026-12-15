@@ -85,7 +85,8 @@
     "test": "vitest run",
     "lint": "expo lint",
     "prebuild": "expo prebuild",
-    "postinstall": "patch-package"
+    "postinstall": "patch-package",
+    "ui:check": "NODE_PATH=${NODE_PATH:-/opt/node-tools/node_modules} node scripts/ui-check.js dist ui-check-out"
   },
   "private": true,
   "engines": {

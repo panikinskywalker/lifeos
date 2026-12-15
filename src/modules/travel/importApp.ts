@@ -149,9 +149,12 @@ export function suggestionText(x: unknown): string | undefined {
   return lines.length ? lines.join('\n') : undefined;
 }
 
-function upsertEvent(os: LifeOSContext, tripId: string, key: string, title: string, data: Record<string, unknown>): void {
-  const same = bySourceKey(os, 'event', key);
-  const full = { ...data, source: 'tripapp', sourceKey: key };
+/** Kept from what is here when a sync brings none: references and payment notes stay out of Notion (MODEL.md, in step). */
+const KEEP_WHEN_MISSING = ['reference', 'payHow'];
+function upsertEvent(os: LifeOSContext, tripId: string, key: string, title: string, data: Record<string, unknown>, keepMissing = false): void {
+  const same = bySourceKey<Record<string, unknown>>(os, 'event', key);
+  const kept = keepMissing && same ? Object.fromEntries(KEEP_WHEN_MISSING.filter((k) => data[k] === undefined && same.data[k] !== undefined).map((k) => [k, same.data[k]])) : {};
+  const full = { ...data, ...kept, source: 'tripapp', sourceKey: key };
   const id = same ? os.records.update(same.id, { title, data: full }, 'assistant').id : os.records.create({ object: 'event', title, data: full }, 'assistant').id;
   if (!os.links.forEntity(id, 'part_of').some((r) => r.other.id === tripId)) os.links.link(id, tripId, 'part_of', {}, 'assistant');
 }
@@ -160,7 +163,7 @@ function upsertEvent(os: LifeOSContext, tripId: string, key: string, title: stri
  * Import a trip app's snapshot. `me` is which traveller you are (left out of
  * Travelling with); the others become People.
  */
-export function importTripApp(os: LifeOSContext, snap: TripAppSnapshot, opts: { me?: string } = {}): TripAppImport {
+export function importTripApp(os: LifeOSContext, snap: TripAppSnapshot, opts: { me?: string; /** From the Notion sync: references are not in it, so keep those already here. */ partial?: boolean } = {}): TripAppImport {
   const m = snap.meta;
   const travellers = (m.travellers ?? []).filter((x) => typeof x === 'string' && x.trim());
   const me = opts.me ?? travellers[0];
@@ -216,13 +219,13 @@ export function importTripApp(os: LifeOSContext, snap: TripAppSnapshot, opts: { 
       if (b.kind === 'stay') {
         const stopId = stopOf.get(String(b.placeId ?? '')) ?? stopsOf(os, trip.id, ['stop', 'airport']).find((x) => x.title.toLowerCase() === String(b.place ?? '').toLowerCase())?.id;
         const place = stopId ? os.records.get(stopId)?.title : str(b.place);
-        upsertEvent(os, trip.id, key, `Stay · ${b.title}`, { kind: 'stay', startAt: appTimeAt(String(b.start), '15:00'), ...(str(b.end) ? { endAt: appTimeAt(String(b.end), '11:00') } : {}), allDay: true, location: place, stopId, ...money, chargeOn: str(b.chargeOn), cancelBy: str(b.cancelBy), cancelNote: str(b.cancelNote), checkIn: str(b.checkIn), checkOut: str(b.checkOut), access: str(b.access), mapUrl: str(b.mapLink) });
+        upsertEvent(os, trip.id, key, `Stay · ${b.title}`, { kind: 'stay', startAt: appTimeAt(String(b.start), '15:00'), ...(str(b.end) ? { endAt: appTimeAt(String(b.end), '11:00') } : {}), allDay: true, location: place, stopId, ...money, chargeOn: str(b.chargeOn), cancelBy: str(b.cancelBy), cancelNote: str(b.cancelNote), checkIn: str(b.checkIn), checkOut: str(b.checkOut), access: str(b.access), mapUrl: str(b.mapLink) }, opts.partial);
         out.stays++;
       } else if (b.kind === 'flight') {
-        upsertEvent(os, trip.id, key, `Ticket · ${b.title}`, { kind: 'ticket', startAt: appTimeAt(String(b.start), '12:00'), ...(str(b.end) ? { endAt: appTimeAt(String(b.end), '12:00') } : {}), allDay: true, location: str(b.place), ...money });
+        upsertEvent(os, trip.id, key, `Ticket · ${b.title}`, { kind: 'ticket', startAt: appTimeAt(String(b.start), '12:00'), ...(str(b.end) ? { endAt: appTimeAt(String(b.end), '12:00') } : {}), allDay: true, location: str(b.place), ...money }, opts.partial);
         out.tickets++;
       } else {
-        upsertEvent(os, trip.id, key, String(b.title), { kind: b.kind === 'activity' ? 'activity' : 'other', startAt: appTimeAt(String(b.start), '10:00'), ...(str(b.end) ? { endAt: appTimeAt(String(b.end), '18:00') } : {}), allDay: true, location: str(b.place), ...money, cancelBy: str(b.cancelBy), cancelNote: str(b.cancelNote) });
+        upsertEvent(os, trip.id, key, String(b.title), { kind: b.kind === 'activity' ? 'activity' : 'other', startAt: appTimeAt(String(b.start), '10:00'), ...(str(b.end) ? { endAt: appTimeAt(String(b.end), '18:00') } : {}), allDay: true, location: str(b.place), ...money, cancelBy: str(b.cancelBy), cancelNote: str(b.cancelNote) }, opts.partial);
         out.others++;
       }
     }

@@ -860,7 +860,7 @@ Data). Later trips start in LifeOS. The trip, its stops and the Events it
 makes keep a hidden source key (`tripapp:japan-dec-2026…`), so importing the
 same file again updates them in place. The trip keeps the app's rate for every currency (`rates`: USD as well as the local yen), so a spend in any of them counts in rupees (7 Dec). An expense you deleted here stays deleted on the next import (29 Nov: the app had Rushikesh's ₹50,000 cash payment twice, once under a made-up date).
 
-**The Japan app and LifeOS in step** (proposed 10 Dec; Rutvij to pick). Rutvij:
+**The Japan app and LifeOS in step** (proposed 10 Dec; way A built 15 Dec: the app's side by its own session, LifeOS's side as travel's `tripapp` source in `src/modules/travel/tripappSync.ts`, Notion calls in `src/core/notion/http.ts`; what goes back from LifeOS: checklist ticks, notes handled, legs and things booked, still to pay on a booking, and a spend logged here as a new expense). Rutvij:
 "have the artifact and this app work in parallel": a change in one shows in
 the other without moving a file by hand. What was found (read 10 Dec):
 - **The app keeps everything in its artifact database**, one collection per

@@ -196,7 +196,7 @@ export function Line({ icon, color = C.mid, title, sub, right, onPress, lines = 
         </View>
       ) : null)}
       <View style={{ flexDirection: 'column', flexGrow: 1, flexShrink: 1, gap: 1, minWidth: 0 }}>
-        <Text style={T.rowTitle} numberOfLines={1}>{title}</Text>
+        <Text style={T.rowTitle} numberOfLines={lines > 1 ? 2 : 1}>{title}</Text>
         {sub ? <Text style={T.sub} numberOfLines={lines}>{sub}</Text> : null}
       </View>
       {right}
