@@ -7,6 +7,14 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.180 · 15 Dec 2026
+
+From the travel session, where it was numbered v0.0.174:
+
+**Plan a trip in the copilot chat.** On Travel, Plan a trip opens the copilot. Say where, when and who, and it proposes the stops, a stay for each night, the journeys between them and some ideas. Nothing is added until you press Save, and one Undo takes it all back. On a trip you already have, it can change the plan the same way.
+
+**Prep is a to-do list you tick.** It opens on the whole list with a box to add a to-do, open items by section with their full titles, and done items folded away.
+
 ## v0.0.179 · 15 Dec 2026
 
 **A booking and its expense count once.** When a paid booking isn't tied to Settle up but an expense there matches it, Not in Settle up yet offers Same one: it ties the two, so your share isn't counted twice and nothing is split again.

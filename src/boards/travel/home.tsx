@@ -218,13 +218,13 @@ function NoteStrip({ card, onPress }: { card: NextTripCard; onPress: () => void 
 
 function StartTrip({ onPress }: { onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel="Start a trip" onPress={onPress} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 24, backgroundColor: C.tile, opacity: pressed ? 0.8 : 1 })}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Plan a trip with the copilot" onPress={onPress} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 24, backgroundColor: C.tile, opacity: pressed ? 0.8 : 1 })}>
       <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-        <Icon d={['M5 12h14', 'M12 5v14']} color={C.lime} />
+        <Icon d={['M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z']} color={C.lime} />
       </View>
       <View style={{ flexGrow: 1, flexShrink: 1, gap: 1, minWidth: 0 }}>
-        <Text numberOfLines={1} style={{ color: C.white, fontSize: 17, lineHeight: 22, letterSpacing: -0.2, fontFamily: SEMI }}>Start a trip</Text>
-        <Text numberOfLines={1} style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontFamily: SANS }}>stops, people, dates · the same five sections</Text>
+        <Text numberOfLines={1} style={{ color: C.white, fontSize: 17, lineHeight: 22, letterSpacing: -0.2, fontFamily: SEMI }}>Plan a trip</Text>
+        <Text numberOfLines={1} style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontFamily: SANS }}>tell the copilot where and when</Text>
       </View>
       <Chevron />
     </Pressable>
@@ -265,6 +265,8 @@ export function TravelHome(_: { ctx: LifeOSContext; params: Record<string, strin
   const open = (id: string) => goTrip(router, tripRoutes.overview(id));
   const newTrip = () => router.push(routes.newTrip as never);
   const importTrip = () => router.push(tripRoutes.import);
+  // Plan in a chat: the copilot drafts the route, stays and legs; the trip is made on Save.
+  const planTrip = () => router.push(tripRoutes.copilot('new'));
   const next = d.next;
   const nextName = next ? next.trip.data.destination || next.trip.title : '';
   const caption = !next
@@ -303,11 +305,15 @@ export function TravelHome(_: { ctx: LifeOSContext; params: Record<string, strin
           <Anim k="jr" delay={50} style={{ padding: 22, paddingTop: 26, borderRadius: 32, backgroundColor: C.tile, gap: 14, overflow: 'hidden' }}>
             <Text style={{ color: C.mid, fontSize: 10, letterSpacing: 1.5, fontFamily: MONO }}>NO TRIPS YET</Text>
             <Text accessibilityRole="header" style={{ color: C.white, fontSize: 26, lineHeight: 30, letterSpacing: -0.5, fontFamily: BOLD }}>Where to next?</Text>
-            <Text style={{ color: C.mid, fontSize: 14, lineHeight: 20, fontFamily: SANS }}>Start a trip with its stops, people and dates, or import one you planned in the trip app. Tickets from Gmail and dumps add bookings to it.</Text>
+            <Text style={{ color: C.mid, fontSize: 14, lineHeight: 20, fontFamily: SANS }}>Tell the copilot where, when and who, and it drafts the stops, stays and trains for you to save. Or fill in a form, or import a trip you planned in the trip app.</Text>
             <View style={{ gap: 8, paddingTop: 6 }}>
-              <Pressable accessibilityRole="button" onPress={newTrip} style={({ pressed }) => ({ height: 52, borderRadius: 999, backgroundColor: C.lime, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: pressed ? 0.85 : 1 })}>
-                <Icon d={['M5 12h14', 'M12 5v14']} color={C.ink} />
-                <Text style={{ color: C.ink, fontSize: 15, fontFamily: BOLD }}>Start a trip</Text>
+              <Pressable accessibilityRole="button" onPress={planTrip} style={({ pressed }) => ({ height: 52, borderRadius: 999, backgroundColor: C.lime, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: pressed ? 0.85 : 1 })}>
+                <Icon d={['M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z']} color={C.ink} />
+                <Text style={{ color: C.ink, fontSize: 15, fontFamily: BOLD }}>Plan it with the copilot</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={newTrip} style={({ pressed }) => ({ height: 52, borderRadius: 999, backgroundColor: C.raised, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: pressed ? 0.85 : 1 })}>
+                <Icon d={['M5 12h14', 'M12 5v14']} color={C.lime} />
+                <Text style={{ color: C.white, fontSize: 15, fontFamily: SEMI }}>Fill in a form</Text>
               </Pressable>
               <Pressable accessibilityRole="button" onPress={importTrip} style={({ pressed }) => ({ height: 52, borderRadius: 999, backgroundColor: C.raised, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: pressed ? 0.85 : 1 })}>
                 <Icon d={['M12 15V3', 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm7 10 5 5 5-5']} color={C.lime} />
@@ -335,7 +341,7 @@ export function TravelHome(_: { ctx: LifeOSContext; params: Record<string, strin
                 </Card>
               </>
             ) : null}
-            <StartTrip onPress={newTrip} />
+            <StartTrip onPress={planTrip} />
             {d.been.length ? (
               <>
                 <SectionTitle title="Been" sub="newest first" />
@@ -358,7 +364,8 @@ export function TravelHome(_: { ctx: LifeOSContext; params: Record<string, strin
         onClose={() => setAdding(false)}
         title="Add a trip"
         actions={[
-          { label: 'New trip', icon: 'plus', onPress: newTrip },
+          { label: 'Plan with the copilot', icon: 'sparkles', onPress: planTrip },
+          { label: 'New trip from a form', icon: 'plus', onPress: newTrip },
           { label: 'Import a trip', icon: 'download', onPress: importTrip },
         ]}
       />

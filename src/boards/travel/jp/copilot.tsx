@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { ObjectRecord } from '@core/domain/types';
 import type { LifeOSContext } from '@core/registry/context';
 import { useLive } from '@ui/hooks';
 import { useToast } from '@ui/kit';
@@ -47,7 +48,10 @@ const host = (url: string) => {
 };
 
 const F = { semi: 'PlusJakartaSans_600SemiBold', bold: 'PlusJakartaSans_700Bold', med: 'PlusJakartaSans_500Medium', reg: 'PlusJakartaSans_400Regular' };
-const SUGGEST = ['What now?', 'What’s on while we’re there?', 'Anything closed on our dates?', 'Split a receipt photo', 'Who owes whom?', 'Cheaper transport', 'What’s most urgent?'];
+const PLAN_SUGGEST = ['10 days in Japan in December, two of us', 'A long weekend in Goa', 'Two weeks in Italy by train'];
+/** A trip not made yet: the copilot plans against it, and Save makes the real one. */
+const DRAFT = { id: '', object: 'trip', title: 'New trip', status: 'planning', data: { destination: '' }, createdAt: 0, updatedAt: 0 } as unknown as ObjectRecord<TripData>;
+const SUGGEST = ['Plan the route', 'What now?', 'What’s on while we’re there?', 'Anything closed on our dates?', 'Split a receipt photo', 'Who owes whom?', 'Cheaper transport', 'What’s most urgent?'];
 
 function Disc({ size = 28 }: { size?: number }) {
   return (
@@ -99,17 +103,21 @@ export function CopilotScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const scroll = useRef<ScrollView>(null);
-  const trip = useLive((os) => {
-    const x = os.records.get<TripData>(params.trip ?? '');
+  // `new`: plan a trip that isn't made yet; Save makes it, and the chat carries on with it.
+  const [tripId, setTripId] = useState(params.trip === 'new' ? '' : params.trip ?? '');
+  const real = useLive((os) => {
+    const x = tripId ? os.records.get<TripData>(tripId) : undefined;
     return x?.object === 'trip' ? x : null;
-  }, [params.trip]);
-  const [turns, setTurns] = useState<Turn[]>(() => (params.trip ? copilotChat(ctx, params.trip).map(fromSaved) : []));
+  }, [tripId]);
+  const draft = !tripId && params.trip === 'new';
+  const trip = real ?? (draft ? DRAFT : null);
+  const [turns, setTurns] = useState<Turn[]>(() => (tripId ? copilotChat(ctx, tripId).map(fromSaved) : []));
   // The chat is kept on the phone per trip (finished turns only).
   useEffect(() => {
-    if (!trip) return;
+    if (!real) return;
     const done = turns.filter((t) => t.state !== 'thinking');
-    saveCopilotChat(ctx, trip.id, done.map(toSaved));
-  }, [turns, trip, ctx]);
+    saveCopilotChat(ctx, real.id, done.map(toSaved));
+  }, [turns, real, ctx]);
   const [text, setText] = useState('');
   const asked = useRef<string | null>(null);
   const busy = turns.some((t) => t.state === 'thinking');
@@ -117,7 +125,7 @@ export function CopilotScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
   const send = async (raw: string) => {
     const q = raw.trim();
     if (!q || !trip || busy) return;
-    if (/split a receipt/i.test(q)) return router.push(tripRoutes.receipt(trip.id));
+    if (/split a receipt/i.test(q) && real) return router.push(tripRoutes.receipt(real.id));
     setText('');
     const history = turns.filter((t) => t.answer).map((t) => ({ q: t.q, a: t.answer!.reply }));
     setTurns((ts) => [...ts, { q, at: Date.now(), state: 'thinking' }]);
@@ -137,28 +145,42 @@ export function CopilotScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
   const save = (i: number) => {
     const t = turns[i];
     if (!trip || !t?.answer || !t.keys) return;
-    const parties = ['me', ...(trip.data.personIds ?? [])];
-    const r = applyChanges(ctx, trip, t.answer.changes, t.keys, (title, input) =>
-      makeBill(ctx, title, { amount: input.amount, currency: input.currency, rate: rateFor(trip, input.currency) ?? undefined, date: input.date, category: input.category, split: { payers: { me: input.amount }, method: 'equal', shares: Object.fromEntries(parties.map((p) => [p, 1])) }, tripId: input.tripId, groupId: input.groupId }).id,
+    // A planned trip is made now, named from the plan.
+    const where = t.answer.changes.find((c) => c.type === 'set_trip' && c.title)?.title;
+    const made = real ? null : ctx.records.create<TripData>({ object: 'trip', data: { destination: where || 'New trip' } as TripData, status: 'planning' }, 'user');
+    const target = real ?? made!;
+    const parties = ['me', ...(target.data.personIds ?? [])];
+    const r = applyChanges(ctx, target, t.answer.changes, t.keys, (title, input) =>
+      makeBill(ctx, title, { amount: input.amount, currency: input.currency, rate: rateFor(target, input.currency) ?? undefined, date: input.date, category: input.category, split: { payers: { me: input.amount }, method: 'equal', shares: Object.fromEntries(parties.map((p) => [p, 1])) }, tripId: input.tripId, groupId: input.groupId }).id,
     );
     setTurns((ts) => ts.map((x, k) => (k === i ? { ...x, saved: 'saved' } : x)));
+    if (made) setTripId(made.id);
     toast.show({
-      message: r.saved ? `Saved ${r.saved} to ${trip.data.destination || 'the trip'}` : 'Nothing to save',
+      message: made ? `Made the trip to ${ctx.records.get<TripData>(made.id)?.data.destination ?? 'somewhere'}` : r.saved ? `Saved ${r.saved} to ${trip.data.destination || 'the trip'}` : 'Nothing to save',
       icon: 'check',
-      undo: r.saved
+      undo: r.saved || made
         ? () => {
             r.undo();
+            if (made) {
+              if (ctx.records.get(made.id)) ctx.records.delete(made.id, 'user');
+              clearCopilotChat(ctx, made.id);
+              setTripId('');
+            }
             setTurns((ts) => ts.map((x, k) => (k === i ? { ...x, saved: undefined } : x)));
           }
         : undefined,
     });
   };
   const discard = (i: number) => setTurns((ts) => ts.map((x, k) => (k === i ? { ...x, saved: 'discarded' } : x)));
-  const close = () => (router.canGoBack() ? router.back() : router.replace(trip ? tripRoutes.overview(trip.id) : tripRoutes.travel));
+  const close = () => (real && params.trip === 'new' ? router.replace(tripRoutes.overview(real.id)) : router.canGoBack() ? router.back() : router.replace(real ? tripRoutes.overview(real.id) : tripRoutes.travel));
   const mic = async () => {
     if (!trip) return;
-    if (Platform.OS === 'web' || !canHear()) return router.push(tripRoutes.listen(trip.id));
-    const v = await hear('Ask about the trip');
+    if (Platform.OS === 'web' || !canHear()) {
+      if (real) router.push(tripRoutes.listen(real.id));
+      else toast.show({ message: 'Type the trip for now: speaking works once it is made', icon: 'info' });
+      return;
+    }
+    const v = await hear(draft ? 'Where, when and who?' : 'Ask about the trip');
     if (v) void send(v);
   };
 
@@ -170,6 +192,7 @@ export function CopilotScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
     );
   }
   const place = trip.data.destination || trip.title;
+  const chips = draft ? PLAN_SUGGEST : SUGGEST;
   return (
     <View style={{ flex: 1, backgroundColor: C.ink }}>
       <ScrollView ref={scroll} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: insets.top + 20, paddingHorizontal: 20, paddingBottom: 16, gap: 14 }}>
@@ -177,10 +200,10 @@ export function CopilotScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
           <Disc size={36} />
           <View style={{ flexGrow: 1, flexShrink: 1, gap: 1, minWidth: 0 }}>
             <Text numberOfLines={1} style={{ color: C.white, fontSize: 17, lineHeight: 22, letterSpacing: -0.2, fontFamily: F.semi }}>Trip copilot</Text>
-            <Text numberOfLines={1} style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontFamily: F.med }}>{place} · reads the trip, looks things up on the web</Text>
+            <Text numberOfLines={1} style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontFamily: F.med }}>{draft ? 'New trip · drafts the whole plan' : `${place} · reads the trip, looks things up on the web`}</Text>
           </View>
           {turns.length && !busy ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="New chat" onPress={() => { clearCopilotChat(ctx, trip.id); setTurns([]); }} style={{ height: 40, paddingHorizontal: 14, borderRadius: 20, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="New chat" onPress={() => { if (real) clearCopilotChat(ctx, real.id); setTurns([]); }} style={{ height: 40, paddingHorizontal: 14, borderRadius: 20, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' }}>
               <Text style={{ color: C.white, fontSize: 13, fontFamily: F.semi }}>New chat</Text>
             </Pressable>
           ) : null}
@@ -193,7 +216,7 @@ export function CopilotScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
           <ToolPill icon="globe" label="Web" on onPress={() => toast.show({ message: 'When a question needs current facts (what’s on, hours, closures, trains), the copilot searches the web and lists the pages it used', icon: 'info' })} />
           <ToolPill icon="globe" label="Booking.com" note="not connected" onPress={() => toast.show({ message: 'Booking.com isn’t connected to LifeOS yet', icon: 'info' })} />
           <ToolPill icon="mail" label="Gmail" note="not connected" onPress={() => toast.show({ message: 'Gmail isn’t connected to LifeOS yet', icon: 'info' })} />
-          <ToolPill icon="receipt" label="Receipts" onPress={() => router.push(tripRoutes.receipt(trip.id))} />
+          {real ? <ToolPill icon="receipt" label="Receipts" onPress={() => router.push(tripRoutes.receipt(real.id))} /> : null}
           <View style={{ width: 14 }} />
         </ScrollView>
 
@@ -203,7 +226,11 @@ export function CopilotScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
               <Disc />
               <Text style={{ color: C.mid, fontSize: 13, fontFamily: F.bold }}>Trip copilot</Text>
             </View>
-            <Text style={{ color: C.white, fontSize: 15, lineHeight: 22, fontFamily: F.reg }}>Ask anything about {place}: what is next, what is still to book, who owes whom, what is on while you are there. I look things up on the web when the trip alone can’t answer. If something should change, I put it in Proposed changes and nothing is saved until you say so.</Text>
+            {draft ? (
+              <Text style={{ color: C.white, fontSize: 15, lineHeight: 22, fontFamily: F.reg }}>Tell me where, when and who: “10 days in Japan in December, two of us, Tokyo and Kyoto”. I draft the stops, a stay for every night, the trains between them and a few things to do, as Proposed changes. Save makes the trip; then keep talking to change it.</Text>
+            ) : (
+            <Text style={{ color: C.white, fontSize: 15, lineHeight: 22, fontFamily: F.reg }}>Ask anything about {place}: what is next, what is still to book, who owes whom, what is on while you are there. I look things up on the web when the trip alone can’t answer. If something should change, I put it in Proposed changes and nothing is saved until you say so. Ask me to plan the route and I draft the stops, stays and trains.</Text>
+            )}
           </Anim>
         ) : null}
 
@@ -243,7 +270,7 @@ export function CopilotScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
 
       <View style={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 20, paddingTop: 6, gap: 12 }}>
         <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 20 }}>
-          {SUGGEST.map((s) => (
+          {chips.map((s) => (
             <Pressable key={s} accessibilityRole="button" disabled={busy} onPress={() => send(s)} style={{ height: 36, paddingHorizontal: 14, borderRadius: 999, backgroundColor: C.raised, justifyContent: 'center', flexShrink: 0, opacity: busy ? 0.5 : 1 }}>
               <Text numberOfLines={1} style={{ color: C.white, fontSize: 13, fontFamily: F.semi }}>{s}</Text>
             </Pressable>
@@ -258,7 +285,7 @@ export function CopilotScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
               onChangeText={setText}
               onSubmitEditing={() => send(text)}
               returnKeyType="send"
-              placeholder="Ask about the trip…"
+              placeholder={draft ? 'Where, when and who?' : 'Ask about the trip…'}
               placeholderTextColor={C.low}
               selectionColor={C.lime}
               accessibilityLabel="Ask about the trip"
