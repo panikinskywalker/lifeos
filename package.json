@@ -1,6 +1,6 @@
 {
   "name": "lifeos",
-  "version": "0.0.177",
+  "version": "0.0.178",
   "main": "index.ts",
   "dependencies": {
     "@expo-google-fonts/bebas-neue": "^0.4.1",
@@ -85,8 +85,7 @@
     "test": "vitest run",
     "lint": "expo lint",
     "prebuild": "expo prebuild",
-    "postinstall": "patch-package",
-    "ui:check": "NODE_PATH=${NODE_PATH:-/opt/node-tools/node_modules} node scripts/ui-check.js dist ui-check-out"
+    "postinstall": "patch-package"
   },
   "private": true,
   "engines": {

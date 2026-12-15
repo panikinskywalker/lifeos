@@ -1,11 +1,11 @@
-// npm run ui:check — after `npx expo export --platform web`.
+// node scripts/ui-check.js, after `npx expo export --platform web`.
 // Imports a made-up trip with long names (scripts/ui-check/sample.trip.json) into the web
 // build, opens each trip screen, saves a full-length screenshot of it to the output folder
 // and fails when text spills out of the pill or card that holds it (the "Bookings" label
 // wider than its tab, a title past its chip). Cut-off lines (…) and small tap targets are
-// listed, not failed. It needs Playwright (preinstalled in the cloud sessions).
+// listed, not failed. It needs Playwright (in the cloud sessions: NODE_PATH=/opt/node-tools/node_modules).
 const http = require('http'), fs = require('fs'), path = require('path');
-const root = process.argv[2] ?? 'dist', out = process.argv[3] ?? 'ui-check-out', file = path.join(__dirname, 'ui-check', 'sample.trip.json');
+const root = process.argv[2] ?? 'dist', out = process.argv[3] ?? 'dist/ui-check', file = path.join(__dirname, 'ui-check', 'sample.trip.json');
 fs.mkdirSync(out, { recursive: true });
 const srv = http.createServer((req, res) => { let p = path.join(root, decodeURIComponent(req.url.split('?')[0])); if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) p = path.join(root, 'index.html'); const ext = path.extname(p); res.setHeader('Content-Type', ext === '.js' ? 'application/javascript' : ext === '.html' ? 'text/html' : ext === '.css' ? 'text/css' : ext === '.wasm' ? 'application/wasm' : ext === '.ttf' ? 'font/ttf' : 'application/octet-stream'); fs.createReadStream(p).pipe(res); }).listen(8790);
 const B = 'http://localhost:8790';
