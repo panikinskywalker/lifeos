@@ -180,13 +180,21 @@ export function tripBalances(os: LifeOSContext, trip: ObjectRecord<TripData>): B
   );
 }
 
-/** Bookings with a paid part no Bill covers yet: offered to add to Settle up. */
-export function notInSettleUp(os: LifeOSContext, trip: ObjectRecord<TripData>): Array<{ e: ObjectRecord<TravelEvent>; amount: number; currency: string }> {
-  const billed = new Set(tripBills(os, trip.id).filter((b) => b.data.eventId).map((b) => b.data.eventId!));
+/** Bookings with a paid part no Bill covers yet: offered to add to Settle up, or to tie to the spend already there for about the same money (`same`). */
+export function notInSettleUp(os: LifeOSContext, trip: ObjectRecord<TripData>): Array<{ e: ObjectRecord<TravelEvent>; amount: number; currency: string; same?: { id: string; title: string } }> {
+  const bills = tripBills(os, trip.id);
+  const billed = new Set(bills.filter((b) => b.data.eventId).map((b) => b.data.eventId!));
+  const loose = bills.filter((b) => b.data.kind === 'spend' && !b.data.eventId);
+  const sameAs = (x: { e: ObjectRecord<TravelEvent>; amount: number; currency: string }) => {
+    const inr = x.amount * (rateFor(trip, x.currency) ?? 0);
+    const b = loose.find((l) => l.data.category === CAT[x.e.data.kind ?? 'other'] && inr > 0 && Math.abs(billInrOf(l.data, trip) - inr) / inr < 0.03);
+    return b ? { ...x, same: { id: b.id, title: b.title } } : x;
+  };
   return [...tripStays(os, trip.id), ...tripTickets(os, trip.id), ...tripOthers(os, trip.id)]
     .filter((e) => statusOf(e) !== 'cancelled' && statusOf(e) !== 'planned' && !billed.has(e.id))
     .map((e) => ({ e, amount: moneyOf(e).paid, currency: moneyOf(e).currency }))
-    .filter((x) => x.amount > 0.5);
+    .filter((x) => x.amount > 0.5)
+    .map(sameAs);
 }
 
 /** The journeys table: date, journey, takes, cost each. */

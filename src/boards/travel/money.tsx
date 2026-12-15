@@ -852,6 +852,10 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
     const bill = makeBill(ctx, x.e.title.replace(/^(Stay|Ticket) · /, ''), { amount: x.amount, currency: x.currency, rate: rateFor(trip, x.currency) ?? undefined, date: today(), category: x.e.data.kind === 'ticket' ? 'flights' : 'stays', split: { payers: { [payer]: x.amount }, method: 'equal', shares: Object.fromEntries(who.map((p) => [p, 1])) }, tripId: trip.id, groupId: trip.data.groupId, eventId: x.e.id });
     toast.show({ message: 'Added to Settle up', icon: 'check', undo: () => ctx.records.delete(bill.id, 'user') });
   };
+  const tie = (x: (typeof d.pending)[number]) => {
+    ctx.records.update<BillData>(x.same!.id, { data: { eventId: x.e.id } }, 'user');
+    toast.show({ message: `${x.same!.title} is this booking now`, icon: 'check', undo: () => void ctx.records.update<BillData>(x.same!.id, { data: { eventId: undefined } }, 'user') });
+  };
   const list = d.bills.filter((b) => filter === 'all' || b.data.kind === filter);
   const shown = many ? list : list.slice(0, 8);
   const spends = d.bills.filter((b) => b.data.kind === 'spend').length;
@@ -1072,8 +1076,9 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
                   <View key={x.e.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, borderTopWidth: 1, borderTopColor: C.line }}>
                     <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
                       <Text numberOfLines={1} style={{ color: C.white, fontSize: 15, fontFamily: F.s }}>{x.e.title.replace(/^(Stay|Ticket) · /, '')}</Text>
-                      <Text style={{ color: C.mid, fontSize: 12, fontFamily: F.r }}>{`${money(x.amount, x.currency)} paid${x.e.data.paidBy ? ` by ${n(x.e.data.paidBy)}` : ''}`}</Text>
+                      <Text style={{ color: C.mid, fontSize: 12, fontFamily: F.r }}>{`${money(x.amount, x.currency)} paid${x.e.data.paidBy ? ` by ${n(x.e.data.paidBy)}` : ''}${x.same ? ` · ${x.same.title}, above?` : ''}`}</Text>
                     </View>
+                    {x.same ? <PillButton label="Same one" icon="check" h={32} onPress={() => tie(x)} /> : null}
                     <PillButton label="Add" icon="plus" h={32} onPress={() => addPending(x)} />
                   </View>
                 ))
