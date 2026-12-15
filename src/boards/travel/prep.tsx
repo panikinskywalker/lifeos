@@ -317,9 +317,10 @@ function Checklist({ ctx, trip, items, openAdd, onTab }: { ctx: LifeOSContext; t
             </View>
             <View style={{ gap: 6 }}>
               {topDue.slice(0, 3).map((t) => (
-                <View key={t.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 40, paddingHorizontal: 12, borderRadius: 999, backgroundColor: isDone(t) ? '#141216' : '#2C2830' }}>
+                // Real titles run long (the artboard's were two words): two lines in a rounded row, not one in a pill.
+                <View key={t.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40, paddingVertical: 7, paddingHorizontal: 12, borderRadius: 20, backgroundColor: isDone(t) ? '#141216' : '#2C2830' }}>
                   <Tick size={20} done={isDone(t)} label={t.title} onPress={() => tick(t)} />
-                  <Text numberOfLines={1} style={{ flexShrink: 1, color: isDone(t) ? C.low : C.white, fontSize: 13, fontFamily: F.semi }}>{t.title}</Text>
+                  <Text numberOfLines={2} style={{ flexShrink: 1, color: isDone(t) ? C.low : C.white, fontSize: 13, lineHeight: 17, fontFamily: F.semi }}>{t.title}</Text>
                 </View>
               ))}
               {!topDue.length ? <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.med, paddingHorizontal: 4 }}>Nothing due. Add an item below.</Text> : null}

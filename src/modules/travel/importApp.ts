@@ -69,12 +69,6 @@ export const appTimeAt = (day: string, time: string) => {
 };
 const AIRLINES: Record<string, string> = { VN: 'Vietnam Airlines', '6E': 'IndiGo', AI: 'Air India', NH: 'ANA', JL: 'Japan Airlines', SQ: 'Singapore Airlines' };
 
-/** The app's words for a booking's status, an expense's category, a checklist group and a note's level, and ours. */
-export const APP_STATUS: Record<string, BookingStatus> = { Confirmed: 'confirmed', Pending: 'pending', Planned: 'planned', Cancelled: 'cancelled' };
-export const APP_CATEGORY: Record<string, string> = { Food: 'food', Transport: 'transport', Stay: 'stays', Activities: 'fun', Shopping: 'shopping', Flights: 'flights', Other: 'other' };
-export const APP_SECTION: Record<string, string> = { 'To-do': 'to-do', Documents: 'documents', Money: 'money', Packing: 'packing' };
-export const APP_LEVEL: Record<string, string> = { critical: 'urgent', warning: 'high', info: 'low' };
-
 const MONTHS: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
 
 /** "Shinano seats open 26 Nov" → that day at 10:00, in the year before the journey's day. */
@@ -93,7 +87,7 @@ function bySourceKey<T>(os: LifeOSContext, object: string, key: string): ObjectR
 }
 
 /** A traveller as a Person: one with that name (the whole name, or its first word), else a new one. */
-export function personFor(os: LifeOSContext, name: string): string | null {
+function personFor(os: LifeOSContext, name: string): string | null {
   if (!os.registry.objects.has('person')) return null;
   const n = name.toLowerCase();
   const people = os.records.query('person', {}, { limit: 5000 }).filter((p) => !p.archived);
@@ -212,7 +206,7 @@ export function importTripApp(os: LifeOSContext, snap: TripAppSnapshot, opts: { 
     }
 
     // Bookings (R7g slice 2): stays, each person's ticket, activities and others, with their money and status.
-    const STATUS = APP_STATUS;
+    const STATUS: Record<string, BookingStatus> = { Confirmed: 'confirmed', Pending: 'pending', Planned: 'planned', Cancelled: 'cancelled' };
     const party = (name: unknown) => (typeof name !== 'string' || !name.trim() ? undefined : name === me ? 'me' : personFor(os, name) ?? undefined);
     const others = (names: unknown) => (Array.isArray(names) ? names.filter((x): x is string => typeof x === 'string' && x !== me).map((x) => personFor(os, x)).filter((x): x is string => !!x) : undefined);
     for (const b of snap.bookings ?? []) {
@@ -312,7 +306,7 @@ export function importTripApp(os: LifeOSContext, snap: TripAppSnapshot, opts: { 
     }
     if (os.registry.objects.has('bill')) {
       const groupId = os.records.get<TripData>(trip.id)!.data.groupId;
-      const CAT = APP_CATEGORY;
+      const CAT: Record<string, string> = { Food: 'food', Transport: 'transport', Stay: 'stays', Activities: 'fun', Shopping: 'shopping', Flights: 'flights', Other: 'other' };
       const asParty = (name: string) => (name === me ? 'me' : personFor(os, name));
       const map = (o: unknown) => Object.fromEntries(Object.entries((o ?? {}) as Record<string, unknown>).map(([k, v]) => [asParty(k), Number(v) || 0]).filter(([k]) => !!k)) as Record<string, number>;
       for (const x of snap.expenses ?? []) {
@@ -336,8 +330,8 @@ export function importTripApp(os: LifeOSContext, snap: TripAppSnapshot, opts: { 
 
     // The checklist and the notes (alerts), as Tasks on the trip (R7g slice 5).
     if (os.registry.objects.has('task')) {
-      const SECTION = APP_SECTION;
-      const PRIO = APP_LEVEL;
+      const SECTION: Record<string, string> = { 'To-do': 'to-do', Documents: 'documents', Money: 'money', Packing: 'packing' };
+      const PRIO: Record<string, string> = { critical: 'urgent', warning: 'high', info: 'low' };
       const upsertTask = (key: string, title: string, data: Record<string, unknown>, done: boolean) => {
         const same = bySourceKey(os, 'task', key);
         const full = { ...data, tripId: trip.id, sourceKey: key };

@@ -1,0 +1,396 @@
+{
+ "format": "lifeos.tripapp.v1",
+ "key": "ui-check-sample",
+ "destination": "Japan",
+ "look": "japan",
+ "meta": {
+  "travellers": [
+   "Asha",
+   "Bilal",
+   "Chen"
+  ],
+  "start": "2027-03-10",
+  "end": "2027-03-24",
+  "fx": {
+   "JPY": 0.58
+  },
+  "budgetPP": 250000,
+  "dailyPP": 8000
+ },
+ "places": [
+  {
+   "id": "tokyo",
+   "name": "Tokyo",
+   "jp": "東京",
+   "kind": "stop",
+   "order": 1,
+   "color": "green",
+   "lat": 35.68,
+   "lng": 139.76
+  },
+  {
+   "id": "kawa",
+   "name": "Kawaguchiko",
+   "jp": "河口湖",
+   "kind": "stop",
+   "order": 2,
+   "color": "teal",
+   "lat": 35.5,
+   "lng": 138.76
+  },
+  {
+   "id": "matsu",
+   "name": "Matsumoto",
+   "jp": "松本",
+   "kind": "stop",
+   "order": 3,
+   "color": "indigo",
+   "lat": 36.23,
+   "lng": 137.97
+  },
+  {
+   "id": "kyoto",
+   "name": "Kyoto",
+   "jp": "京都",
+   "kind": "stop",
+   "order": 4,
+   "color": "crimson",
+   "lat": 35.01,
+   "lng": 135.77
+  },
+  {
+   "id": "osaka",
+   "name": "Osaka",
+   "jp": "大阪",
+   "kind": "stop",
+   "order": 5,
+   "color": "sky",
+   "lat": 34.69,
+   "lng": 135.5
+  },
+  {
+   "id": "takayama",
+   "name": "Takayama",
+   "jp": "高山",
+   "kind": "idea",
+   "note": "Snowy old town in the Hida mountains, a long way round."
+  }
+ ],
+ "bookings": [
+  {
+   "id": "s1",
+   "kind": "stay",
+   "status": "Confirmed",
+   "title": "Hotel Sakura-no-Mori Asakusa Riverside Annex (Superior Twin with view)",
+   "placeId": "tokyo",
+   "start": "2027-03-11",
+   "end": "2027-03-15",
+   "total": 82000,
+   "outstanding": 82000,
+   "currency": "JPY",
+   "checkIn": "from 15:00 (front desk closes at 22:00, call ahead)"
+  },
+  {
+   "id": "s2",
+   "kind": "stay",
+   "status": "Confirmed",
+   "title": "Lakeside Ryokan Fujimi-tei",
+   "placeId": "kawa",
+   "start": "2027-03-15",
+   "end": "2027-03-16",
+   "total": 24000,
+   "outstanding": 0,
+   "currency": "JPY"
+  },
+  {
+   "id": "s3",
+   "kind": "stay",
+   "status": "Confirmed",
+   "title": "Guesthouse Matsumoto Castle Gate",
+   "placeId": "matsu",
+   "start": "2027-03-16",
+   "end": "2027-03-18",
+   "total": 30000,
+   "outstanding": 30000,
+   "currency": "JPY"
+  },
+  {
+   "id": "s4",
+   "kind": "stay",
+   "status": "Pending",
+   "title": "Kyoto Machiya Stay Higashiyama-Gion (whole house, three futons)",
+   "placeId": "kyoto",
+   "start": "2027-03-18",
+   "end": "2027-03-22",
+   "total": 96000,
+   "outstanding": 48000,
+   "currency": "JPY"
+  },
+  {
+   "id": "s5",
+   "kind": "stay",
+   "status": "Confirmed",
+   "title": "Osaka Bay Business Hotel",
+   "placeId": "osaka",
+   "start": "2027-03-22",
+   "end": "2027-03-24",
+   "total": 28000,
+   "outstanding": 28000,
+   "currency": "JPY"
+  }
+ ],
+ "transport": [
+  {
+   "id": "f1",
+   "mode": "Flight",
+   "status": "Booked",
+   "date": "2027-03-10",
+   "time": "23:05",
+   "from": "Mumbai BOM T2",
+   "to": "Tokyo Haneda HND T3",
+   "details": "XX101 · XX202 via a long connection."
+  },
+  {
+   "id": "j1",
+   "mode": "Highway bus",
+   "status": "Suggested",
+   "date": "2027-03-15",
+   "leaveBy": "10:30",
+   "arriveAt": "≈12:45",
+   "from": "Tokyo",
+   "fromId": "tokyo",
+   "to": "Kawaguchiko",
+   "toId": "kawa",
+   "costPP": 2200,
+   "costCur": "JPY",
+   "duration": "2–2.5 h",
+   "bookNote": "Highway bus seats open one month ahead (15 Feb); the 10:15 from the Shinjuku Expressway Bus Terminal fills first.",
+   "book": [
+    {
+     "label": "Reserve the highway bus from Busta Shinjuku",
+     "url": "https://example.com/bus"
+    }
+   ],
+   "fill": [
+    {
+     "k": "From",
+     "v": "Busta Shinjuku (Shinjuku Expressway Bus Terminal, 4F)"
+    },
+    {
+     "k": "Passengers",
+     "v": "3 adults"
+    },
+    {
+     "k": "Fare",
+     "v": "¥2,200 each online · ¥6,600 total"
+    }
+   ],
+   "fillNote": "If 10:15 is full, take the nearest departure; check-in is from 15:00."
+  },
+  {
+   "id": "j2",
+   "mode": "Train",
+   "status": "Suggested",
+   "date": "2027-03-16",
+   "leaveBy": "09:40",
+   "from": "Kawaguchiko",
+   "fromId": "kawa",
+   "to": "Matsumoto",
+   "toId": "matsu",
+   "costPP": 6400,
+   "costCur": "JPY",
+   "duration": "3.5–4 h",
+   "bookNote": "Limited express Azusa seats open 16 Feb; reserve seats in car 8.",
+   "timeline": "09:40 Fujikyu line to Otsuki | local\n10:50 Limited express Azusa Otsuki → Matsumoto | reserve\n13:10 Matsumoto Station, walk 15 min to the guesthouse"
+  },
+  {
+   "id": "j3",
+   "mode": "Train",
+   "status": "Booked",
+   "date": "2027-03-18",
+   "from": "Matsumoto",
+   "fromId": "matsu",
+   "to": "Kyoto",
+   "toId": "kyoto",
+   "costPP": 9800,
+   "costCur": "JPY",
+   "duration": "4.5 h"
+  },
+  {
+   "id": "j4",
+   "mode": "Train",
+   "status": "Suggested",
+   "date": "2027-03-22",
+   "from": "Kyoto",
+   "fromId": "kyoto",
+   "to": "Osaka",
+   "toId": "osaka",
+   "costPP": 580,
+   "costCur": "JPY",
+   "duration": "30 min"
+  }
+ ],
+ "days": [
+  {
+   "id": "2027-03-12",
+   "plan": "Asakusa morning, Ueno museums, sunset at the observation deck"
+  },
+  {
+   "id": "2027-03-13",
+   "suggestion": {
+    "title": "Temples, markets and a very long walk along the river to the old town",
+    "slots": [
+     {
+      "t": "08:30",
+      "what": "Senso-ji and the long shopping street before the crowds",
+      "note": "Main hall opens 06:30; stalls from about 10:00"
+     },
+     {
+      "t": "12:00",
+      "what": "Lunch near the market"
+     },
+     {
+      "t": "16:00",
+      "what": "Observation deck at sunset",
+      "note": "Book a 16:00 slot online the day before"
+     }
+    ],
+    "tip": "Everything is close to the hotel, so it's an easy first full day while you get over the flight."
+   }
+  }
+ ],
+ "things": [
+  {
+   "id": "t1",
+   "title": "Tokyo observation deck at sunset (Tembo Deck, timed entry)",
+   "place": "tokyo",
+   "kind": "See",
+   "status": "Want to",
+   "cost": 2100,
+   "day": "2027-03-13",
+   "book": [
+    {
+     "label": "Book timed entry tickets",
+     "url": "https://example.com/deck"
+    }
+   ],
+   "fill": [
+    {
+     "k": "Ticket",
+     "v": "Tembo Deck timed entry"
+    },
+    {
+     "k": "Date",
+     "v": "Pick 12, 13 or 14 Mar"
+    },
+    {
+     "k": "Tickets",
+     "v": "3 adults"
+    }
+   ]
+  },
+  {
+   "id": "t2",
+   "title": "Matsumoto Castle",
+   "place": "matsu",
+   "kind": "See",
+   "status": "Planned",
+   "cost": 700
+  },
+  {
+   "id": "t3",
+   "title": "Fushimi Inari at dawn, all the way to the summit",
+   "place": "kyoto",
+   "kind": "See",
+   "status": "Want to",
+   "crowd": 4,
+   "quietest": "Before 08:00"
+  }
+ ],
+ "events": [
+  {
+   "id": "e1",
+   "title": "Spring lantern festival along the riverside promenade",
+   "place": "kyoto",
+   "type": "Festival",
+   "start": "2027-03-19",
+   "end": "2027-03-21",
+   "conf": "Official",
+   "note": "Evenings only."
+  }
+ ],
+ "expenses": [
+  {
+   "id": "x1",
+   "what": "Airport limousine bus and a very long taxi ride to the hotel",
+   "amount": 9600,
+   "currency": "JPY",
+   "date": "2027-03-11",
+   "category": "Transport",
+   "paidBy": "Asha",
+   "forWho": [
+    "Asha",
+    "Bilal",
+    "Chen"
+   ]
+  },
+  {
+   "id": "x2",
+   "what": "Payback",
+   "amount": 5000,
+   "currency": "INR",
+   "date": "2027-03-12",
+   "category": "Settlement",
+   "payment": true,
+   "payers": {
+    "Bilal": 5000
+   },
+   "shares": {
+    "Asha": 5000
+   }
+  }
+ ],
+ "checklist": [
+  {
+   "id": "c1",
+   "text": "Apply for the visa for each traveller, with the bank statements and the itinerary",
+   "group": "Documents",
+   "due": "2027-02-20",
+   "done": false
+  },
+  {
+   "id": "c2",
+   "text": "Arrange some Japanese yen cash before flying",
+   "group": "Money",
+   "due": "2027-03-01",
+   "done": false
+  },
+  {
+   "id": "c3",
+   "text": "Book the rental car for the day trip (driver needs an international permit)",
+   "group": "To-do",
+   "due": "2027-03-01",
+   "done": false
+  },
+  {
+   "id": "c4",
+   "text": "Pack a power bank",
+   "group": "Packing",
+   "done": false
+  }
+ ],
+ "alerts": [
+  {
+   "id": "a1",
+   "level": "critical",
+   "title": "Visas for all three, applied well ahead of the flight",
+   "body": "Apply with the bank statements and the itinerary; keep the approval with your passport."
+  },
+  {
+   "id": "a2",
+   "level": "warning",
+   "title": "The 16 Mar moving day is the tightest one",
+   "body": "The last limited express that makes the connection leaves at 14:00; book seats as soon as they open."
+  }
+ ]
+}

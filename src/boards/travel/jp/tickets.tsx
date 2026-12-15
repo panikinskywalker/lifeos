@@ -4,10 +4,12 @@ import { useRouter } from 'expo-router';
 import type { ObjectRecord } from '@core/domain/types';
 import { useOS } from '@ui/hooks';
 import { useToast } from '@ui/kit';
-import { setTicketBooked, type TicketItem, type TripData } from '@modules/travel';
+import { rateFor, setTicketBooked, type TicketItem, type TripData } from '@modules/travel';
+import { makeBill } from '@modules/finance';
 import { C, tripRoutes } from './shell';
 import { Anim, JP_SERIF, MONO, TopTabs } from './kit';
 import { FillCard, Ico, openUrl, P, useAmt } from './bookparts';
+import { MarkPaid } from './paysheet';
 
 /**
  * Bookings › Tickets & reservations (the trip app's 券 section, 28 Nov): To
@@ -57,9 +59,21 @@ function TicketCard({ trip, x }: { trip: ObjectRecord<TripData>; x: TicketItem }
   const days = x.opensAt ? Math.ceil((x.opensAt - now) / 86_400_000) : null;
   const opens = x.opensAt == null ? null : days! <= 0 ? { text: 'Open now', hot: true } : { text: `${dayLabel(new Date(x.opensAt).toISOString().slice(0, 10))} · in ${days} day${days === 1 ? '' : 's'}`, hot: days! <= 7 };
   const when = [x.day ? dayLabel(x.day) : null, x.time].filter(Boolean).join(' · ') || 'any day of the trip';
+  const [asking, setAsking] = useState(false);
+  const people = [{ id: 'me', name: 'You' }, ...(trip.data.personIds ?? []).map((id) => ({ id, name: (os.records.get(id)?.title ?? 'Someone').split(' ')[0]! }))];
+  const currency = x.cost?.currency ?? trip.data.localCurrency ?? 'INR';
+  const guess = x.cost ? Math.round(x.cost.each ? x.cost.amount * people.length : x.cost.amount) : 0;
+  // Mark booked asks what it cost and who paid (the app's 済 sheet), so Money and Settle up count it.
   const book = (on: boolean) => {
-    const undo = setTicketBooked(os, x, on);
-    toast.show({ message: on ? 'Marked booked' : 'Back to To book', icon: 'check', undo });
+    if (on) return setAsking(true);
+    const undo = setTicketBooked(os, x, false);
+    toast.show({ message: 'Back to To book', icon: 'check', undo });
+  };
+  const saveBooked = ({ amount, payer, settle }: { amount: number; payer: string; settle: boolean }) => {
+    setAsking(false);
+    const undoBooked = setTicketBooked(os, x, true);
+    const bill = settle && amount > 0 ? makeBill(os, x.title, { amount, currency, rate: rateFor(trip, currency) ?? undefined, date: new Date().toISOString().slice(0, 10), category: x.kind === 'ticket' ? 'fun' : 'transport', split: { payers: { [payer]: amount }, method: 'equal', shares: Object.fromEntries(people.map((p) => [p.id, 1])) }, tripId: trip.id, groupId: trip.data.groupId }) : null;
+    toast.show({ message: bill ? 'Marked booked · in Settle up' : 'Marked booked', icon: 'check', undo: () => { undoBooked(); if (bill) os.records.delete(bill.id, 'user'); } });
   };
   type Tile = { k: string; v: string; hot?: boolean; wide?: boolean };
   const tiles = ([
@@ -69,9 +83,11 @@ function TicketCard({ trip, x }: { trip: ObjectRecord<TripData>; x: TicketItem }
     x.reference ? { k: 'Reference', v: x.reference, wide: true } : null,
   ] as Array<Tile | null>).filter((t): t is Tile => !!t);
   return (
+    <>
+    <MarkPaid booked visible={asking} onClose={() => setAsking(false)} title={x.title} left={guess} currency={currency} people={people} fmt={(n) => amt.fmt(n, currency)} onSave={saveBooked} />
     <View style={{ borderRadius: 24, overflow: 'hidden', backgroundColor: C.tile }}>
       <View style={{ padding: 16, paddingBottom: 14, gap: 5, backgroundColor: band, overflow: 'hidden' }}>
-        <Text pointerEvents="none" style={{ position: 'absolute', right: -4, bottom: -26, fontSize: 92, lineHeight: 100, color: 'rgba(11,11,13,0.12)', fontFamily: JP_SERIF, fontWeight: '800' }}>{MARK[x.kind]}</Text>
+        <Text pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', right: -4, bottom: -26, fontSize: 92, lineHeight: 100, color: 'rgba(11,11,13,0.12)', fontFamily: JP_SERIF, fontWeight: '800' }}>{MARK[x.kind]}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
           <Ico p={x.kind === 'bus' ? P.bus! : x.kind === 'train' ? P.train! : P.ticket!} size={15} color="rgba(11,11,13,0.75)" />
           <Text style={{ color: 'rgba(11,11,13,0.75)', fontSize: 11, letterSpacing: 1.1, fontFamily: MONO }}>{x.label.toUpperCase()}</Text>
@@ -113,6 +129,7 @@ function TicketCard({ trip, x }: { trip: ObjectRecord<TripData>; x: TicketItem }
         </View>
       </View>
     </View>
+    </>
   );
 }
 

@@ -7,6 +7,16 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.177 · 15 Dec 2026
+
+From the travel session, without its Notion sync:
+
+**Mark booked asks what it cost and who paid.** On a ticket, say what it cost everyone and who paid, and it goes into Settle up, the same as Mark paid on a stay.
+
+**Trip screens hold long names.** Today's items in Prep take two lines, and a day's Book ahead row wraps. `npm run ui:check` opens every trip screen with long names and fails when text spills out of its pill or card.
+
+**No Notion sync for the Japan trip.** The one added in v0.0.174 is taken out. It never ran on the phone. Bring in changes from the trip app with its export file, as before.
+
 ## v0.0.176 · 15 Dec 2026
 
 **Each their own, on a person's page too.** The eSIM you and Parth each paid for yourselves showed as +₹5,432 to you on Parth's page. It now says "each their own". Totals were right all along; only that row was wrong.
