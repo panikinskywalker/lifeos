@@ -11,7 +11,7 @@ import { Icon, Sheet, Text as KitText, useToast } from '@ui/kit';
 import { toggleTask, type TaskData } from '@modules/projects';
 import {
   backHome, checklistOf, clothesSpaceId, daysToStart, deadlines, departureDay, docsShelf, dueToday, emergencyFor, filterChecklist, isDone, isDownload, KIND_WORDS, notesOf, offlineSavedAt, pack, packingList, projectedOf, readyToFly, SECTION_LABEL, stillPacked, tripBalances, tripFlights, tripLedger, tripPapers, tripPhase,
-  type ClothesKind, type Deadline, type PackingList, type Paper, type ShelfTile, type TaskLike, type TripData,
+  type ClothesKind, type PackingList, type Paper, type ShelfTile, type TaskLike, type TripData,
 } from '@modules/travel';
 import { companions, plural } from './parts';
 import { Anim, bgImage, JP_SANS, MONO, TopTabs } from './jp/kit';
@@ -107,20 +107,6 @@ function PaperStack({ count }: { count: number }) {
 }
 
 /** The twelve-dot spinner on the live card. */
-function Spinner({ color = C.ink }: { color?: string }) {
-  const dots = Array.from({ length: 12 }, (_, i) => {
-    const a = (i / 12) * Math.PI * 2;
-    return { x: 20 + 16 * Math.cos(a), y: 20 + 16 * Math.sin(a), o: 0.15 + i * 0.07 };
-  });
-  return (
-    <Anim k="jspin" style={{ width: 40, height: 40 }}>
-      <Svg width={40} height={40} viewBox="0 0 40 40">
-        <G>{dots.map((d, i) => <Circle key={i} cx={d.x} cy={d.y} r={2.4} fill={color} opacity={d.o} />)}</G>
-      </Svg>
-    </Anim>
-  );
-}
-
 function Tabs({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
   return <TopTabs options={[{ value: 'checklist' as Tab, label: 'Checklist' }, { value: 'packing' as Tab, label: 'Packing' }, { value: 'docs' as Tab, label: 'Docs' }]} value={tab} onChange={onChange} />;
 }
@@ -217,7 +203,7 @@ function TaskRow({ t, onTick, onOpen, people, last }: { t: ObjectRecord<TaskLike
       <Pressable accessibilityRole="button" onPress={onOpen} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, opacity: pressed ? 0.75 : 1 })}>
         <Tick done={done} label={t.title} onPress={onTick} />
         <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
-          <Text numberOfLines={1} style={{ color: done ? C.low : C.white, fontSize: 15, lineHeight: 20, fontFamily: F.semi, textDecorationLine: done ? 'line-through' : 'none' }}>{t.title}</Text>
+          <Text numberOfLines={3} style={{ color: done ? C.low : C.white, fontSize: 15, lineHeight: 20, fontFamily: F.semi, textDecorationLine: done ? 'line-through' : 'none' }}>{t.title}</Text>
           {who && people.name.get(who) ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
               <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: people.color.get(who) ?? C.lime, alignItems: 'center', justifyContent: 'center' }}>
@@ -245,25 +231,33 @@ function Checklist({ ctx, trip, items, openAdd, onTab }: { ctx: LifeOSContext; t
   const extra = useLive((os) => ({ notes: notesOf(os, trip.id), soon: deadlines(os, trip, now).filter((x) => x.day <= isoOf(now + 14 * 86_400_000)) }), [trip.id, trip.version]);
   const ready = readyToFly(items, now);
   const todays = dueToday(items, now);
-  const [filter, setFilter] = useState<Filter | null>(todays.length ? 'today' : null);
+  // The whole list by default: a filter narrows it, it never hides it on open.
+  const [filter, setFilter] = useState<Filter | null>(null);
+  const [showDone, setShowDone] = useState(false);
+  const [quick, setQuick] = useState('');
+  const toast = useToast();
+  const addQuick = () => {
+    const what = quick.trim();
+    if (!what) return;
+    const r = ctx.records.create({ object: 'task', title: what, status: 'todo', data: { priority: 'medium', tripId: trip.id, section: section && section !== 'notes' ? section : 'to-do' } }, 'user');
+    toast.show({ message: `${what} added`, icon: 'check', undo: () => ctx.records.delete(r.id) });
+    setQuick('');
+  };
   const [section, setSection] = useState<string | null>(null);
   const [adding, setAdding] = useState(openAdd);
   const [said, setSaid] = useState('');
   const [allNotes, setAllNotes] = useState(false);
   const counts: Record<Filter, number> = { today: todays.length, overdue: filterChecklist(items, 'overdue', trip, now).length, week: filterChecklist(items, 'week', trip, now).length, before: filterChecklist(items, 'before', trip, now).length, during: filterChecklist(items, 'during', trip, now).length, nodate: filterChecklist(items, 'nodate', trip, now).length };
   const shown = (filter === 'today' ? todays : filter ? filterChecklist(items, filter, trip, now) : items).filter((t) => t.data.section !== 'packing' && (!section || (t.data.section || 'to-do') === section));
-  const dated = shown.filter((t) => isDone(t) || t.data.dueDate);
-  const nodate = shown.filter((t) => !isDone(t) && !t.data.dueDate);
+  // Open items, soonest first (no date last), by section; done ones folded under the list.
+  const openItems = shown.filter((t) => !isDone(t)).sort((a, b) => (a.data.dueDate ?? '9999').localeCompare(b.data.dueDate ?? '9999'));
+  const doneList = shown.filter(isDone);
   const groups = new Map<string, ObjectRecord<TaskLike>[]>();
-  for (const t of dated) groups.set(t.data.section || 'to-do', [...(groups.get(t.data.section || 'to-do') ?? []), t]);
+  for (const t of openItems) groups.set(t.data.section || 'to-do', [...(groups.get(t.data.section || 'to-do') ?? []), t]);
   const order = ['documents', 'money', 'to-do'];
   const sections = [...groups.entries()].sort((a, b) => (order.indexOf(a[0]) + 99) % 99 - ((order.indexOf(b[0]) + 99) % 99));
   const days = daysToStart(trip.data, now);
   const phase = tripPhase(trip.data, now);
-  const topDue = todays.length ? todays : items.filter((t) => !isDone(t) && t.data.dueDate && t.data.dueDate > today).slice(0, 3);
-  const docs = items.filter((t) => t.data.section === 'documents');
-  const live: Deadline | undefined = extra.soon[0];
-  const liveWords = live ? (live.kind === 'seats' ? ['SEATS', 'OPEN'] : live.kind === 'cancel' ? ['CANCEL', 'BY'] : ['CARD', 'DUE']) : null;
   const say = async () => {
     const heard = await hear('Add an item or a note');
     if (heard) {
@@ -291,6 +285,27 @@ function Checklist({ ctx, trip, items, openAdd, onTab }: { ctx: LifeOSContext; t
         </View>
       </Anim>
 
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 54, paddingLeft: 16, paddingRight: 6, backgroundColor: C.tile, borderRadius: 999 }}>
+        <Ico name="plus" size={18} color={C.lime} />
+        <TextInput
+          value={quick}
+          onChangeText={setQuick}
+          onSubmitEditing={addQuick}
+          blurOnSubmit={false}
+          returnKeyType="done"
+          placeholder="Add a to-do"
+          placeholderTextColor={C.low}
+          selectionColor={C.lime}
+          accessibilityLabel="Add a to-do"
+          style={[{ flexGrow: 1, flexShrink: 1, minWidth: 0, color: C.white, fontSize: 16, fontFamily: F.med, paddingVertical: 0 }, Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null]}
+        />
+        {quick.trim() ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Add" onPress={addQuick} style={{ height: 42, paddingHorizontal: 16, borderRadius: 21, backgroundColor: C.lime, justifyContent: 'center' }}>
+            <Text style={{ color: C.ink, fontSize: 14, fontFamily: F.bold }}>Add</Text>
+          </Pressable>
+        ) : null}
+      </View>
+
       <Anim k="jr" delay={170}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 20 }}>
           {FILTERS.map((f) => {
@@ -308,53 +323,40 @@ function Checklist({ ctx, trip, items, openAdd, onTab }: { ctx: LifeOSContext; t
         </ScrollView>
       </Anim>
 
-      <Anim k="jr" delay={230}>
-        <View style={{ flexDirection: 'row', gap: 12 }}>
-          <Pressable accessibilityRole="button" onPress={() => setFilter(todays.length ? 'today' : 'week')} style={{ flex: 1, width: 0, minWidth: 0, gap: 12, paddingTop: 16, paddingHorizontal: 12, paddingBottom: 12, backgroundColor: '#221E26', borderRadius: 26 }}>
-            <View style={{ alignItems: 'center', gap: 5, paddingTop: 4, paddingBottom: 2 }}>
-              <DotMatrix text={todays.length ? 'DUE' : 'NEXT'} pitch={3.6} color={C.white} dim={0.08} />
-              <DotMatrix text={todays.length ? 'TODAY' : 'UP'} pitch={3.6} color={C.white} dim={0.08} />
-            </View>
-            <View style={{ gap: 6 }}>
-              {topDue.slice(0, 3).map((t) => (
-                // Real titles run long (the artboard's were two words): two lines in a rounded row, not one in a pill.
-                <View key={t.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40, paddingVertical: 7, paddingHorizontal: 12, borderRadius: 20, backgroundColor: isDone(t) ? '#141216' : '#2C2830' }}>
-                  <Tick size={20} done={isDone(t)} label={t.title} onPress={() => tick(t)} />
-                  <Text numberOfLines={2} style={{ flexShrink: 1, color: isDone(t) ? C.low : C.white, fontSize: 13, lineHeight: 17, fontFamily: F.semi }}>{t.title}</Text>
-                </View>
-              ))}
-              {!topDue.length ? <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.med, paddingHorizontal: 4 }}>Nothing due. Add an item below.</Text> : null}
-            </View>
-          </Pressable>
-          <View style={{ flex: 1, width: 0, minWidth: 0, gap: 8 }}>
-            {live && liveWords ? (
-              <Pressable accessibilityRole="button" accessibilityLabel={live.line} onPress={() => router.push(tripRoutes.booking(live.eventId))} style={[bgImage('linear-gradient(120deg,#7FD0C8,#F6E27F,#F4A8CE,#C9A7F5)'), { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: 10, minHeight: 120, padding: 16, borderRadius: 26, overflow: 'hidden', backgroundColor: '#F6E27F' }]}>
-                <View style={{ gap: 5 }}>
-                  <DotMatrix text={liveWords[0]!} pitch={3.4} color={C.ink} dim={0.07} />
-                  <DotMatrix text={liveWords[1]!} pitch={3.4} color={C.ink} dim={0.07} />
-                  <Text numberOfLines={1} style={{ color: 'rgba(11,11,13,0.62)', fontSize: 11, fontFamily: F.bold, maxWidth: 110 }}>{live.title}</Text>
-                </View>
-                <View style={{ position: 'absolute', top: 12, right: 14, bottom: 14, alignItems: 'flex-end', justifyContent: 'space-between' }}>
-                  <Text style={{ color: 'rgba(11,11,13,0.62)', fontSize: 10, letterSpacing: 0.5, fontVariant: ['tabular-nums'], fontFamily: MONO }}>{live.day === today ? 'LIVE' : dm(live.day).toUpperCase()}</Text>
-                  <Spinner />
-                </View>
-              </Pressable>
-            ) : null}
-            <Pressable accessibilityRole="button" onPress={() => onTab('docs')} style={{ flexGrow: live ? 0 : 1, gap: 10, padding: 14, backgroundColor: C.tile, borderRadius: 26 }}>
-              <PaperStack count={docs.filter((t) => !isDone(t)).length} />
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' }}>
-                  <Ico name="file" size={14} color={C.mid} />
-                </View>
-                <View style={{ minWidth: 0, flexShrink: 1 }}>
-                  <Text numberOfLines={1} style={{ color: C.white, fontSize: 14, fontFamily: F.bold }}>Documents</Text>
-                  <Text numberOfLines={1} style={{ color: C.mid, fontSize: 11, fontFamily: F.reg }}>{docs.length ? `${docs.filter(isDone).length} of ${docs.length} done` : 'none on the list'}</Text>
-                </View>
+      {sections.length ? (
+        <Anim k="jr" delay={200}>
+          <View style={{ paddingTop: 14, paddingHorizontal: 14, paddingBottom: 6, backgroundColor: C.tile, borderRadius: 24, overflow: 'hidden', gap: 4 }}>
+            <Text style={{ color: C.white, fontSize: 17, lineHeight: 22, letterSpacing: -0.2, fontFamily: F.semi }}>{`To do · ${openItems.length} left`}</Text>
+            {sections.map(([sec, list]) => (
+              <View key={sec} style={{ paddingTop: 10 }}>
+                <Label>{(SECTION_LABEL[sec] ?? sec).toUpperCase()}</Label>
+                {list.map((t, i) => <TaskRow key={t.id} t={t} people={people} onTick={() => tick(t)} onOpen={() => open(t)} last={i === list.length - 1} />)}
               </View>
-            </Pressable>
+            ))}
           </View>
+        </Anim>
+      ) : null}
+
+      {!sections.length ? (
+        <View style={{ padding: 16, backgroundColor: C.tile, borderRadius: 24 }}>
+          <Text style={{ color: C.mid, fontSize: 14, lineHeight: 20, fontFamily: F.med }}>{filter || section ? 'Nothing here for that filter.' : items.length ? 'Everything on the list is done.' : 'No checklist yet. Add an item, or ask the copilot what this trip needs.'}</Text>
         </View>
-      </Anim>
+      ) : null}
+
+      {doneList.length ? (
+        <View style={{ gap: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: showDone }} onPress={() => setShowDone((x) => !x)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 4 }}>
+            <Ico name="check" size={14} color={C.lime} />
+            <Text style={{ flexGrow: 1, color: C.mid, fontSize: 14, fontFamily: F.semi }}>{`Done · ${doneList.length}`}</Text>
+            <Text style={{ color: C.mid, fontSize: 13, fontFamily: F.semi }}>{showDone ? 'Hide' : 'Show'}</Text>
+          </Pressable>
+          {showDone ? (
+            <View style={{ padding: 14, backgroundColor: C.tile, borderRadius: 24, overflow: 'hidden', gap: 8 }}>
+              {doneList.map((t, i) => <TaskRow key={t.id} t={t} people={people} onTick={() => tick(t)} onOpen={() => open(t)} last={i === doneList.length - 1} />)}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
 
       {extra.notes.length ? (
         <Anim k="jr" delay={260}>
@@ -390,70 +392,6 @@ function Checklist({ ctx, trip, items, openAdd, onTab }: { ctx: LifeOSContext; t
             })}
           </View>
         </Anim>
-      ) : null}
-
-      {ready.bySection.length ? (
-        <Anim k="jr" delay={290}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}>
-            {ready.bySection.map((s, i) => {
-              const all = items.filter((t) => (t.data.section || 'to-do') === s.section).sort((a, b) => Number(isDone(b)) - Number(isDone(a)));
-              const on = section === s.section;
-              return (
-                <Pressable key={s.section} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => (s.section === 'packing' ? onTab('packing') : setSection(on ? null : s.section))}>
-                  <Anim k="jr" delay={200 + i * 50} style={{ width: 150, gap: 10, padding: 14, backgroundColor: C.tile, borderRadius: 22, borderWidth: 1.5, borderColor: on ? C.white : 'transparent' }}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                      <Text numberOfLines={1} style={{ flexShrink: 1, color: C.white, fontSize: 14, fontFamily: F.semi }}>{SECTION_LABEL[s.section]?.replace(' & gear', '') ?? s.section}</Text>
-                      <Text style={{ color: C.mid, fontSize: 11, letterSpacing: 0.9, fontVariant: ['tabular-nums'], fontFamily: MONO }}>{s.done}/{s.total}</Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', gap: 2 }}>
-                      {all.map((t) => <View key={t.id} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, height: 6, borderRadius: 2, backgroundColor: isDone(t) ? STRIP[s.section] ?? '#C9A7F5' : C.raised }} />)}
-                    </View>
-                  </Anim>
-                </Pressable>
-              );
-            })}
-            <View style={{ width: 12 }} />
-          </ScrollView>
-        </Anim>
-      ) : null}
-
-      {sections.map(([sec, list], gi) => {
-        const all = items.filter((t) => (t.data.section || 'to-do') === sec);
-        const next = all.filter((t) => !isDone(t) && t.data.dueDate && t.data.dueDate >= today)[0]?.data.dueDate;
-        return (
-          <React.Fragment key={sec}>
-            <Anim k="jr" delay={350 + gi * 40}>
-              <Head17 title={SECTION_LABEL[sec] ?? sec} sub={`${all.filter(isDone).length} of ${all.length} done${next ? ` · next ${dm(next)}` : ''}`} />
-            </Anim>
-            <View style={{ padding: 14, backgroundColor: C.tile, borderRadius: 24, overflow: 'hidden' }}>
-              <View style={{ gap: 8 }}>
-                {list.map((t, i) => <TaskRow key={t.id} t={t} people={people} onTick={() => tick(t)} onOpen={() => open(t)} last={i === list.length - 1} />)}
-              </View>
-            </View>
-          </React.Fragment>
-        );
-      })}
-
-      {nodate.map((t) => (
-        <View key={t.id} style={{ height: 62, backgroundColor: C.lime, borderRadius: 22, overflow: 'hidden' }}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Mark ${t.title} done`} onPress={() => tick(t)} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 96, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-            <Ico name="check" size={16} color={C.ink} />
-            <Text style={{ color: C.ink, fontSize: 13, fontFamily: F.xbold }}>Mark done</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => open(t)} style={{ position: 'absolute', top: 0, left: 0, bottom: 0, right: 96, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, backgroundColor: C.raised, borderRadius: 22 }}>
-            <Tick done={false} label={t.title} onPress={() => tick(t)} />
-            <View style={{ minWidth: 0, flexShrink: 1 }}>
-              <Text numberOfLines={1} style={{ color: C.white, fontSize: 15, fontFamily: F.semi }}>{t.title}</Text>
-              <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, fontFamily: F.reg }}>{SECTION_LABEL[t.data.section || 'to-do']?.replace(' & gear', '') ?? 'To-do'} · no date</Text>
-            </View>
-          </Pressable>
-        </View>
-      ))}
-
-      {!sections.length && !nodate.length ? (
-        <View style={{ padding: 16, backgroundColor: C.tile, borderRadius: 24 }}>
-          <Text style={{ color: C.mid, fontSize: 14, lineHeight: 20, fontFamily: F.med }}>{filter || section ? 'Nothing here for that filter.' : items.length ? 'Everything on the checklist is done.' : 'No checklist yet. Add an item, or ask the copilot what this trip needs.'}</Text>
-        </View>
       ) : null}
 
       <View style={{ gap: 8 }}>

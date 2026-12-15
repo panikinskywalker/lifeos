@@ -69,6 +69,7 @@ const LINT = () => {
   await go(`/module/travel/day?trip=${trip}&day=2027-03-16&tab=travel`, 'DayTravel');
   await go(`/module/travel/day?trip=${trip}&day=2027-03-16&tab=stay`, 'Stay');
   await go(`/module/travel/copilot?trip=${trip}`, 'Copilot');
+  await go('/module/travel/copilot?trip=new', 'CopilotNew');
   await go(`/module/travel/search?trip=${trip}`, 'Search');
   await go(`/module/travel/spend?trip=${trip}`, 'AddExpense');
   await go(`/module/travel/viewonly?trip=${trip}`, 'ViewOnly');

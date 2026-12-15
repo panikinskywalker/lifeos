@@ -9,7 +9,7 @@ import { crmModule } from '../crm';
 import { financeModule, makeBill } from '../finance';
 import { projectsModule } from '../projects';
 import { placesModule } from '../places';
-import { applyChanges, askCopilot, changeLine, checklistOf, departureDay, docsShelf, dueToday, importTripApp, isDownload, offlineSheet, parseCopilot, searchTrip, travelModule, tripContext, tripPapers, TRIP_APP_FORMAT, type Change, type TripAppSnapshot, type TripData } from '.';
+import { applyChanges, askCopilot, changeLine, checklistOf, departureDay, docsShelf, dueToday, importTripApp, isDownload, offlineSheet, parseCopilot, searchTrip, travelModule, tripContext, tripPapers, TRIP_APP_FORMAT, nightsOf, stopsOf, type Change, type TripAppSnapshot, type TripData } from '.';
 
 /**
  * The trip template's Prep, Search and Copilot: the docs shelf and papers,
@@ -136,6 +136,72 @@ describe('copilot', () => {
     expect(os.records.query('bill')).toHaveLength(0);
     expect(os.records.get(visa.id)!.status).toBe('todo');
     expect(os.records.get<{ checkIn?: string }>(stay.id)!.data.checkIn).toBeUndefined();
+  });
+
+  it('plans a trip from nothing: dates, stops, a stay for every night, the legs between, a thing put on a day; Undo takes it all back', async () => {
+    const blank = { type: '', ref: '', title: '', stop: '', to_stop: '', day: '', to: '', time: '', mode: '', kind: '', status: '', section: '', due: '', line: '', priority: '', amount: 0, currency: '', category: '', value: '' };
+    const trip = os.records.create<TripData>({ object: 'trip', data: { destination: 'Somewhere' } as TripData, status: 'planning' }, 'user');
+    const answer = {
+      reply: 'Three nights in Alphaville, two in Betaburg, the train between.',
+      changes: [
+        // Out of order on purpose: stays and legs name stops made in the same answer.
+        { ...blank, type: 'add_stay', title: 'Somewhere to stay in Alphaville', stop: 'Alphaville', day: '2027-03-10', to: '2027-03-13', status: 'planned' },
+        { ...blank, type: 'add_stay', title: 'Beta lodge', stop: 'Betaburg', day: '2027-03-13', to: '2027-03-15', status: 'confirmed', amount: 30000, currency: 'jpy' },
+        { ...blank, type: 'add_journey', stop: 'Alphaville', to_stop: 'Betaburg', day: '2027-03-13', time: '9:30', mode: 'Train', status: 'suggested', amount: 4000, currency: 'JPY' },
+        { ...blank, type: 'add_journey', stop: 'Betaburg', to_stop: 'Home', day: '2027-03-15', mode: 'flight', status: 'undecided' },
+        { ...blank, type: 'add_thing', title: 'Old town walk', stop: 'Alphaville', kind: 'see', status: 'idea' },
+        { ...blank, type: 'set_trip', title: 'Testland', day: '2027-03-10', to: '2027-03-15' },
+        { ...blank, type: 'add_stop', title: 'Alphaville', value: 'アルファ' },
+        { ...blank, type: 'add_stop', title: 'Betaburg' },
+        // Not enough to mean anything: left out.
+        { ...blank, type: 'add_journey', stop: 'Alphaville', day: '2027-03-12' },
+        { ...blank, type: 'plan_thing', ref: 't1' },
+      ],
+      needs: [],
+    };
+    const model: BrainModel = { id: 'mock', model: 'mock-1', complete: async () => ({ text: JSON.stringify(answer), usage: { input: 300, output: 900, cacheRead: 0, cacheWrite: 0 } }) };
+    const res = await askCopilot(os, model, trip, 'Plan 5 nights, Alphaville then Betaburg', [], now);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.answer.changes).toHaveLength(8);
+    expect(res.answer.changes[2]).toMatchObject({ time: '09:30', mode: 'train' });
+    expect(changeLine(os, res.answer.changes[0]!, res.keys).text).toBe('Stay: Somewhere to stay in Alphaville in Alphaville · 10 Mar to 13 Mar');
+    expect(changeLine(os, res.answer.changes[2]!, res.keys).text).toBe('Alphaville → Betaburg by train · 13 Mar 09:30');
+    expect(changeLine(os, res.answer.changes[5]!, res.keys).text).toBe('Trip: Testland · 10 Mar to 15 Mar');
+
+    const done = applyChanges(os, trip, res.answer.changes, res.keys, undefined, now);
+    const t = os.records.get<TripData>(trip.id)!;
+    expect(t.data).toMatchObject({ destination: 'Testland', startDate: '2027-03-10', endDate: '2027-03-15' });
+    const stops = stopsOf(os, trip.id);
+    expect(stops.map((x) => [x.title, x.data.localName])).toEqual([['Alphaville', 'アルファ'], ['Betaburg', undefined]]);
+    // Every night has a bed, on the right stop; the planned one says so.
+    const nights = nightsOf(os, t);
+    expect(nights.map((n) => [n.day, os.records.get(n.stopId ?? '')?.title, !!n.planned])).toEqual([
+      ['2027-03-10', 'Alphaville', true],
+      ['2027-03-11', 'Alphaville', true],
+      ['2027-03-12', 'Alphaville', true],
+      ['2027-03-13', 'Betaburg', false],
+      ['2027-03-14', 'Betaburg', false],
+    ]);
+    const legs = os.records.query<{ startAt?: number; kind?: string; fromStopId?: string; toStopId?: string; mode?: string; plan?: string; fare?: number }>('event').filter((e) => e.data.kind === 'journey' || e.data.kind === 'flight').sort((a, b) => a.data.startAt! - b.data.startAt!);
+    expect(legs.map((e) => [e.title, e.data.kind])).toEqual([['Alphaville → Betaburg', 'journey'], ['Flight Betaburg → Home', 'flight']]);
+    expect(legs[0]!.data).toMatchObject({ fromStopId: stops[0]!.id, toStopId: stops[1]!.id, mode: 'train', plan: 'suggested', fare: 4000 });
+    // "Home" is not a stop on the line: a flight names it without making one.
+    expect(stopsOf(os, trip.id, ['stop', 'idea', 'airport']).map((x) => x.title)).toEqual(['Alphaville', 'Betaburg']);
+
+    // Put the walk on a day, in a second turn.
+    const again = tripContext(os, t, now);
+    const walk = [...again.keys].find(([k, id]) => k.startsWith('t') && os.records.get(id)?.title === 'Old town walk')![0];
+    const moved = applyChanges(os, t, [{ ...blank, type: 'plan_thing', ref: walk, day: '2027-03-11' } as Change], again.keys, undefined, now);
+    expect(os.records.get(again.keys.get(walk)!)).toMatchObject({ status: 'planned', data: { day: '2027-03-11' } });
+    moved.undo();
+    expect(os.records.get(again.keys.get(walk)!)!.status).toBe('idea');
+
+    done.undo();
+    expect(os.records.get<TripData>(trip.id)!.data.destination).toBe('Somewhere');
+    expect(stopsOf(os, trip.id, ['stop', 'idea', 'airport'])).toHaveLength(0);
+    expect(os.records.query('event')).toHaveLength(0);
+    expect(os.records.query('outing')).toHaveLength(0);
   });
 
   it('no key, the brain off, or over the budget: nothing leaves', async () => {

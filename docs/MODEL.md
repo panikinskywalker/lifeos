@@ -2647,6 +2647,14 @@ screens checked on the phone → overrides only where the default is wrong)
     tomorrow); Recap (spent by stop, steps, settled up, back home, Keep for the next trip). The trip bar on
     every trip screen, the ₹ / local currency switch, the *japan* look (the app's posters, photos and maps).
   - [x] **7. Search and the copilot.** *Built 16 Nov in the design pass (below); Booking.com and Gmail finds stay labelled slots until they are connected.*
+    *The copilot plans the trip (15 Dec, Rutvij: "I should be able to plan the trip from there itself"):* its
+    changes now include the plan itself: set the trip's place and dates, add a stop, a stay (planned, pending or
+    booked) that gives the stop its nights, a leg between stops (train, bus, flight…, suggested until decided)
+    and putting a thing to do on a day. A stay names its stop by key or by city and makes it when new; a leg only
+    links stops that exist, so "to Home" makes no stop. Saved in that order, all with one Undo. Travel home's
+    Plan a trip (and the + sheet, and the empty Travel page) opens the copilot on a trip not made yet: you say
+    where, when and who, it proposes the whole plan, and Save makes the trip and carries the chat on with it.
+    `applyChanges` in `src/modules/travel/copilot.ts`, the `new` mode in `src/boards/travel/jp/copilot.tsx`.
     *The copilot looks things up (19 Nov, Rutvij: "upgrade the copilot"):* each question first goes to a research
     step where Claude decides whether it needs current facts from the web (what's on, closures, opening hours,
     timetables, prices, rules); if so it searches and reads a few pages (Anthropic's web search and fetch, run on

@@ -3,8 +3,8 @@ import { recordUsage } from '@core/ai/routing';
 import type { ObjectRecord } from '@core/domain/types';
 import type { LifeOSContext } from '@core/registry/context';
 import type { OutingData, OutingKind, TripData } from './types';
-import { daysToStart, isoOf, linkedTo } from './trips';
-import { nightsOf, stopSpan, stopsOf } from './stops';
+import { daysToStart, isoOf, linkedTo, norm } from './trips';
+import { addToLine, ensureStop, nightsOf, stopSpan, stopsOf } from './stops';
 import { addThing, thingsOf, thingStatus, type ThingStatus } from './outings';
 import { checklistOf, isDone, notesOf, type TaskLike } from './prep';
 import { tripBills } from './money';
@@ -26,6 +26,11 @@ export const COPILOT_SYSTEM = `You are the trip copilot inside LifeOS, a persona
 How to answer:
 - reply: 1 to 4 short sentences, plain and warm, British English. No greetings, no emoji, no exclamation marks, never an em dash (use a colon or a comma). Lead with the answer. Use the records' own names, days and amounts.
 - changes: only when the question asks for something to be added, planned, ticked or noted, or when one obvious change would help. Each change is one of:
+  set_trip (title = where to, like "Japan"; day = first day YYYY-MM-DD; to = last day YYYY-MM-DD; "" keeps what is there),
+  add_stop (title = the city or area, value = its name in the local script or "", in route order),
+  add_stay (title = the stay, or "Somewhere to stay in <city>" when not chosen; stop = the stop key or the city's name; day = check-in; to = check-out; status = planned|pending|confirmed; amount, currency = the total if known, else 0 and ""),
+  add_journey (title = "" or a short name; stop = where from, to_stop = where to, each a stop key or a city name; day; time = HH:MM or ""; mode = train|bus|car|ferry|flight|walk; status = undecided|decided|suggested|booked; amount, currency = the fare a person if known),
+  plan_thing (ref = a thing key, day = the day to do it, stop = its stop key or ""),
   add_thing (title, stop = a stop key, day = YYYY-MM-DD or "", kind = see|eat|do|relax|shop, status = idea|want|planned),
   add_task (title, section = to-do|documents|money|packing, due = YYYY-MM-DD or ""),
   add_note (title, line = the detail, priority = low|medium|high|urgent),
@@ -33,6 +38,7 @@ How to answer:
   tick_task (ref = the task key),
   set_check_in (ref = the stay key, value = the check-in time like 15:00-23:00).
   Fill unused fields with "" or 0. Never invent prices, times or bookings as facts; an idea is an idea.
+- Planning: when they ask to plan the trip, or the trip has no stops yet and they say where and when, propose the whole plan in one go: set_trip, then add_stop for each stop in order, an add_stay for each stop covering every night from the first day to the last (planned, unless they say it is booked), an add_journey for each move between stops (suggested, the usual way to go), and a few add_thing ideas a stop. A stop made in the same answer is named by its city in stop and to_stop. When they change the plan (another night here, swap a city, a day trip), propose only what changes. The reply says the plan in a sentence or two; the changes carry it.
 - needs: the outside sources the question needs that you cannot reach here: "booking" (Booking.com, to find or book things and stays) or "gmail" (their mail). Usually empty.
 - LifeOS never books, pays or sends on its own; never word the reply as if it had.
 - When the message has "From the web just now", use those notes for anything current (dates, hours, closures, prices, rules) and say it comes from the web; the app lists the pages under your reply. Where the notes and the records disagree, say so.`;
@@ -62,13 +68,17 @@ export const COPILOT_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['type', 'ref', 'title', 'stop', 'day', 'kind', 'status', 'section', 'due', 'line', 'priority', 'amount', 'currency', 'category', 'value'],
+        required: ['type', 'ref', 'title', 'stop', 'to_stop', 'day', 'to', 'time', 'mode', 'kind', 'status', 'section', 'due', 'line', 'priority', 'amount', 'currency', 'category', 'value'],
         properties: {
-          type: { type: 'string', enum: ['add_thing', 'add_task', 'add_note', 'add_bill', 'tick_task', 'set_check_in'] },
+          type: { type: 'string', enum: ['set_trip', 'add_stop', 'add_stay', 'add_journey', 'plan_thing', 'add_thing', 'add_task', 'add_note', 'add_bill', 'tick_task', 'set_check_in'] },
           ref: { type: 'string' },
           title: { type: 'string' },
           stop: { type: 'string' },
+          to_stop: { type: 'string' },
           day: { type: 'string' },
+          to: { type: 'string' },
+          time: { type: 'string' },
+          mode: { type: 'string' },
           kind: { type: 'string' },
           status: { type: 'string' },
           section: { type: 'string' },
@@ -159,13 +169,20 @@ export function tripContext(os: LifeOSContext, trip: ObjectRecord<TripData>, now
   return { record, keys, count: stops.length + stays.length + moves.length + things.length + tasks.length + notes.length + bills.length + 1 };
 }
 
-export type ChangeType = 'add_thing' | 'add_task' | 'add_note' | 'add_bill' | 'tick_task' | 'set_check_in';
+export type ChangeType = 'set_trip' | 'add_stop' | 'add_stay' | 'add_journey' | 'plan_thing' | 'add_thing' | 'add_task' | 'add_note' | 'add_bill' | 'tick_task' | 'set_check_in';
 export interface Change {
   type: ChangeType;
   ref: string;
   title: string;
   stop: string;
+  /** add_journey: where to (a stop key or a city). */
+  to_stop: string;
   day: string;
+  /** set_trip: the last day; add_stay: check-out. */
+  to: string;
+  /** add_journey: HH:MM. */
+  time: string;
+  mode: string;
   kind: string;
   status: string;
   section: string;
@@ -184,7 +201,28 @@ export interface CopilotAnswer {
   needs: Array<'booking' | 'gmail'>;
 }
 
-const TYPES: ChangeType[] = ['add_thing', 'add_task', 'add_note', 'add_bill', 'tick_task', 'set_check_in'];
+const TYPES: ChangeType[] = ['set_trip', 'add_stop', 'add_stay', 'add_journey', 'plan_thing', 'add_thing', 'add_task', 'add_note', 'add_bill', 'tick_task', 'set_check_in'];
+/** What a change needs to mean anything; the rest are left out. */
+function usable(c: Change): boolean {
+  switch (c.type) {
+    case 'set_trip':
+      return !!(c.title || c.day || c.to);
+    case 'add_stay':
+      return !!c.stop && !!c.day;
+    case 'add_journey':
+      return !!c.stop && !!c.to_stop && !!c.day;
+    case 'plan_thing':
+      return !!c.ref && !!c.day;
+    case 'tick_task':
+      return !!c.ref;
+    case 'set_check_in':
+      return !!c.ref && !!c.value;
+    case 'add_bill':
+      return !!c.title && c.amount > 0;
+    default:
+      return !!c.title;
+  }
+}
 const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const iso = (v: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(s(v)) ? s(v) : '');
 
@@ -196,8 +234,8 @@ export function parseCopilot(v: unknown): CopilotAnswer | null {
   const changes = (Array.isArray(o.changes) ? o.changes : [])
     .map((c) => (c && typeof c === 'object' ? (c as Record<string, unknown>) : {}))
     .filter((c) => TYPES.includes(c.type as ChangeType))
-    .map((c) => ({ type: c.type as ChangeType, ref: s(c.ref), title: s(c.title), stop: s(c.stop), day: iso(c.day), kind: s(c.kind), status: s(c.status), section: s(c.section), due: iso(c.due), line: s(c.line), priority: s(c.priority), amount: typeof c.amount === 'number' && Number.isFinite(c.amount) ? c.amount : 0, currency: s(c.currency).toUpperCase(), category: s(c.category), value: s(c.value) }))
-    .filter((c) => (c.type === 'tick_task' || c.type === 'set_check_in' ? !!c.ref : !!c.title) && (c.type !== 'add_bill' || c.amount > 0) && (c.type !== 'set_check_in' || !!c.value));
+    .map((c): Change => ({ type: c.type as ChangeType, ref: s(c.ref), title: s(c.title), stop: s(c.stop), to_stop: s(c.to_stop), day: iso(c.day), to: iso(c.to), time: /^\d{1,2}:\d{2}$/.test(s(c.time)) ? s(c.time).padStart(5, '0') : '', mode: s(c.mode).toLowerCase(), kind: s(c.kind), status: s(c.status), section: s(c.section), due: iso(c.due), line: s(c.line), priority: s(c.priority), amount: typeof c.amount === 'number' && Number.isFinite(c.amount) ? c.amount : 0, currency: s(c.currency).toUpperCase(), category: s(c.category), value: s(c.value) }))
+    .filter(usable);
   const needs = (Array.isArray(o.needs) ? o.needs : []).filter((x): x is 'booking' | 'gmail' => x === 'booking' || x === 'gmail');
   return { reply: o.reply.trim(), changes, needs: [...new Set(needs)] };
 }
@@ -214,7 +252,7 @@ export async function askCopilot(os: LifeOSContext, model: BrainModel | null, tr
   if (!settings.on) return { ok: false, note: 'off' };
   if (!model) return { ok: false, note: 'no key' };
   const ctx = tripContext(os, trip, now);
-  const maxTokens = 1500;
+  const maxTokens = 4000;
   const earlier = history.length ? `Earlier in this chat:\n${history.slice(-6).map((h) => `Q: ${h.q}\nA: ${h.a}`).join('\n')}\n\n` : '';
   const tripJson = JSON.stringify(ctx.record);
   const base = { at: now, why: 'you asked the trip copilot', model: model.model, records: ctx.count };
@@ -299,7 +337,19 @@ export function changeLine(os: LifeOSContext, c: Change, keys: Map<string, strin
   };
   const day = (d: string) => (d ? ` · ${Number(d.slice(8, 10))} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(d.slice(5, 7)) - 1]}` : '');
   const STATUS: Record<string, string> = { idea: 'Idea', want: 'Want to', planned: 'Planned' };
+  const place = (ref: string) => (keys.has(ref) ? title(ref) : ref);
+  const span = (a: string, b: string) => (a && b ? `${day(a).slice(3)} to ${day(b).slice(3)}` : a ? day(a).slice(3) : b ? `to ${day(b).slice(3)}` : '');
   switch (c.type) {
+    case 'set_trip':
+      return { sign: '~', text: `Trip: ${[c.title, span(c.day, c.to)].filter(Boolean).join(' · ')}` };
+    case 'add_stop':
+      return { sign: '+', text: `Stop: ${c.title}${c.value ? ` ${c.value}` : ''}` };
+    case 'add_stay':
+      return { sign: '+', text: `Stay: ${c.title || 'Somewhere to stay'}${c.stop ? ` in ${place(c.stop)}` : ''} · ${span(c.day, c.to)}${c.status === 'confirmed' ? ' · booked' : ''}` };
+    case 'add_journey':
+      return { sign: '+', text: `${place(c.stop)} → ${place(c.to_stop)}${c.mode ? ` by ${c.mode}` : ''}${day(c.day)}${c.time ? ` ${c.time}` : ''}` };
+    case 'plan_thing':
+      return { sign: '~', text: `${title(c.ref)}: planned${day(c.day)}` };
     case 'add_thing':
       return { sign: '+', text: `${c.stop && keys.has(c.stop) ? `${title(c.stop)}: ` : ''}${c.title} · ${STATUS[c.status] ?? 'Idea'}${day(c.day)}` };
     case 'add_task':
@@ -323,15 +373,78 @@ const STATUSES: ThingStatus[] = ['idea', 'want', 'planned'];
 const SECTIONS = ['to-do', 'documents', 'money', 'packing'];
 const PRIORITIES = ['low', 'medium', 'high', 'urgent'];
 
+const MODES = ['train', 'bus', 'car', 'ferry', 'flight', 'walk'];
+const PLANS = ['undecided', 'decided', 'suggested', 'booked'];
+const STAY_STATUS = ['planned', 'pending', 'confirmed'];
+/** Order of saving: the trip, then its stops, so stays and journeys can name a stop made in the same answer. */
+const RANK: Partial<Record<ChangeType, number>> = { set_trip: 0, add_stop: 1, add_stay: 2 };
+const at = (day: string, time: string) => new Date(`${day}T${time}:00`).getTime();
+
 /** Save the changes to the trip; returns how many were saved and the Undo. */
 export function applyChanges(os: LifeOSContext, trip: ObjectRecord<TripData>, changes: Change[], keys: Map<string, string>, makeBill?: MakeBill, now = Date.now()): { saved: number; undo: () => void } {
   const created: string[] = [];
   const restore: Array<() => void> = [];
   const today = isoOf(now);
-  for (const c of changes) {
-    if (c.type === 'add_thing') {
-      const stopId = keys.get(c.stop);
-      const t = addThing(os, trip.id, c.title, { kind: KINDS.includes(c.kind as OutingKind) ? (c.kind as OutingKind) : 'do', stopId: stopId && os.records.get(stopId)?.object === 'stop' ? stopId : undefined, day: c.day || undefined, status: STATUSES.includes(c.status as ThingStatus) ? (c.status as ThingStatus) : 'idea', suggested: true });
+  const hasStops = os.registry.objects.has('stop');
+  /** A stop by its key, else by name; `make` adds it at the end of the line when new (a stay does, a leg to "Home" does not). */
+  const stopOf = (ref: string, make = true): string | undefined => {
+    if (!ref) return undefined;
+    const id = keys.get(ref);
+    if (id) return os.records.get(id)?.object === 'stop' ? id : undefined;
+    if (!hasStops || /^[a-z]\d+$/.test(ref)) return undefined;
+    if (!make) return stopsOf(os, trip.id, ['stop', 'idea', 'airport']).find((x) => norm(x.title) === norm(ref))?.id;
+    const r = ensureStop(os, trip.id, ref);
+    if (r.created) created.push(r.stop.id);
+    return r.stop.id;
+  };
+  const event = (title: string, data: Record<string, unknown>) => {
+    const id = os.records.create({ object: 'event', title, data: { ...data, source: 'copilot' } }, 'user').id;
+    os.links.link(id, trip.id, 'part_of', {}, 'user');
+    created.push(id);
+  };
+  const ordered = [...changes].sort((a, b) => (RANK[a.type] ?? 3) - (RANK[b.type] ?? 3));
+  for (const c of ordered) {
+    if (c.type === 'set_trip') {
+      const t = os.records.get<TripData>(trip.id);
+      if (!t) continue;
+      const was = { destination: t.data.destination, startDate: t.data.startDate, endDate: t.data.endDate };
+      const next = { ...(c.title ? { destination: c.title } : {}), ...(c.day ? { startDate: c.day } : {}), ...(c.to ? { endDate: c.to } : {}) };
+      if (next.startDate && !next.endDate && was.endDate && was.endDate < next.startDate) continue;
+      os.records.update<TripData>(t.id, { data: next }, 'user');
+      restore.push(() => os.records.get(t.id) && os.records.update<TripData>(t.id, { data: was }, 'user'));
+    } else if (c.type === 'add_stop') {
+      if (!hasStops) continue;
+      const r = ensureStop(os, trip.id, c.title, c.value ? { localName: c.value } : {});
+      if (r.created) created.push(r.stop.id);
+      else if (r.stop.data.kind !== 'stop') restore.push(addToLine(os, r.stop.id));
+      else continue;
+    } else if (c.type === 'add_stay') {
+      const stopId = stopOf(c.stop);
+      const city = stopId ? os.records.get(stopId)?.title : c.stop;
+      const to = c.to > c.day ? c.to : isoOf(at(c.day, '12:00') + 86_400_000);
+      const status = STAY_STATUS.includes(c.status) ? c.status : 'planned';
+      event(`Stay · ${c.title || `Somewhere to stay in ${city ?? 'town'}`}`, { kind: 'stay', startAt: at(c.day, '15:00'), endAt: at(to, '11:00'), allDay: true, location: city, stopId, booking: status, ...(c.amount > 0 ? { cost: c.amount, currency: c.currency || trip.data.localCurrency || 'INR' } : {}) });
+    } else if (c.type === 'add_journey') {
+      const fromId = stopOf(c.stop, false);
+      const toId = stopOf(c.to_stop, false);
+      const name = (id: string | undefined, ref: string) => (id ? os.records.get(id)?.title : null) ?? ref;
+      const what = c.title || `${name(fromId, c.stop)} → ${name(toId, c.to_stop)}`;
+      const mode = MODES.includes(c.mode) ? c.mode : undefined;
+      const plan = PLANS.includes(c.status) ? c.status : 'suggested';
+      const fare = c.amount > 0 ? { fare: c.amount, currency: c.currency || trip.data.localCurrency || 'INR', estimate: true } : {};
+      if (mode === 'flight') event(c.title || `Flight ${name(fromId, c.stop)} → ${name(toId, c.to_stop)}`, { kind: 'flight', startAt: at(c.day, c.time || '12:00'), allDay: !c.time, location: what, ...(plan === 'booked' ? { booking: 'confirmed' } : {}), ...fare });
+      else event(what, { kind: 'journey', startAt: at(c.day, c.time || '10:00'), allDay: !c.time, location: what, fromStopId: fromId, toStopId: toId, mode, plan, ...fare });
+    } else if (c.type === 'plan_thing') {
+      const id = keys.get(c.ref);
+      const t = id ? os.records.get<OutingData>(id) : undefined;
+      if (!t || t.object !== 'outing') continue;
+      const was = { day: t.data.day, stopId: t.data.stopId, status: t.status };
+      const stopId = c.stop ? stopOf(c.stop) : undefined;
+      os.records.update<OutingData>(t.id, { status: 'planned', data: { day: c.day, ...(stopId ? { stopId } : {}) } }, 'user');
+      restore.push(() => os.records.get(t.id) && os.records.update<OutingData>(t.id, { status: was.status, data: { day: was.day, stopId: was.stopId } }, 'user'));
+    } else if (c.type === 'add_thing') {
+      const stopId = stopOf(c.stop);
+      const t = addThing(os, trip.id, c.title, { kind: KINDS.includes(c.kind as OutingKind) ? (c.kind as OutingKind) : 'do', stopId, day: c.day || undefined, status: STATUSES.includes(c.status as ThingStatus) ? (c.status as ThingStatus) : 'idea', suggested: true });
       created.push(t.id);
     } else if (c.type === 'add_task' || c.type === 'add_note') {
       if (!os.registry.objects.has('task')) continue;
