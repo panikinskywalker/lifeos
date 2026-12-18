@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.183 · 18 Dec 2026
+
+**Settle up says who paid.** Each expense shows the payer's face, what they paid and who it was for, under the date and your share.
+
 ## v0.0.182 · 18 Dec 2026
 
 **Budget's Paid / + Booked / + Estimates switch is back.** v0.0.181 took it out by mistake, which left the page stuck on everything, estimates included.

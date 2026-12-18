@@ -179,16 +179,16 @@ export const CAT_ICON: Record<string, keyof typeof P> = { flights: 'plane', stay
 export const catLabel = (c?: string) => BILL_CATEGORIES.find((x) => x.value === c)?.label ?? CATEGORY_LABEL[c ?? 'other'] ?? 'Other';
 
 /** Who a Bill was split among, in words. */
-export function splitWords(b: Pick<BillData, 'amount' | 'split'>, names: Record<string, string>, parties: Party[]): string {
-  const owed = owedOf(b.amount, b.split);
-  const who = Object.keys(owed).filter((p) => (owed[p] ?? 0) > 0.005);
-  const payer = Object.keys(b.split.payers)[0] ?? 'me';
-  const n = (p: Party) => (p === 'me' ? 'you' : names[p] ?? 'Someone');
-  if (who.length === 1 && who[0] === payer) return `just ${n(payer)}`;
-  if (who.length === 1) return `paid by ${n(payer)} for ${n(who[0]!)}`;
-  const ways = ['', 'one way', 'two ways', 'three ways', 'four ways', 'five ways', 'six ways'][who.length] ?? `${who.length} ways`;
-  if (b.split.method === 'equal' && who.length === parties.length) return `split ${ways}`;
-  return `paid by ${n(payer)} · ${who.length} share`;
+/** One person's part of a spend, in words, for a Settle up row. */
+function yourShare(b: Pick<BillData, 'amount' | 'split'>, me: Party, name: string, inr: number, show: (n: number) => string): string {
+  const share = (owedOf(b.amount, b.split)[me] ?? 0) * (b.amount ? inr / b.amount : 0);
+  return share > 0.5 ? `${me === 'me' ? 'your' : `${name}’s`} share ${show(share)}` : `not ${me === 'me' ? 'yours' : `${name}’s`}`;
+}
+
+/** Who paid a spend, by name: one, or each of several. */
+function paidBy(b: Pick<BillData, 'split'>, n: (p: Party) => string): string {
+  const who = Object.keys(b.split.payers).filter((p) => (b.split.payers[p] ?? 0) > 0.005).map(n);
+  return who.length ? who.join(' and ') : n('me');
 }
 
 /* ------------------------------------------------------------------ */
@@ -623,7 +623,7 @@ function DaySpends({ trip, day, names, show }: { trip: ObjectRecord<TripData>; d
               </View>
               <View style={{ flexGrow: 1, flexShrink: 1, gap: 1, minWidth: 0 }}>
                 <Text numberOfLines={1} style={{ color: C.white, fontSize: 15, lineHeight: 20, fontFamily: F.s }}>{b.title}</Text>
-                <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>{`${n(payer)} paid · for ${forWhom(b.data, n)}`}</Text>
+                <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>{`${paidBy(b.data, n)} paid · for ${forWhom(b.data, n)}`}</Text>
               </View>
               <Text style={{ color: C.white, fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{show(inr)}</Text>
             </Pressable>
@@ -1158,8 +1158,13 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
                 </View>
                 <View style={{ flexGrow: 1, flexShrink: 1, gap: 1, minWidth: 0 }}>
                   <Text numberOfLines={1} style={{ color: quiet ? C.mid : C.white, fontSize: 16, lineHeight: 21, letterSpacing: -0.2, fontFamily: F.s }}>{b.title}</Text>
-                  <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${dayMonth(b.data.date)} · ${fl.line}`}</Text>
-                  {!pay ? <Text numberOfLines={1} style={{ color: MUTED, fontSize: 11, lineHeight: 15, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${show(inr)} total · ${splitWords(b.data, names, parties)}`}</Text> : null}
+                  <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${dayMonth(b.data.date)} · ${pay ? fl.line : yourShare(b.data, me, n(me), inr, show)}`}</Text>
+                  {!pay ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                      <Face name={n(payer)} color={faceColor(parties, payer)} size={16} font={7} />
+                      <Text numberOfLines={1} style={{ flexShrink: 1, color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${paidBy(b.data, n)} paid ${show(inr)} · for ${forWhom(b.data, n)}`}</Text>
+                    </View>
+                  ) : null}
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 2, flexShrink: 0 }}>
                   <Text numberOfLines={1} style={{ color: tint, fontSize: 16, lineHeight: 21, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{quiet ? '·' : fl.own ? show(fl.own) : `${fl.amount > 0 ? '+' : '−'}${show(Math.abs(fl.amount))}`}</Text>
