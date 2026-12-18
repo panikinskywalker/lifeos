@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.186 · 19 Dec 2026
+
+**Spend lists trip spends.** Money's Spend screen and the day you tap now show your share of each trip spend as its own row, so their totals match Money home. Tap one to open the expense.
+
 ## v0.0.185 · 19 Dec 2026
 
 **Trip spends count on Money.** Your share of every trip spend now counts in Money's spending, by day and category, whoever paid: cash, the forex card, or a friend. When a card payment looks like a trip spend you paid, To check asks once whether they're the same; Yes counts it once, at your share.

@@ -3,7 +3,7 @@ import { FlatList, Pressable, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { format } from 'date-fns';
-import { periodRange, spendQuery, type SpendKind, type SpendPeriod, type SpendSort } from '@modules/finance/spend';
+import { periodRange, spendQuery, tripSpendRows, type SpendKind, type SpendPeriod, type SpendSort } from '@modules/finance/spend';
 import { dailySpend, incomeInRange, spendInRange } from '@modules/finance/lib';
 import { categoryOf, type TransactionData } from '@modules/finance/types';
 import type { ObjectRecord } from '@core/domain/types';
@@ -179,6 +179,7 @@ export function SpendScreen() {
   if (!r) return null;
   const line = (x: Tx) => {
     const d = x.data;
+    if (x.object === 'bill') return ['Your share, on a trip', byDate ? null : format(day(d.date), 'd MMM')].filter(Boolean).join(' · ');
     const split = splitOf(d);
     const third = split ? `split ${split.parts.length} ways` : d.originalCurrency ? `${d.originalCurrency} ${d.originalAmount}` : d.accountId ? names[d.accountId] : null;
     return [kindWord(d), third, byDate ? null : format(day(d.date), 'd MMM')].filter(Boolean).join(' · ');
@@ -305,12 +306,12 @@ function MonthDays({ days, onDay }: { days: Array<{ date: string; total: number 
 
 /** The payments of the day you tapped. */
 function DaySheet({ date, onClose }: { date: string | null; onClose: () => void }) {
-  const items = useLive((o) => (date ? o.records.query<TransactionData>('transaction', { filter: { and: [{ field: 'data.date', op: 'eq', value: date }] }, sort: [{ field: 'data.amount', dir: 'desc' }] }, { limit: 200 }) : []), [date]);
+  const items = useLive((o) => (date ? [...o.records.query<TransactionData>('transaction', { filter: { and: [{ field: 'data.date', op: 'eq', value: date }] } }, { limit: 200 }), ...tripSpendRows(o, date, date)].sort((a, b) => b.data.amount - a.data.amount) : []), [date]);
   return (
     <Sheet visible={!!date} onClose={onClose} title={date ? format(day(date), 'EEE d MMM') : ''}>
       <View>
         {items.map((x) => (
-          <TxRow key={x.id} tx={x} line={kindWord(x.data)} />
+          <TxRow key={x.id} tx={x} line={x.object === 'bill' ? 'Your share, on a trip' : kindWord(x.data)} />
         ))}
       </View>
     </Sheet>

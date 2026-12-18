@@ -2,6 +2,7 @@ import type { LifeOSContext } from '@core/registry/context';
 import type { ObjectRecord } from '@core/domain/types';
 import type { TransactionData } from './types';
 import { incomeOf, spentOf } from '@core/dashboard/money';
+import { tripShares } from './lib';
 
 /**
  * The Spend screen's query (M4.2c): a period, what to count (spending,
@@ -60,9 +61,22 @@ export interface SpendResult {
   label: string;
 }
 
+/**
+ * Your share of trip spends no bank payment is tied to, as rows like payments
+ * (19 Dec): the Bill itself, its amount your share, so the Spend screen adds up
+ * to what Money home says.
+ */
+export function tripSpendRows(os: LifeOSContext, from: string, to: string): Array<ObjectRecord<TransactionData>> {
+  return tripShares(os, from, to).flatMap((t) => {
+    const b = os.records.get(t.id);
+    return b ? [{ ...b, data: { kind: 'expense', amount: t.amount, category: t.category, date: t.date } as TransactionData }] : [];
+  });
+}
+
 export function spendQuery(os: LifeOSContext, q: SpendQuery, now = new Date()): SpendResult {
   const r = periodRange(q.period, now);
   const all = os.records.query<TransactionData>('transaction', r.from ? { filter: { and: [{ field: 'data.date', op: 'gte', value: r.prevFrom ?? r.from }, { field: 'data.date', op: 'lte', value: r.to }] } } : {}, { limit: 20000 });
+  if (q.kind === 'spending' || q.kind === 'all') all.push(...tripSpendRows(os, r.prevFrom ?? r.from ?? '0000-01-01', r.to));
   const words = (q.search ?? '').trim().toLowerCase();
   const inPeriod = (t: TransactionData, from: string | null, to: string | null) => (!from || t.date >= from) && (!to || t.date <= to);
   const base = (e: ObjectRecord<TransactionData>) =>

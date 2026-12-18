@@ -180,7 +180,7 @@ export function TxRow({ tx, line, minHeight = 60 }: { tx: ObjectRecord<Transacti
   const router = useRouter();
   const money = os.format.currency;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${tx.title}, ${signedAmount(tx.data, money)}, ${line}`} onPress={() => router.push(`/entity/transaction/${tx.id}` as never)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight, opacity: pressed ? 0.7 : 1 })}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${tx.title}, ${signedAmount(tx.data, money)}, ${line}`} onPress={() => router.push((tx.object === 'bill' ? { pathname: '/module/[id]/[page]', params: { id: 'travel', page: 'bill', bill: tx.id } } : `/entity/transaction/${tx.id}`) as never)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight, opacity: pressed ? 0.7 : 1 })}>
       <Disc name={tx.title} />
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text variant="rowTitle" numberOfLines={1}>{tx.title}</Text>

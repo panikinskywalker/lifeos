@@ -37,3 +37,19 @@ describe('Trip spends on Money (19 Dec)', () => {
     expect(dailySpend(os, '2026-12-10', '2026-12-12').map((d) => d.total)).toEqual([1100, 1200, 1200]);
   });
 });
+
+describe('the Spend screen lists trip spends (19 Dec)', () => {
+  it('your share of a trip spend is a row, in the total and the categories, and leaves when an account is picked', async () => {
+    const { spendQuery } = await import('./spend');
+    os.records.create({ object: 'transaction', data: { date: '2026-12-10', amount: 500, category: 'food', kind: 'expense' } });
+    const b = os.records.create({ object: 'bill', title: 'Ichiran', data: { kind: 'spend', amount: 3000, currency: 'JPY', inr: 1800, date: '2026-12-11', category: 'food', tripId: 'trip1', split: { payers: { a: 3000 }, method: 'exact', shares: { me: 1000, a: 2000 } } } });
+    const now = new Date('2026-12-19T12:00:00');
+    const r = spendQuery(os, { period: 'month', kind: 'spending' }, now);
+    expect([r.total, r.count, r.items.map((x) => [x.title, x.object, x.data.amount])[0]]).toEqual([1100, 2, ['Ichiran', 'bill', 600]]);
+    expect(r.total).toBe(spendInRange(os, '2026-12-01', '2026-12-19'));
+    expect(r.byCategory).toEqual([expect.objectContaining({ category: 'food', total: 1100, count: 2 })]);
+    expect(spendQuery(os, { period: 'month', kind: 'income' }, now).count).toBe(0);
+    expect(spendQuery(os, { period: 'month', kind: 'spending', accountIds: ['acc'] }, now).count).toBe(0);
+    expect(spendQuery(os, { period: 'month', kind: 'spending', search: 'ichi' }, now).items.map((x) => x.id)).toEqual([b.id]);
+  });
+});

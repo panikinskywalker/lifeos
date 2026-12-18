@@ -800,6 +800,8 @@ friend paid) adds your share to Money's spending, on its day, in its category
 booking's charge is; Yes ties it (*pays*) and the payment counts at your share,
 the Bill no more. Until it is answered both count. Other Bills (Udhari) stay
 off Money for now.
+On the Spend screen each such share is a row of its own (the Bill, at your
+share), opening the expense, so the list adds up to Money's figure.
 
 **Settle up sorts and filters** (19 Dec): newest or oldest first, by day with
 each day's total, or biggest first; a person (what they paid or had a part in)

@@ -182,19 +182,19 @@ const TRIP_CAT: Record<string, string> = { food: 'food', transport: 'transport',
  * reflect in my money board"). One tied to a payment (`pays`, or Your payment)
  * counts there instead, at your share, so nothing counts twice.
  */
-export function tripShares(os: LifeOSContext, start: string, end: string): Array<{ date: string; category: string; amount: number }> {
+export function tripShares(os: LifeOSContext, start: string, end: string): Array<{ id: string; date: string; category: string; amount: number }> {
   if (!os.registry.objects.has('bill')) return [];
-  const rows = os.db.all<{ data: string }>(
-    `SELECT b.data FROM records b WHERE b.object='bill' AND b.deleted_at IS NULL AND json_extract(b.data,'$.kind')='spend' AND json_extract(b.data,'$.tripId') IS NOT NULL
+  const rows = os.db.all<{ id: string; data: string }>(
+    `SELECT b.id, b.data FROM records b WHERE b.object='bill' AND b.deleted_at IS NULL AND json_extract(b.data,'$.kind')='spend' AND json_extract(b.data,'$.tripId') IS NOT NULL
        AND json_extract(b.data,'$.transactionId') IS NULL AND json_extract(b.data,'$.date') BETWEEN ? AND ?
        AND NOT EXISTS (SELECT 1 FROM links l JOIN records t ON t.id = l.from_id AND t.object='transaction' AND t.deleted_at IS NULL WHERE l.to_id = b.id AND l.kind='pays' AND l.deleted_at IS NULL)`,
     [start, end],
   );
-  const out: Array<{ date: string; category: string; amount: number }> = [];
+  const out: Array<{ id: string; date: string; category: string; amount: number }> = [];
   for (const r of rows) {
     const d = JSON.parse(r.data) as { amount: number; inr?: number; date: string; category?: string; split: SplitSpec };
     const mine = d.amount ? (owedOf(d.amount, d.split).me ?? 0) * ((d.inr ?? d.amount) / d.amount) : 0;
-    if (mine > 0.005) out.push({ date: d.date, category: TRIP_CAT[d.category ?? ''] ?? 'travel', amount: Math.round(mine * 100) / 100 });
+    if (mine > 0.005) out.push({ id: r.id, date: d.date, category: TRIP_CAT[d.category ?? ''] ?? 'travel', amount: Math.round(mine * 100) / 100 });
   }
   return out;
 }
