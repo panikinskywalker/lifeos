@@ -7,6 +7,12 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.182 · 18 Dec 2026
+
+**Budget's Paid / + Booked / + Estimates switch is back.** v0.0.181 took it out by mistake, which left the page stuck on everything, estimates included.
+
+**Your own spends show what you spent.** In Settle up, a spend that's only yours (each their own, or just you) shows your amount in white. Before, it was greyed out with a dot.
+
 ## v0.0.181 · 18 Dec 2026
 
 **Split a receipt asks who paid.** A Paid by row of faces sits above the items, you first. Before, it changed only when you tapped the small label.

@@ -13,7 +13,7 @@ export type FlowTone = keyof typeof FLOW;
  * someone covered for you (owe, coral), or someone's own (grey, nothing
  * moves for you). `amount` is signed in INR: + comes to you, - leaves you.
  */
-export function flowOf(b: Pick<BillData, 'kind' | 'amount' | 'split'>, me: Party, inr: number, names: Record<string, string>, money: (n: number) => string = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`): { tone: FlowTone; amount: number; line: string; tag: string } {
+export function flowOf(b: Pick<BillData, 'kind' | 'amount' | 'split'>, me: Party, inr: number, names: Record<string, string>, money: (n: number) => string = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`): { tone: FlowTone; amount: number; line: string; tag: string; /** Your share of a spend that is only yours, which moves nothing between you but is still what you spent. */ own?: number } {
   const n = (p: Party) => (p === 'me' ? 'You' : names[p] ?? 'Someone');
   const f = b.amount ? inr / b.amount : 0;
   const from = Object.keys(b.split.payers).find((p) => (b.split.payers[p] ?? 0) > 0) ?? 'me';
@@ -33,7 +33,7 @@ export function flowOf(b: Pick<BillData, 'kind' | 'amount' | 'split'>, me: Party
   const You = you[0]!.toUpperCase() + you.slice(1);
   if (lent > 0.5) return { tone: 'lent', amount: lent, line: share > 0.5 ? `${you} paid ${money(paid)}, ${your} share ${money(share)}` : `${you} paid it all for ${others.map((p) => (p === 'me' ? 'you' : n(p))).join(', ')}`, tag: `${You} lent` };
   if (lent < -0.5) return { tone: 'owe', amount: lent, line: paid > 0.5 ? `${you} paid ${money(paid)}, ${your} share ${money(share)}` : `${n(from)} paid, ${your} share ${money(share)}`, tag: me === 'me' ? 'You owe' : `${n(me)} owes` };
-  if (share > 0.5) return { tone: 'none', amount: 0, line: `${your} own spend, ${money(share)}`, tag: me === 'me' ? 'Your own' : `${n(me)}’s own` };
+  if (share > 0.5) return { tone: 'none', amount: 0, own: share, line: `${your} own spend, ${money(share)}`, tag: me === 'me' ? 'Your own' : `${n(me)}’s own` };
   const whose = Object.keys(owed).filter((p) => (owed[p] ?? 0) > 0.005);
   return { tone: 'none', amount: 0, line: whose.length === 1 ? `${n(whose[0]!)}’s own, nothing for ${you}` : `${n(from)} paid, not ${your}`, tag: 'Not yours' };
 }

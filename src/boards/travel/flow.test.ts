@@ -20,5 +20,8 @@ describe('flowOf: what a trip Bill means for you', () => {
   it('someone’s own spend says so, and each paying their own shows your part, not the total', () => {
     expect(flowOf(spend({ a: 2200 }, { a: 2200 }, 2200), 'me', 2200, names)).toMatchObject({ tone: 'none', line: 'Asha’s own, nothing for you' });
     expect(flowOf(spend({ me: 5000, a: 5000 }, { me: 5000, a: 5000 }, 10000), 'me', 10000, names)).toMatchObject({ tone: 'none', line: 'your own spend, ₹5,000' });
+    // Still what you spent, so Settle up shows it (18 Dec); someone else's own carries nothing for you.
+    expect(flowOf(spend({ me: 5000, a: 5000 }, { me: 5000, a: 5000 }, 10000), 'me', 10000, names).own).toBe(5000);
+    expect(flowOf(spend({ a: 2200 }, { a: 2200 }, 2200), 'me', 2200, names).own).toBeUndefined();
   });
 });

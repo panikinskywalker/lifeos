@@ -231,7 +231,7 @@ function Budget({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
   const show = useShow(trip);
   const parties = tripParties(trip);
   const [scope, setScope] = useState<string>('me');
-  const level: LevelPick = 'estimate';
+  const [level, setLevel] = useState<LevelPick>('estimate');
   const who = scope === 'all' ? undefined : scope;
   const whoName = who ? names[who] ?? 'Someone' : 'Everyone';
   const d = useLive((os) => {
@@ -262,7 +262,8 @@ function Budget({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
         </Bleed>
       </Anim>
 
-      <Anim k="jr" delay={230}>
+      <Anim k="jr" delay={230} style={{ gap: 12 }}>
+        <Seg options={[{ value: 'paid', label: 'Paid' }, { value: 'booked', label: '+ Booked' }, { value: 'estimate', label: '+ Estimates' }]} value={level} onChange={setLevel} />
         <Projected p={p} cap={cap} level={level} whoName={whoName} show={show} cats={byCategory(items, who)} />
       </Anim>
 
@@ -1148,10 +1149,10 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
               );
             }
             const fl = flows.get(b.id)!;
-            const tint = FLOW[fl.tone];
-            const quiet = fl.tone === 'none';
+            const tint = fl.own ? C.white : FLOW[fl.tone];
+            const quiet = fl.tone === 'none' && !fl.own;
             return (
-              <Pressable key={b.id} accessibilityRole="button" accessibilityState={{ expanded: false }} accessibilityLabel={`${b.title}, ${show(inr)}. ${fl.tag}${quiet ? '' : ` ${show(Math.abs(fl.amount))}`}`} onPress={() => setOpen(b.id)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingVertical: 6, paddingLeft: 8, paddingRight: 10, marginHorizontal: -8, borderRadius: 16, backgroundColor: pay && fl.tone === 'in' ? 'rgba(95,208,138,0.10)' : 'transparent' }}>
+              <Pressable key={b.id} accessibilityRole="button" accessibilityState={{ expanded: false }} accessibilityLabel={`${b.title}, ${show(inr)}. ${fl.tag}${quiet ? '' : ` ${show(fl.own ?? Math.abs(fl.amount))}`}`} onPress={() => setOpen(b.id)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingVertical: 6, paddingLeft: 8, paddingRight: 10, marginHorizontal: -8, borderRadius: 16, backgroundColor: pay && fl.tone === 'in' ? 'rgba(95,208,138,0.10)' : 'transparent' }}>
                 <View style={{ justifyContent: 'center', alignItems: 'center', flexShrink: 0, width: 36, height: 36, backgroundColor: quiet ? C.raised : `${tint}26`, borderRadius: 18 }}>
                   <Ic n={pay ? 'repeat' : CAT_ICON[b.data.category ?? 'other'] ?? 'file'} size={16} color={quiet ? C.mid : tint} />
                 </View>
@@ -1161,7 +1162,7 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
                   {!pay ? <Text numberOfLines={1} style={{ color: MUTED, fontSize: 11, lineHeight: 15, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${show(inr)} total · ${splitWords(b.data, names, parties)}`}</Text> : null}
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 2, flexShrink: 0 }}>
-                  <Text numberOfLines={1} style={{ color: tint, fontSize: 16, lineHeight: 21, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{quiet ? '·' : `${fl.amount > 0 ? '+' : '−'}${show(Math.abs(fl.amount))}`}</Text>
+                  <Text numberOfLines={1} style={{ color: tint, fontSize: 16, lineHeight: 21, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{quiet ? '·' : fl.own ? show(fl.own) : `${fl.amount > 0 ? '+' : '−'}${show(Math.abs(fl.amount))}`}</Text>
                   <Text numberOfLines={1} style={{ color: tint, fontSize: 11, lineHeight: 14, fontFamily: F.s }}>{fl.tag}</Text>
                 </View>
               </Pressable>
