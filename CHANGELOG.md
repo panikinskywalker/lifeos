@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.187 · 19 Dec 2026
+
+**A booking's spend is matched to its card charge too.** When a stay you paid is in Settle up (Nara Stay) and the bank shows the card charge, To check now asks whether they're the same, so it isn't counted twice on Money.
+
 ## v0.0.186 · 19 Dec 2026
 
 **Spend lists trip spends.** Money's Spend screen and the day you tap now show your share of each trip spend as its own row, so their totals match Money home. Tap one to open the expense.

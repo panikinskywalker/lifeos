@@ -154,6 +154,11 @@ describe('money on a trip', () => {
     expect(Math.round(spendInRange(os, '2026-12-01', '2026-12-31'))).toBe(Math.round(before));
     undoBookingCharge(os, ask.id);
     expect(os.records.get<{ share?: number }>(tx.id)!.data.share).toBeUndefined();
+    // A booking's spend you paid, the booking still showing some to pay: the charge is that spend.
+    const beta = os.records.query<{ sourceKey?: string }>('event', {}, { limit: 50 }).find((e) => e.data.sourceKey?.endsWith(':booking:s2'))!;
+    const inn = makeBill(os, 'Beta inn', { amount: 6000, currency: 'JPY', rate: 0.6, date: '2026-12-09', category: 'stays', split: { payers: { me: 6000 }, method: 'equal', shares: { me: 1, [ben]: 1 } }, tripId: t.id, groupId: t.data.groupId, eventId: beta.id });
+    const tx2 = os.records.create({ object: 'transaction', data: { amount: 3598, kind: 'expense', category: 'travel', date: '2026-12-09', merchant: 'Airbnb' } });
+    expect((os.filings.forSource(tx2.id).find((f) => f.kind === TRIP_CHARGE)!.before as { billId?: string }).billId).toBe(inn.id);
   });
 
   it('a paid booking whose spend is in Settle up already offers that spend, not a second one; tied, it counts once (15 Dec)', () => {

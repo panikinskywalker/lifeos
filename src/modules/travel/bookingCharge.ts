@@ -75,7 +75,8 @@ export function matchBookingCharge(os: LifeOSContext, txId: string): string | nu
     }
     // A spend you paid on your own, within a day of the charge (19 Dec, Rutvij: "my own spends should also reflect in my money board"): the charge may be what paid it.
     for (const b of tripBills(os, trip.id)) {
-      if (b.data.kind !== 'spend' || b.data.eventId || Object.keys(b.data.split.payers).join() !== 'me' || !b.data.amount) continue;
+      // A booking's spend too (Nara Stay, 19 Dec): what you paid for it may be this charge though the booking still shows some to pay.
+      if (b.data.kind !== 'spend' || Object.keys(b.data.split.payers).join() !== 'me' || !b.data.amount) continue;
       if (Math.abs(Date.parse(`${b.data.date}T12:00:00`) - at) > 1.5 * DAY) continue;
       if (os.links.forEntity(b.id, 'pays').some((l) => l.other.object === 'transaction')) continue;
       const inr = b.data.inr ?? b.data.amount;
