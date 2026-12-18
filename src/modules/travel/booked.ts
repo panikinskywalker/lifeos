@@ -56,6 +56,8 @@ export interface TravelEvent {
   lastConnection?: string;
   steps?: string;
   sourceKey?: string;
+  /** A cancelled booking's refund came back (ms); it leaves Pending refunds. */
+  refundedAt?: number;
 }
 
 export const statusOf = (e: { data: Pick<TravelEvent, 'booking'> }): BookingStatus => e.data.booking ?? 'confirmed';

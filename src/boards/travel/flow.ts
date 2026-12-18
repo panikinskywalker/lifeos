@@ -1,0 +1,39 @@
+/** What a trip Bill means for one person: plain words and a colour. Pure, so it is tested. */
+import type { Party } from '@core/money/split';
+import { owedOf } from '@core/money/split';
+import type { BillData } from '@modules/finance';
+
+/** Colours for money moving: to you, from you, owed, lent, nobody's business. */
+export const FLOW = { in: '#5FD08A', out: '#FFB547', owe: '#FF6B7A', lent: '#A9C4FF', none: '#8E8E96' } as const;
+export type FlowTone = keyof typeof FLOW;
+
+/**
+ * What one Bill means for `me`, in plain words: a payback to you (green),
+ * one you made (amber), a spend you covered for others (lent, blue), one
+ * someone covered for you (owe, coral), or someone's own (grey, nothing
+ * moves for you). `amount` is signed in INR: + comes to you, - leaves you.
+ */
+export function flowOf(b: Pick<BillData, 'kind' | 'amount' | 'split'>, me: Party, inr: number, names: Record<string, string>, money: (n: number) => string = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`): { tone: FlowTone; amount: number; line: string; tag: string } {
+  const n = (p: Party) => (p === 'me' ? 'You' : names[p] ?? 'Someone');
+  const f = b.amount ? inr / b.amount : 0;
+  const from = Object.keys(b.split.payers).find((p) => (b.split.payers[p] ?? 0) > 0) ?? 'me';
+  if (b.kind === 'payment') {
+    const to = Object.keys(b.split.shares).find((p) => (b.split.shares[p] ?? 0) > 0) ?? 'me';
+    if (to === me) return { tone: 'in', amount: inr, line: `${n(from)} paid ${me === 'me' ? 'you' : n(me)} back`, tag: 'Paid back to you' };
+    if (from === me) return { tone: 'out', amount: -inr, line: `${me === 'me' ? 'You' : n(me)} paid ${n(to)} back`, tag: 'You paid back' };
+    return { tone: 'none', amount: 0, line: `${n(from)} paid ${n(to)} back`, tag: 'Not yours' };
+  }
+  const owed = owedOf(b.amount, b.split);
+  const paid = (b.split.payers[me] ?? 0) * f;
+  const share = (owed[me] ?? 0) * f;
+  const others = Object.keys(owed).filter((p) => p !== me && (owed[p] ?? 0) > 0.005);
+  const lent = paid - share;
+  const you = me === 'me' ? 'you' : n(me);
+  const your = me === 'me' ? 'your' : `${n(me)}’s`;
+  const You = you[0]!.toUpperCase() + you.slice(1);
+  if (lent > 0.5) return { tone: 'lent', amount: lent, line: share > 0.5 ? `${you} paid ${money(paid)}, ${your} share ${money(share)}` : `${you} paid it all for ${others.map((p) => (p === 'me' ? 'you' : n(p))).join(', ')}`, tag: `${You} lent` };
+  if (lent < -0.5) return { tone: 'owe', amount: lent, line: paid > 0.5 ? `${you} paid ${money(paid)}, ${your} share ${money(share)}` : `${n(from)} paid, ${your} share ${money(share)}`, tag: me === 'me' ? 'You owe' : `${n(me)} owes` };
+  if (share > 0.5) return { tone: 'none', amount: 0, line: `${your} own spend, ${money(share)}`, tag: me === 'me' ? 'Your own' : `${n(me)}’s own` };
+  const whose = Object.keys(owed).filter((p) => (owed[p] ?? 0) > 0.005);
+  return { tone: 'none', amount: 0, line: whose.length === 1 ? `${n(whose[0]!)}’s own, nothing for ${you}` : `${n(from)} paid, not ${your}`, tag: 'Not yours' };
+}

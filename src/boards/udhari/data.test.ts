@@ -50,14 +50,14 @@ describe('a group’s page', () => {
     makeBill(os, 'Ramen', { amount: 1000, date: '2026-11-20', split: { payers: { me: 1000 }, method: 'equal', shares: { me: 1, [kalpak]: 1 } }, groupId: group });
     makeBill(os, 'Taxi', { amount: 600, date: '2026-11-22', split: { payers: { [kalpak]: 600 }, method: 'equal', shares: { me: 1, [kalpak]: 1 } }, groupId: group });
     makeBill(os, 'Elsewhere', { amount: 400, date: '2026-11-23', split: { payers: { me: 400 }, method: 'equal', shares: { me: 1, [yash]: 1 } } });
-    expect(groupRecords(os, group).map((r) => [r.title, r.amount, r.sub])).toEqual([['Taxi', -300, 'Kalpak paid ₹600'], ['Ramen', 500, 'you paid ₹1,000']]);
+    expect(groupRecords(os, group).map((r) => [r.title, r.amount, r.sub])).toEqual([['Taxi', -300, 'Kalpak paid ₹600 · your share ₹300'], ['Ramen', 500, 'you paid ₹1,000 · your share ₹500']]);
     expect(groupBalances(os, group)).toEqual([{ personId: kalpak, name: 'Kalpak Rao', amount: 200 }]);
   });
 
   it('shows a payment as money moving: + when it came to you, − when you paid', () => {
     makePayment(os, kalpak, 'me', 300, { date: '2026-11-24', groupId: group });
     makePayment(os, 'me', kalpak, 100, { date: '2026-11-25', groupId: group });
-    expect(groupRecords(os, group).map((r) => [r.sub, r.amount])).toEqual([['you paid Kalpak', -100], ['Kalpak paid you', 300]]);
+    expect(groupRecords(os, group).map((r) => [r.sub, r.amount])).toEqual([['you paid Kalpak back', -100], ['Kalpak paid you back', 300]]);
   });
 
   it('on a person’s page too, a payment from them is + and one to them is −', () => {
@@ -70,7 +70,7 @@ describe('a group’s page', () => {
     makeBill(os, 'My visa', { amount: 4000, date: '2026-11-14', split: { payers: { me: 4000 }, method: 'equal', shares: { me: 1 } }, groupId: group });
     makeBill(os, 'His insurance', { amount: 2200, date: '2026-11-11', split: { payers: { [kalpak]: 2200 }, method: 'equal', shares: { [kalpak]: 1 } }, groupId: group });
     makeBill(os, 'eSIMs', { amount: 120, date: '2026-11-10', split: { payers: { me: 60, [kalpak]: 60 }, method: 'exact', shares: { me: 60, [kalpak]: 60 } }, groupId: group });
-    expect(groupRecords(os, group).map((r) => [r.title, r.aside])).toEqual([['My visa', 'yours ₹4,000'], ['His insurance', 'Kalpak\'s ₹2,200'], ['eSIMs', 'each their own ₹120']]);
+    expect(groupRecords(os, group).map((r) => [r.title, r.aside])).toEqual([['My visa', 'your own ₹4,000'], ['His insurance', 'Kalpak\'s own, not yours'], ['eSIMs', 'each their own ₹120']]);
   });
 });
 

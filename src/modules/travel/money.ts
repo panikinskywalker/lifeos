@@ -370,11 +370,22 @@ export function thingsCost(os: LifeOSContext, tripId: string): { planned: { coun
   return out;
 }
 
+/** Mark a cancelled booking's refund as back (or not back after all); returns its Undo. */
+export function markRefunded(os: LifeOSContext, eventId: string, on = true, now = Date.now()): () => void {
+  const e = os.records.get<TravelEvent>(eventId);
+  if (!e) throw new Error(`Booking ${eventId} not found`);
+  const was = e.data.refundedAt;
+  os.records.update<TravelEvent>(eventId, { data: { refundedAt: on ? now : undefined } }, 'user');
+  return () => {
+    if (os.records.get(eventId)) os.records.update<TravelEvent>(eventId, { data: { refundedAt: was } }, 'user');
+  };
+}
+
 /** Cancelled bookings with money paid on them: the refund still to come, and each person's part. */
 export function pendingRefunds(os: LifeOSContext, trip: ObjectRecord<TripData>): Array<{ e: ObjectRecord<TravelEvent>; inr: number; each: number }> {
   const parties = tripParties(trip);
   return [...tripStays(os, trip.id), ...tripTickets(os, trip.id), ...tripOthers(os, trip.id)]
-    .filter((e) => statusOf(e) === 'cancelled')
+    .filter((e) => statusOf(e) === 'cancelled' && !e.data.refundedAt)
     .map((e) => {
       const m = moneyOf(e);
       const inr = m.paid * (rateFor(trip, m.currency) ?? 0);

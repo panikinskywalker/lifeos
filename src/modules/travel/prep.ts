@@ -294,3 +294,90 @@ export function clothesSpaceId(os: LifeOSContext): string | null {
   if (!os.registry.objects.has('space')) return null;
   return os.records.query<{ holds?: string }>('space', {}, { limit: 100 }).find((s) => s.data.holds === 'clothes')?.id ?? null;
 }
+
+/* ------------------------------------------------------------------ */
+/* Papers already in your files                                         */
+/* ------------------------------------------------------------------ */
+
+export interface PaperMatch {
+  /** The Document record (found in a folder you picked, or added before). */
+  id: string;
+  title: string;
+  /** Why it looks like this trip's: "flight 6E 2104", "Hotel Sakura", "visa · Japan". */
+  why: string;
+  /** The booking it is the paper of, when it names one. */
+  eventId?: string;
+  kind: ShelfKind;
+}
+
+interface DocLike {
+  kind?: string;
+  tripId?: string;
+  eventId?: string;
+  expiresOn?: string;
+  text?: string;
+  file?: { uri?: string; name?: string; mime?: string };
+}
+const flat = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const squash = (s: string) => flat(s).replace(/ /g, '');
+
+/**
+ * Documents with a file that look like this trip's papers but are not on it
+ * yet: a flight number, a booking reference or a stay's name in the title,
+ * file name or text; a visa naming the destination; a passport valid past the
+ * trip; travel insurance. Read on the phone; nothing leaves.
+ */
+export function papersInFiles(os: LifeOSContext, trip: ObjectRecord<TripData>, limit = 12): PaperMatch[] {
+  if (!os.registry.objects.has('document')) return [];
+  const onTrip = new Set(tripDocuments(os, trip.id).map((d) => d.id));
+  const ev = linkedTo<{ kind?: string; flightNo?: string; reference?: string; booking?: string }>(os, trip.id, 'event').filter((e) => !e.archived && e.data.booking !== 'cancelled');
+  const stays = ev.filter((e) => e.data.kind === 'stay').map((e) => ({ id: e.id, label: e.title.replace(/^Stay · /, ''), name: flat(e.title.replace(/^Stay · /, '')) })).filter((s) => s.name.length >= 6);
+  const flights = ev.filter((e) => e.data.flightNo).map((e) => ({ id: e.id, no: squash(e.data.flightNo!), label: e.data.flightNo! }));
+  const refs = ev.filter((e) => (e.data.reference ?? '').replace(/\W/g, '').length >= 5).map((e) => ({ id: e.id, ref: squash(e.data.reference!), title: e.title.replace(/^(Stay|Ticket) · /, '') }));
+  const place = flat(trip.data.destination ?? '');
+  const end = trip.data.endDate ?? trip.data.startDate ?? '';
+  const out: PaperMatch[] = [];
+  const docs = os.records.query<DocLike>('document', {}, { limit: 5000 }).filter((d) => !d.archived && d.data.file?.uri && !onTrip.has(d.id) && (!d.data.tripId || d.data.tripId === trip.id));
+  for (const d of docs) {
+    const hay = flat(`${d.title} ${d.data.file?.name ?? ''} ${(d.data.text ?? '').slice(0, 20000)}`);
+    const tight = hay.replace(/ /g, '');
+    const f = flights.find((x) => tight.includes(x.no));
+    const r = refs.find((x) => tight.includes(x.ref));
+    const s = stays.find((x) => hay.includes(x.name));
+    let m: Omit<PaperMatch, 'id' | 'title'> | null = null;
+    if (f) m = { why: `flight ${f.label}`, eventId: f.id, kind: 'ticket' };
+    else if (r) m = { why: `booking for ${r.title}`, eventId: r.id, kind: 'stay' };
+    else if (s) m = { why: `stay at ${s.label}`, eventId: s.id, kind: 'stay' };
+    else if (/\bvisa\b/.test(hay) && place && hay.includes(place)) m = { why: `visa · ${trip.data.destination}`, kind: 'visa' };
+    else if ((d.data.kind === 'id' || /\bpassport\b/.test(hay)) && /\bpassport\b/.test(hay) && (!d.data.expiresOn || !end || d.data.expiresOn >= end)) m = { why: d.data.expiresOn ? `passport, valid to ${dm(d.data.expiresOn)} ${d.data.expiresOn.slice(0, 4)}` : 'passport', kind: 'passport' };
+    else if ((d.data.kind === 'insurance' || /\binsurance\b/.test(hay)) && /\btravel\b/.test(hay) && (!d.data.expiresOn || !trip.data.startDate || d.data.expiresOn >= trip.data.startDate)) m = { why: 'travel insurance', kind: 'insurance' };
+    if (m) out.push({ id: d.id, title: d.title, ...m });
+  }
+  const RANK: Record<ShelfKind, number> = { ticket: 0, stay: 1, visa: 2, passport: 3, insurance: 4, qr: 5, doc: 6 };
+  return out.sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.title.localeCompare(b.title)).slice(0, limit);
+}
+
+/** Put a found paper on the trip (and on its booking); returns the Undo. */
+export function addPaperToTrip(os: LifeOSContext, docId: string, tripId: string, eventId?: string): () => void {
+  const d = os.records.get<DocLike>(docId);
+  if (!d) return () => undefined;
+  const was = { tripId: d.data.tripId, eventId: d.data.eventId };
+  os.records.update<DocLike>(docId, { data: { tripId, ...(eventId && !d.data.eventId ? { eventId } : {}) } }, 'user');
+  if (!os.links.forEntity(docId, 'trip').some((l) => l.other.id === tripId)) os.links.link(docId, tripId, 'trip', {}, 'user');
+  return () => {
+    if (!os.records.get(docId)) return;
+    if (!was.tripId) os.links.unlink(docId, tripId, 'trip', 'user');
+    os.records.update<DocLike>(docId, { data: was }, 'user');
+  };
+}
+
+/** App names in a download's notes ("Google Maps, Google Translate and Navitime"), for store links. */
+export function appNames(notes: string | undefined): string[] {
+  const first = (notes ?? '').split('\n')[0] ?? '';
+  return first
+    .replace(/[.;:]$/, '')
+    .split(/,|\band\b|\//)
+    .map((x) => x.replace(/\(.*?\)/g, '').trim())
+    .filter((x) => x.length >= 2 && x.length <= 28 && /^[\p{Lu}\d]/u.test(x))
+    .slice(0, 8);
+}

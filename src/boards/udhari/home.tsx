@@ -421,7 +421,7 @@ export function PersonBody({ row, page, onEdit, onLinked }: { row: PersonRow | n
         {personId ? (
           <View style={{ gap: 8 }}>
             <SectionHead title="Between you" sub="tap one to open it" />
-            {local.length ? <GroupTiles nets={Object.fromEntries(row.by.map((p) => [p.title, p.amount]))} items={local.map((r) => ({ key: r.key, group: r.group, title: r.title, sub: `${format(new Date(`${r.date}T00:00:00`), 'd MMM yyyy')} · ${r.sub}`, amount: r.amount, aside: r.aside, onPress: () => { if (r.route.startsWith('/entity/bill/')) onEdit(r.route.slice('/entity/bill/'.length)); else router.push(r.route as never); } }))} /> : <Text color="secondary" style={{ fontSize: 13 }}>Nothing shared with them in LifeOS.</Text>}
+            {local.length ? <GroupTiles nets={Object.fromEntries(row.by.map((p) => [p.title, p.amount]))} items={local.map((r) => ({ key: r.key, group: r.group, title: r.title, sub: `${format(new Date(`${r.date}T00:00:00`), 'd MMM yyyy')} · ${r.sub}`, amount: r.amount, aside: r.aside, payment: r.payment, onPress: () => { if (r.route.startsWith('/entity/bill/')) onEdit(r.route.slice('/entity/bill/'.length)); else router.push(r.route as never); } }))} /> : <Text color="secondary" style={{ fontSize: 13 }}>Nothing shared with them in LifeOS.</Text>}
           </View>
         ) : null}
 
@@ -429,7 +429,7 @@ export function PersonBody({ row, page, onEdit, onLinked }: { row: PersonRow | n
           <View style={{ gap: 8 }}>
             <SectionHead title="Only on Splitwise" sub="not in LifeOS, so not in the list above" />
             {theirs?.error ? <Text style={{ fontSize: 13, color: t.c.alert.coralText }}>{`Splitwise: ${theirs.error.slice(0, 120)}`}</Text> : null}
-            <GroupTiles items={swRows.map((e) => ({ key: String(e.id), group: swGroupOf(e), title: e.payment ? 'Payment' : e.description, sub: [format(new Date(e.date), 'd MMM yyyy'), `${money(Number(e.cost), e.currency_code)} in all`].join(' · '), amount: mine(e), currency: e.currency_code }))} />
+            <GroupTiles items={swRows.map((e) => ({ key: String(e.id), group: swGroupOf(e), title: e.payment ? 'Payment' : e.description, sub: [format(new Date(e.date), 'd MMM yyyy'), `${money(Number(e.cost), e.currency_code)} in all`].join(' · '), amount: mine(e), currency: e.currency_code, payment: !!e.payment }))} />
           </View>
         ) : null}
 
@@ -441,7 +441,11 @@ export function PersonBody({ row, page, onEdit, onLinked }: { row: PersonRow | n
   );
 }
 
-interface TileItem { key: string; group: string; title: string; sub: string; amount: number; currency?: string; /** Shown, in its own colour, when the amount is nothing to you. */ aside?: string; onPress?: () => void }
+interface TileItem { key: string; group: string; title: string; sub: string; amount: number; currency?: string; /** Shown, in its own colour, when the amount is nothing to you. */ aside?: string; /** A payback: green when it came to you, amber when you paid it. */ payment?: boolean; onPress?: () => void }
+
+/** Paybacks look different from expenses: green came to you, amber you paid. */
+export const PAID_IN = '#5FD08A';
+export const PAID_OUT = '#FFB547';
 
 /** A person's records, one tile per group (a trip, Football, between you): its name and what is owed in it on top, its records under it. */
 export function GroupTiles({ items, nets }: { items: TileItem[]; nets?: Record<string, number> }) {
@@ -473,7 +477,12 @@ export function GroupTiles({ items, nets }: { items: TileItem[]; nets?: Record<s
                     <Text numberOfLines={1} style={{ fontSize: 14, lineHeight: 19, fontWeight: '600' }}>{r.title}</Text>
                     <Text numberOfLines={1} color="secondary" style={{ fontSize: 12, lineHeight: 16 }}>{r.sub}</Text>
                   </View>
-                  {Math.abs(r.amount) >= 0.5 ? <Text style={{ fontSize: 14, fontWeight: '700', color: tone(r.amount) }}>{`${r.amount > 0 ? '+' : '−'}${money(r.amount, r.currency)}`}</Text> : r.aside ? <Text style={{ fontSize: 13, fontWeight: '700', color: blocks.sky }}>{r.aside}</Text> : null}
+                  {Math.abs(r.amount) >= 0.5 ? (
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={{ fontSize: 14, fontWeight: '700', color: r.payment ? (r.amount > 0 ? PAID_IN : PAID_OUT) : tone(r.amount) }}>{`${r.amount > 0 ? '+' : '−'}${money(r.amount, r.currency)}`}</Text>
+                      <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: '600', color: r.payment ? (r.amount > 0 ? PAID_IN : PAID_OUT) : tone(r.amount) }}>{r.payment ? (r.amount > 0 ? 'paid you back' : 'you paid back') : r.amount > 0 ? 'you lent' : 'you owe'}</Text>
+                    </View>
+                  ) : r.aside ? <Text numberOfLines={1} style={{ maxWidth: 150, fontSize: 12, fontWeight: '600', color: t.c.fg.secondary }}>{r.aside}</Text> : null}
                 </>
               );
               const style = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10, paddingVertical: 9, borderTopWidth: 1, borderColor: t.c.line };

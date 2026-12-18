@@ -10,7 +10,7 @@ import { financeModule, makeBill, makePayment, billBalanceWith } from '../financ
 import { balanceWith, settleUp, undoSettle } from '../finance/split';
 import { projectsModule } from '../projects';
 import { placesModule } from '../places';
-import { byCategory, categoryLines, checklistOf, costByDay, JR_PASS_7, moneyInsights, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
+import { byCategory, categoryLines, checklistOf, costByDay, JR_PASS_7, moneyInsights, markRefunded, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
 
 /**
  * The trip template, slices 4 and 5: money shared Splitwise's way (core's
@@ -274,6 +274,11 @@ describe('the Budget page’s reading of the ledger', () => {
     expect(c.planned).toMatchObject({ count: 1, names: ['Tower'], cost: 2000 });
     expect(c.want).toMatchObject({ count: 2, names: ['Garden', 'Market'], cost: 600, unknown: 1 });
     expect(pendingRefunds(os, t).map((r) => [r.e.title, r.inr, r.each])).toEqual([['Stay · Old inn', 3000, 1500]]);
+    // Marked back: it leaves the list; Undo brings it back.
+    const undo = markRefunded(os, pendingRefunds(os, t)[0]!.e.id);
+    expect(pendingRefunds(os, t)).toEqual([]);
+    undo();
+    expect(pendingRefunds(os, t)).toHaveLength(1);
   });
 });
 

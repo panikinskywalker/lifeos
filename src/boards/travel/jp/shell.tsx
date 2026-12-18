@@ -360,6 +360,8 @@ export function TripScreen({ tripId, active, children, scroll = true, bar: wantB
       ) : (
         <View style={[{ flex: 1 }, pad]}>{children}</View>
       )}
+      {/* Content scrolls under the clock and battery: a solid strip keeps them readable and nothing overlaps. */}
+      {scroll ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top, backgroundColor: C.ink }} /> : null}
       {bar ? <TripBar tripId={tripId} active={active} /> : null}
     </View>
   );

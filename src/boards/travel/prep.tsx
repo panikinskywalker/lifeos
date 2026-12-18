@@ -7,11 +7,13 @@ import type { ObjectRecord } from '@core/domain/types';
 import type { LifeOSContext } from '@core/registry/context';
 import { useLive } from '@ui/hooks';
 import { useTheme } from '@ui/theme/ThemeProvider';
-import { Icon, Sheet, Text as KitText, useToast } from '@ui/kit';
+import { ActionSheet, Icon, Sheet, Text as KitText, useToast } from '@ui/kit';
+import { addFolder as addDocFolder, folders as docFolders, rescan as rescanFolders } from '@modules/documents';
+import { openFileOnPhone, pickPaper, storeLink } from './jp/files';
 import { toggleTask, type TaskData } from '@modules/projects';
 import {
-  backHome, checklistOf, clothesSpaceId, daysToStart, deadlines, departureDay, docsShelf, dueToday, emergencyFor, filterChecklist, isDone, isDownload, KIND_WORDS, notesOf, offlineSavedAt, pack, packingList, projectedOf, readyToFly, SECTION_LABEL, stillPacked, tripBalances, tripFlights, tripLedger, tripPapers, tripPhase,
-  type ClothesKind, type PackingList, type Paper, type ShelfTile, type TaskLike, type TripData,
+  addPaperToTrip, appNames, backHome, checklistOf, clothesSpaceId, daysToStart, deadlines, departureDay, docsShelf, dueToday, emergencyFor, filterChecklist, isDone, isDownload, KIND_WORDS, notesOf, offlineSavedAt, pack, papersInFiles, packingList, projectedOf, readyToFly, SECTION_LABEL, stillPacked, tripBalances, tripFlights, tripLedger, tripPapers, tripPhase,
+  type ClothesKind, type PackingList, type Paper, type PaperMatch, type ShelfTile, type TaskLike, type TripData,
 } from '@modules/travel';
 import { companions, plural } from './parts';
 import { Anim, bgImage, JP_SANS, MONO, TopTabs } from './jp/kit';
@@ -555,10 +557,17 @@ function Packing({ ctx, trip, items }: { ctx: LifeOSContext; trip: ObjectRecord<
   const over = tripPhase(trip.data) === 'back';
   const toAddClothes = suggested.map((c) => c.id);
   const toAddThings = [...fromList, ...fromBath, ...fromBrain].filter((i) => !i.packed).map((i) => i.title);
+  const openTasks = tasks.filter((t) => !isDone(t));
+  const toTick = toAddClothes.length + toAddThings.length + openTasks.length;
   const doPack = () => {
-    const n = toAddClothes.length + toAddThings.length;
+    const n = toTick;
     if (!n) return;
-    const undo = setBag([...packedClothes, ...toAddClothes], [...packedThings, ...toAddThings]);
+    const bagUndo = toAddClothes.length + toAddThings.length ? setBag([...packedClothes, ...toAddClothes], [...packedThings, ...toAddThings]) : undefined;
+    for (const t of openTasks) toggleTask(ctx, t as unknown as ObjectRecord<TaskData>);
+    const undo = () => {
+      bagUndo?.();
+      for (const t of openTasks) ctx.records.update(t.id, { status: t.status ?? 'todo', data: { completedAt: undefined } }, 'user');
+    };
     toast.show({ message: `Packed ${plural(n, 'thing')} for ${trip.data.destination || trip.title}`, icon: 'check', undo });
   };
   const unpack = () => {
@@ -568,65 +577,101 @@ function Packing({ ctx, trip, items }: { ctx: LifeOSContext; trip: ObjectRecord<
   const flight = d.flights.find((f) => trip.data.startDate && f.data.startAt && isoOf(f.data.startAt) === trip.data.startDate);
   const leaveBy = flight?.data.startAt ? flight.data.startAt - (list.abroad ? 3.5 : 2) * 3_600_000 : null;
   const shortLine = list.short.map((s) => `${KIND_WORDS[s.kind][1]}: ${s.have ? `${s.have} clean` : 'none clean'}, ${s.want} needed`).join(' · ');
+  // One list: everything to pack (the trip's list, the bathroom, Claude's, your clothes), ticked into the bag.
+  type Row = { key: string; title: string; tag?: string; inside: boolean; flip: () => void; sparkle?: boolean };
+  const rows: Row[] = [
+    ...tasks.map((t) => ({ key: t.id, title: t.title, inside: isDone(t), flip: () => tick(t) })),
+    ...fromList.map((i) => ({ key: `l:${i.title}`, title: i.title, inside: i.packed, flip: () => flipThing(i.title, i.packed) })),
+    ...fromBath.map((i) => ({ key: `b:${i.title}`, title: i.title, tag: 'bathroom', inside: i.packed, flip: () => flipThing(i.title, i.packed) })),
+    ...fromBrain.map((i) => ({ key: `c:${i.title}`, title: i.title, tag: 'suggested', sparkle: true, inside: i.packed, flip: () => flipThing(i.title, i.packed) })),
+    ...[...inBag, ...suggested].map((c) => ({ key: `w:${c.id}`, title: c.title, tag: c.packedHere ? 'clothes' : 'clothes · suggested', inside: !!c.packedHere, flip: () => flipCloth(c.id, !!c.packedHere) })),
+  ];
+  const out = rows.filter((r) => !r.inside);
+  const inside = rows.filter((r) => r.inside);
+  const [showIn, setShowIn] = useState(false);
+  const [quick, setQuick] = useState('');
+  const addQuick = () => {
+    const what = quick.trim();
+    if (!what) return;
+    const r = ctx.records.create({ object: 'task', title: what, status: 'todo', data: { priority: 'medium', tripId: trip.id, section: 'packing' } }, 'user');
+    toast.show({ message: `${what} added to pack`, icon: 'check', undo: () => ctx.records.delete(r.id) });
+    setQuick('');
+  };
+  const row = (r: Row, i: number, n: number) => (
+    <React.Fragment key={r.key}>
+      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: r.inside }} accessibilityLabel={r.title} onPress={r.flip} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingVertical: 6, opacity: pressed ? 0.75 : 1 })}>
+        <Tick done={r.inside} label={r.title} onPress={r.flip} />
+        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
+          <Text numberOfLines={2} style={{ color: r.inside ? C.low : C.white, fontSize: 15, lineHeight: 20, fontFamily: F.semi, textDecorationLine: r.inside ? 'line-through' : 'none' }}>{r.title}</Text>
+          {r.tag ? <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.med }}>{r.tag}</Text> : null}
+        </View>
+        {r.sparkle ? <Ico name="sparkle" size={13} color={C.lime} /> : null}
+      </Pressable>
+      {i < n - 1 ? <View style={{ height: 1, backgroundColor: C.line }} /> : null}
+    </React.Fragment>
+  );
   return (
     <>
       <Anim k="jr" delay={110}>
-        <View style={{ gap: 10, padding: 16, backgroundColor: C.tile, borderRadius: 28 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Ico name="sparkle" size={15} color={C.lime} />
-            <Text numberOfLines={1} style={{ flexShrink: 1, color: C.lime, fontSize: 11, lineHeight: 14, letterSpacing: 0.9, fontVariant: ['tabular-nums'], fontFamily: F.semi }}>LIFEOS SUGGESTS · {list.days} DAYS{list.daysGuessed ? ' (NO DATES)' : ''} · {CLIMATE_WORD[list.climate]}{list.abroad ? ', ABROAD' : ''}</Text>
+        <View style={{ gap: 12, padding: 16, backgroundColor: C.tile, borderRadius: 24 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
+            <Text style={{ flexGrow: 1, color: C.white, fontSize: 17, lineHeight: 22, letterSpacing: -0.2, fontFamily: F.semi }}>{rows.length ? `Packed ${inside.length} of ${rows.length}` : 'Nothing on the list yet'}</Text>
+            <Text style={{ color: C.mid, fontSize: 12, fontFamily: F.med }}>{list.days} days{list.abroad ? ' · abroad' : ''}</Text>
           </View>
-          <Text style={{ color: C.white, fontSize: 20, lineHeight: 26, letterSpacing: -0.3, fontFamily: F.bold }}>
-            {suggestLine(list)}
-            {list.days > 7 ? <Text style={{ color: 'rgba(245,245,247,0.5)' }}>, laundry once a week</Text> : null}
-          </Text>
-          {shortLine && list.clothes.length ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, paddingHorizontal: 12, backgroundColor: RED_SOFT, borderRadius: 16 }}>
-              <Ico name="alert" size={15} color={RED_TEXT} />
-              <Text style={{ flexShrink: 1, color: RED_TEXT, fontSize: 13, fontFamily: F.semi }}>{shortLine}</Text>
+          {rows.length ? (
+            <View style={{ height: 8, borderRadius: 4, backgroundColor: C.raised, overflow: 'hidden' }}>
+              <View style={{ width: `${Math.round((inside.length / rows.length) * 100)}%`, height: 8, borderRadius: 4, backgroundColor: C.lime }} />
             </View>
           ) : null}
+          <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.med }}>Clothes to take: {suggestLine(list)}{list.days > 7 ? ', and plan a laundry once a week' : ''}.</Text>
+          {shortLine && list.clothes.length ? <Text style={{ color: RED_TEXT, fontSize: 13, lineHeight: 18, fontFamily: F.semi }}>Short: {shortLine}</Text> : null}
         </View>
       </Anim>
 
-      <Anim k="jr" delay={170}>
-        <View style={{ gap: 14, padding: 16, backgroundColor: C.tile, borderRadius: 28, overflow: 'hidden' }}>
-          <Head17
-            pad={false}
-            title="Clothes"
-            sub={list.clothes.length ? `${inBag.length} in the bag · ${suggested.length} suggested` : 'none in Home yet'}
-            right={
-              <Pressable accessibilityRole="button" onPress={() => router.push((d.space ? { pathname: '/module/[id]/[page]', params: { id: 'inventory', page: 'space', space: d.space } } : '/module/inventory/index') as never)} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 26, paddingHorizontal: 11, borderRadius: 999, backgroundColor: C.raised }}>
-                <Ico name="chevron" size={13} color={C.mid} />
-                <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.semi }}>Home › Clothes</Text>
-              </Pressable>
-            }
-          />
-          {inBag.length ? <Lane label={`IN THE BAG · ${inBag.length}`}>{inBag.map((c) => <PackPill key={c.id} look="in" title={c.title} onPress={() => flipCloth(c.id, true)} />)}</Lane> : null}
-          {suggested.length ? <Lane label={`SUGGESTED, NOT YET IN · ${suggested.length}`}>{suggested.map((c) => <PackPill key={c.id} look="suggested" title={c.title} onPress={() => flipCloth(c.id, false)} />)}</Lane> : null}
-          {notPicked.length ? <Lane label="NOT PICKED">{notPicked.map((c) => <PackPill key={c.id} look="out" title={c.title} onPress={() => flipCloth(c.id, false)} />)}</Lane> : null}
-          {away.length ? <Lane label="AWAY">{away.map((c) => <PackPill key={c.id} look="away" title={c.title} note={c.state === 'wash' ? 'in the wash' : 'packed for another trip'} />)}</Lane> : null}
-          {!list.clothes.length ? <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.med }}>Clothes are Assets in Home › Clothes. Add yours there and they show here, sized to the days.</Text> : null}
-        </View>
-      </Anim>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 54, paddingLeft: 16, paddingRight: 6, backgroundColor: C.tile, borderRadius: 999 }}>
+        <Ico name="plus" size={18} color={C.lime} />
+        <TextInput value={quick} onChangeText={setQuick} onSubmitEditing={addQuick} blurOnSubmit={false} returnKeyType="done" placeholder="Add a thing to pack" placeholderTextColor={C.low} selectionColor={C.lime} accessibilityLabel="Add a thing to pack" style={[{ flexGrow: 1, flexShrink: 1, minWidth: 0, color: C.white, fontSize: 16, fontFamily: F.med, paddingVertical: 0 }, Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null]} />
+        {quick.trim() ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Add" onPress={addQuick} style={{ height: 42, paddingHorizontal: 16, borderRadius: 21, backgroundColor: C.lime, justifyContent: 'center' }}>
+            <Text style={{ color: C.ink, fontSize: 14, fontFamily: F.bold }}>Add</Text>
+          </Pressable>
+        ) : null}
+      </View>
 
-      <Anim k="jr" delay={230}>
-        <View style={{ gap: 14, padding: 16, backgroundColor: C.tile, borderRadius: 28, overflow: 'hidden' }}>
-          <Head17 pad={false} title="Things" sub={`${thingsIn} of ${thingsTotal} in`} />
-          <Lane label="FROM THE TRIP’S LIST">
-            {tasks.map((t) => <PackPill key={t.id} look={isDone(t) ? 'in' : 'out'} title={t.title} onPress={() => tick(t)} />)}
-            {fromList.map((i) => <PackPill key={i.title} look={i.packed ? 'in' : 'out'} title={i.title} onPress={() => flipThing(i.title, i.packed)} />)}
-          </Lane>
-          {fromBath.length ? <Lane label="FROM THE BATHROOM">{fromBath.map((i) => <PackPill key={i.title} look={i.packed ? 'in' : 'out'} title={i.title} tag="BATH" onPress={() => flipThing(i.title, i.packed)} />)}</Lane> : null}
-          <Lane label={fromBrain.length ? 'FROM CLAUDE · KEPT FOR TRIPS LIKE THIS ONE' : 'ADD YOUR OWN'}>
-            {fromBrain.map((i) => <PackPill key={i.title} look={i.packed ? 'in' : 'out'} title={i.title} sparkle onPress={() => flipThing(i.title, i.packed)} />)}
-            <Pressable accessibilityRole="button" onPress={() => setAdding(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1.5, borderColor: 'rgba(245,245,247,0.25)', borderStyle: 'dashed', flexShrink: 0 }}>
-              <Ico name="plus" size={14} color={C.mid} />
-              <Text style={{ color: C.mid, fontSize: 13, fontFamily: F.semi }}>Add a thing</Text>
-            </Pressable>
-          </Lane>
+      {out.length ? (
+        <Anim k="jr" delay={170}>
+          <View style={{ paddingTop: 14, paddingHorizontal: 14, paddingBottom: 6, backgroundColor: C.tile, borderRadius: 24 }}>
+            <Text style={{ color: C.white, fontSize: 17, lineHeight: 22, letterSpacing: -0.2, fontFamily: F.semi, paddingBottom: 4 }}>{`To pack · ${out.length}`}</Text>
+            {out.map((r, i) => row(r, i, out.length))}
+          </View>
+        </Anim>
+      ) : rows.length ? (
+        <View style={{ padding: 16, backgroundColor: C.tile, borderRadius: 24 }}>
+          <Text style={{ color: C.white, fontSize: 15, fontFamily: F.semi }}>Everything is in the bag.</Text>
         </View>
-      </Anim>
+      ) : null}
+
+      {inside.length ? (
+        <View style={{ gap: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: showIn }} onPress={() => setShowIn((x) => !x)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 4 }}>
+            <Ico name="bag" size={14} color={C.lime} />
+            <Text style={{ flexGrow: 1, color: C.mid, fontSize: 14, fontFamily: F.semi }}>{`In the bag · ${inside.length}`}</Text>
+            <Text style={{ color: C.mid, fontSize: 13, fontFamily: F.semi }}>{showIn ? 'Hide' : 'Show'}</Text>
+          </Pressable>
+          {showIn ? <View style={{ paddingHorizontal: 14, paddingVertical: 6, backgroundColor: C.tile, borderRadius: 24 }}>{inside.map((r, i) => row(r, i, inside.length))}</View> : null}
+        </View>
+      ) : null}
+
+      <Pressable accessibilityRole="button" onPress={() => router.push((d.space ? { pathname: '/module/[id]/[page]', params: { id: 'inventory', page: 'space', space: d.space } } : '/module/inventory/index') as never)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, backgroundColor: C.tile, borderRadius: 24 }}>
+        <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' }}>
+          <Ico name="bag" size={15} color={C.mid} />
+        </View>
+        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
+          <Text style={{ color: C.white, fontSize: 15, lineHeight: 20, fontFamily: F.semi }}>{list.clothes.length ? `Your clothes · ${notPicked.length} more at home` : 'Add your clothes'}</Text>
+          <Text style={{ color: C.mid, fontSize: 12, lineHeight: 17, fontFamily: F.med }}>{list.clothes.length ? (away.length ? `${away.length} in the wash or packed elsewhere` : 'pick more in Home › Clothes') : 'in Home › Clothes; they show up here to tick'}</Text>
+        </View>
+        <Ico name="chevron" size={14} color={C.mid} />
+      </Pressable>
 
       {depart.length || leaveBy ? (
         <Anim k="jr" delay={290}>
@@ -636,7 +681,7 @@ function Packing({ ctx, trip, items }: { ctx: LifeOSContext; trip: ObjectRecord<
               <Pressable key={t.id} accessibilityRole="button" onPress={() => tick(t)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58 }}>
                 <Tick done={isDone(t)} label={t.title} onPress={() => tick(t)} />
                 <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ color: isDone(t) ? C.low : C.white, fontSize: 15, lineHeight: 20, fontFamily: F.semi, textDecorationLine: isDone(t) ? 'line-through' : 'none' }}>{t.title}</Text>
+                  <Text numberOfLines={2} style={{ color: isDone(t) ? C.low : C.white, fontSize: 15, lineHeight: 20, fontFamily: F.semi, textDecorationLine: isDone(t) ? 'line-through' : 'none' }}>{t.title}</Text>
                   {isDone(t) && t.data.completedAt ? (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                       <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: C.lime, alignItems: 'center', justifyContent: 'center' }}>
@@ -664,19 +709,17 @@ function Packing({ ctx, trip, items }: { ctx: LifeOSContext; trip: ObjectRecord<
         </Anim>
       ) : null}
 
-      <Anim k="jr" delay={350}>
-        {over && d.still ? (
-          <Pressable accessibilityRole="button" onPress={unpack} style={{ height: 54, borderRadius: 999, backgroundColor: C.lime, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-            <Ico name="bag" size={17} color={C.ink} />
-            <Text style={{ color: C.ink, fontSize: 16, lineHeight: 20, fontFamily: F.semi }}>Back home: {d.still} to the wash</Text>
-          </Pressable>
-        ) : (
-          <Pressable accessibilityRole="button" accessibilityState={{ disabled: !(toAddClothes.length + toAddThings.length) }} onPress={doPack} style={{ height: 54, borderRadius: 999, backgroundColor: toAddClothes.length + toAddThings.length ? C.lime : C.raised, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-            <Ico name="bag" size={17} color={toAddClothes.length + toAddThings.length ? C.ink : C.mid} />
-            <Text style={{ color: toAddClothes.length + toAddThings.length ? C.ink : C.mid, fontSize: 16, lineHeight: 20, fontFamily: F.semi }}>{toAddClothes.length + toAddThings.length ? 'Pack' : 'All packed'}</Text>
-          </Pressable>
-        )}
-      </Anim>
+      {over && d.still ? (
+        <Pressable accessibilityRole="button" onPress={unpack} style={{ height: 52, borderRadius: 999, backgroundColor: C.lime, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+          <Ico name="bag" size={17} color={C.ink} />
+          <Text style={{ color: C.ink, fontSize: 15, lineHeight: 20, fontFamily: F.semi }}>Back home: {d.still} to the wash</Text>
+        </Pressable>
+      ) : toTick > 1 ? (
+        <Pressable accessibilityRole="button" onPress={doPack} style={{ height: 48, borderRadius: 999, backgroundColor: C.raised, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+          <Ico name="check" size={16} color={C.lime} />
+          <Text style={{ color: C.white, fontSize: 15, lineHeight: 20, fontFamily: F.semi }}>{`Tick all ${toTick} as packed`}</Text>
+        </Pressable>
+      ) : null}
       <AddItemSheet ctx={ctx} trip={trip} visible={adding} onClose={() => setAdding(false)} section="packing" />
     </>
   );
@@ -707,202 +750,249 @@ function Docs({ ctx, trip, items }: { ctx: LifeOSContext; trip: ObjectRecord<Tri
   const router = useRouter();
   const toast = useToast();
   const tick = useTick(ctx);
-  const d = useLive((os) => ({ shelf: docsShelf(os, trip), papers: tripPapers(os, trip), saved: offlineSavedAt(os, trip.id) }), [trip.id, trip.version, items.length]);
-  const [at, setAt] = useState(0);
+  const d = useLive((os) => ({ shelf: docsShelf(os, trip), papers: tripPapers(os, trip), saved: offlineSavedAt(os, trip.id), found: papersInFiles(os, trip), folders: os.registry.objects.has('document') ? docFolders(os).length : -1 }), [trip.id, trip.version, items.length]);
+  const [adding, setAdding] = useState<{ title: string; kind: string; eventId?: string; task?: string } | null>(null);
+  const [showDone, setShowDone] = useState(false);
+  const [looking, setLooking] = useState(false);
   const sos = emergencyFor(trip);
   const downloads = items.filter(isDownload);
-  const photos = d.papers.filter((p) => p.kind === 'Photo');
-  const paper: Paper | undefined = d.papers[Math.min(at, d.papers.length - 1)];
   const call = (n: string) => Linking.openURL(`tel:${n.replace(/[^\d+]/g, '')}`).catch(() => undefined);
-  const addDoc = () => router.push({ pathname: '/entity/[type]/new', params: { type: 'document', tripId: trip.id } } as never);
   const offline = async () => {
     if (await saveOfflineCopy(ctx, trip).catch(() => false)) toast.show({ message: 'Offline copy saved', icon: 'check' });
     else toast.show({ message: 'Couldn’t save the offline copy', icon: 'alert' });
   };
-  const openTile = (s: ShelfTile) => {
-    if (s.open.task) router.push(`/entity/task/${s.open.task}` as never);
-    else if (s.open.document) router.push(`/entity/document/${s.open.document}` as never);
-    else goTrip(router, tripRoutes.bookings(trip.id));
-  };
-  const download = async (p: Paper) => {
-    if (p.file && ctx.device?.folders?.open) {
-      await ctx.device.folders.open(p.file.uri, p.file.mime).catch(() => toast.show({ message: 'Couldn’t open that file', icon: 'alert' }));
+  // A paper opens: its file in the phone's own viewer (a PDF in the PDF viewer), else the booking it belongs to.
+  const openPaper = async (p: Paper) => {
+    if (p.file) {
+      if (!(await openFileOnPhone(ctx, p.file.uri, p.file.mime))) toast.show({ message: 'Couldn’t open that file', icon: 'alert' });
       return;
     }
-    const text = [p.title, '', ...p.lines].join('\n');
-    if (!(await shareText(`${p.title.replace(/[^\w-]+/g, '-').toLowerCase()}.txt`, text, 'text/plain', p.title).catch(() => false))) toast.show({ message: 'Couldn’t save that paper', icon: 'alert' });
+    if (p.source === 'event') router.push(tripRoutes.booking(p.id));
+    else router.push(`/entity/document/${p.id}` as never);
   };
   const remove = (p: Paper) => {
     ctx.records.delete(p.id, 'user');
-    toast.show({ message: `${p.title} deleted`, icon: 'check', undo: () => ctx.records.restore(p.id, 'user') });
+    toast.show({ message: `${p.title} taken off the trip`, icon: 'check', undo: () => ctx.records.restore(p.id, 'user') });
+  };
+  // Add a paper: a photo, or a file from the phone; it goes on the trip (and its booking), and the to-do it answers is ticked.
+  const addFile = async (how: 'camera' | 'photo' | 'file') => {
+    const want = adding;
+    setAdding(null);
+    if (!want) return;
+    const got = await pickPaper(how);
+    if (!got) return;
+    const kind = want.kind === 'passport' ? 'id' : want.kind === 'insurance' ? 'insurance' : want.kind === 'ticket' || want.kind === 'stay' ? 'ticket' : 'other';
+    const doc = ctx.records.create({ object: 'document', title: want.title || got.name, data: { kind, tripId: trip.id, ...(want.eventId ? { eventId: want.eventId } : {}), file: { uri: got.uri, name: got.name, mime: got.mime, size: got.size, modified: Date.now(), folder: '', path: '' } } }, 'user');
+    const task = want.task ? ctx.records.get<TaskLike>(want.task) : undefined;
+    const ticked = task && !isDone(task);
+    if (ticked) ctx.records.update(task.id, { status: 'done', data: { completedAt: Date.now() } }, 'user');
+    toast.show({ message: `${doc.title} added${ticked ? ' and ticked' : ''}`, icon: 'check', undo: () => { ctx.records.delete(doc.id, 'user'); if (ticked) ctx.records.update(task!.id, { status: task!.status ?? 'todo', data: { completedAt: undefined } }, 'user'); } });
+  };
+  const take = (m: PaperMatch) => {
+    const undo = addPaperToTrip(ctx, m.id, trip.id, m.eventId);
+    toast.show({ message: `${m.title} added to the trip`, icon: 'check', undo });
+  };
+  const takeAll = () => {
+    const undos = d.found.map((m) => addPaperToTrip(ctx, m.id, trip.id, m.eventId));
+    toast.show({ message: `${d.found.length} papers added to the trip`, icon: 'check', undo: () => undos.reverse().forEach((u) => u()) });
+  };
+  const lookInFolder = async () => {
+    setLooking(true);
+    try {
+      if (!docFolders(ctx).length && !(await addDocFolder(ctx))) return;
+      await rescanFolders(ctx);
+    } catch {
+      toast.show({ message: 'Couldn’t read that folder', icon: 'alert' });
+    } finally {
+      setLooking(false);
+    }
   };
   const savedAt = d.saved ? `${dm(isoOf(d.saved))}, ${hhmm(d.saved)}` : null;
-  const tiles = d.shelf;
-  const rows: ShelfTile[][] = [];
-  for (let i = 0; i < tiles.length; i += 2) rows.push(tiles.slice(i, i + 2));
+  const needed = d.shelf.filter((s) => s.status !== 'done');
+  const done = d.shelf.filter((s) => s.status === 'done');
+  const files = d.papers.filter((p) => p.source === 'document');
+  const bookings = d.papers.filter((p) => p.source === 'event');
+  const btn = (label: string, onPress: () => void, primary = false) => (
+    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={4} style={{ height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: primary ? C.lime : C.raised, justifyContent: 'center', flexShrink: 0 }}>
+      <Text style={{ color: primary ? C.ink : C.white, fontSize: 13, fontFamily: F.bold }}>{label}</Text>
+    </Pressable>
+  );
+  const paperRow = (p: Paper, i: number, n: number) => (
+    <React.Fragment key={p.id}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Open ${p.title}`} onPress={() => openPaper(p)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, paddingVertical: 8, opacity: pressed ? 0.75 : 1 })}>
+        <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: p.file ? '#F3F1EC' : C.raised, alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <Ico name={p.kind === 'E-ticket' ? 'plane' : 'file'} size={17} color={p.file ? C.ink : C.mid} />
+        </View>
+        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
+          <Text numberOfLines={2} style={{ color: C.white, fontSize: 15, lineHeight: 20, fontFamily: F.semi }}>{p.title}</Text>
+          <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 17, fontFamily: F.reg }}>{[p.file ? (p.kind === 'PDF' ? 'PDF · opens in your viewer' : `${p.kind} · opens in your viewer`) : 'no file yet · opens the booking', p.lines[0]].filter(Boolean).join(' · ')}</Text>
+        </View>
+        {p.source === 'document' ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Take ${p.title} off the trip`} onPress={() => remove(p)} hitSlop={8} style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}>
+            <Ico name="trash" size={16} color={C.low} />
+          </Pressable>
+        ) : (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Add the file for ${p.title}`} onPress={() => setAdding({ title: p.title, kind: p.kind === 'E-ticket' ? 'ticket' : 'stay', eventId: p.id })} hitSlop={6} style={{ height: 32, paddingHorizontal: 12, borderRadius: 16, backgroundColor: C.raised, justifyContent: 'center' }}>
+            <Text style={{ color: C.lime, fontSize: 12, fontFamily: F.bold }}>Add file</Text>
+          </Pressable>
+        )}
+      </Pressable>
+      {i < n - 1 ? <View style={{ height: 1, backgroundColor: C.line }} /> : null}
+    </React.Fragment>
+  );
   return (
     <>
       <Anim k="jr" delay={110}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 14, backgroundColor: C.tile, borderRadius: 20 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14, backgroundColor: C.tile, borderRadius: 20 }}>
           <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: LIME_SOFT, alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
             <Ico name="download" size={16} color={C.lime} />
           </View>
           <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
-            <Text style={{ color: C.white, fontSize: 14, fontFamily: F.bold }}>{savedAt ? `Saved offline · ${savedAt}` : 'Not saved offline yet'}</Text>
-            <Text style={{ color: C.mid, fontSize: 12, fontFamily: F.reg }}>bookings, tickets, addresses and the plan</Text>
+            <Text style={{ color: C.white, fontSize: 14, lineHeight: 19, fontFamily: F.bold }}>{savedAt ? `Saved offline · ${savedAt}` : 'Not saved offline yet'}</Text>
+            <Text style={{ color: C.mid, fontSize: 12, lineHeight: 17, fontFamily: F.reg }}>every booking, ticket and address, readable with no signal</Text>
           </View>
-          <Pressable accessibilityRole="button" onPress={offline} style={{ height: 34, paddingHorizontal: 12, borderRadius: 999, backgroundColor: C.raised, justifyContent: 'center', flexShrink: 0 }}>
-            <Text style={{ color: C.white, fontSize: 13, lineHeight: 20, fontFamily: F.semi }}>{savedAt ? 'Update' : 'Save'}</Text>
-          </Pressable>
+          {btn(savedAt ? 'Update' : 'Save', offline, !savedAt)}
         </View>
       </Anim>
 
-      <Anim k="jr" delay={170}>
-        <View style={{ flexDirection: 'row', gap: 12 }}>
-          <Pressable accessibilityRole="button" onPress={() => (d.papers.length ? setAt(0) : addDoc())} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, gap: 10, padding: 14, backgroundColor: C.tile, borderRadius: 26 }}>
-            <PaperStack count={d.papers.length} />
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' }}>
-                <Ico name="file" size={14} color={C.mid} />
-              </View>
-              <View style={{ minWidth: 0, flexShrink: 1 }}>
-                <Text numberOfLines={1} style={{ color: C.white, fontSize: 14, fontFamily: F.bold }}>Your files</Text>
-                <Text numberOfLines={1} style={{ color: C.mid, fontSize: 11, fontFamily: F.reg }}>tickets, stays, papers</Text>
-              </View>
-            </View>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={addDoc} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, height: 136, borderRadius: 26, overflow: 'hidden', backgroundColor: '#2B1A1F' }}>
-            <View style={[bgImage('linear-gradient(180deg, #5A3A3C 0%, #2B1A1F 55%, #120C0E 100%)'), { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }]} />
-            {[
-              { w: 68, t: -19, l: '10%', c: '#F4A8CE', o: 0.56 },
-              { w: 70, t: 3, l: '52%', c: '#C0607E', o: 0.74 },
-              { w: 97, t: -4, l: '91%', c: '#FFD6BE', o: 0.73 },
-              { w: 90, t: 49, l: '87%', c: '#F4A8CE', o: 0.46 },
-              { w: 79, t: 88, l: '44%', c: '#C0607E', o: 0.4 },
-              { w: 54, t: 90, l: '68%', c: '#FFD6BE', o: 0.48 },
-            ].map((g, i) => (
-              <View key={i} style={[bgImage(`radial-gradient(closest-side, ${g.c} 0%, ${g.c} 55%, rgba(0,0,0,0) 100%)`), { position: 'absolute', width: g.w, height: g.w, top: g.t, left: g.l as `${number}%`, borderRadius: g.w / 2, opacity: g.o, filter: `blur(${Math.round(g.w / 6)}px)` } as object]} />
-            ))}
-            <View style={[bgImage('linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,0.35) 100%)'), { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }]} />
-            <View style={{ position: 'absolute', left: 14, right: 14, bottom: 12 }}>
-              <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: C.white, fontSize: 17, lineHeight: 21, fontFamily: F.bold }}>Photos of papers</Text>
-              <Text numberOfLines={1} style={{ color: 'rgba(255,255,255,0.75)', fontSize: 12, fontFamily: F.semi }}>{photos.length ? `${photos.length} · ${photos.slice(0, 2).map((p) => p.title.toLowerCase()).join(', ')}` : 'none yet · add one'}</Text>
-            </View>
-          </Pressable>
-        </View>
-      </Anim>
+      {needed.length ? (
+        <Anim k="jr" delay={170}>
+          <View style={{ gap: 4, paddingTop: 14, paddingHorizontal: 14, paddingBottom: 6, backgroundColor: C.tile, borderRadius: 24 }}>
+            <Text style={{ color: C.white, fontSize: 17, lineHeight: 22, letterSpacing: -0.2, fontFamily: F.semi }}>{`Still needed · ${needed.length}`}</Text>
+            <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.med, paddingBottom: 4 }}>Add the file for each, or tick it when you have it another way.</Text>
+            {needed.map((s, i) => {
+              const ic = SHELF_ICON[s.kind];
+              return (
+                <React.Fragment key={s.key}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingVertical: 8 }}>
+                    {s.open.task ? (
+                      <Tick done={false} label={s.title} onPress={() => { const t = ctx.records.get<TaskLike>(s.open.task!); if (t) tick(t); }} />
+                    ) : (
+                      <View style={{ width: 26, alignItems: 'center' }}><Ico name={ic.icon} size={17} color={ic.color} /></View>
+                    )}
+                    <Pressable accessibilityRole="button" onPress={() => (s.open.task ? router.push(`/entity/task/${s.open.task}` as never) : s.open.event ? router.push(tripRoutes.booking(s.open.event)) : goTrip(router, tripRoutes.bookings(trip.id)))} style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
+                      <Text numberOfLines={2} style={{ color: C.white, fontSize: 15, lineHeight: 20, fontFamily: F.semi }}>{s.title}</Text>
+                      <Text numberOfLines={2} style={{ color: s.status === 'due' ? C.mid : RED_TEXT, fontSize: 12, lineHeight: 17, fontFamily: F.med }}>{[s.status === 'due' && s.due ? `due ${dm(s.due)}` : 'not added yet', s.line && s.line !== 'still pending' ? s.line : null].filter(Boolean).join(' · ')}</Text>
+                    </Pressable>
+                    {btn('Upload', () => setAdding({ title: s.title, kind: s.kind, eventId: s.open.event, task: s.open.task }), true)}
+                  </View>
+                  {i < needed.length - 1 ? <View style={{ height: 1, backgroundColor: C.line }} /> : null}
+                </React.Fragment>
+              );
+            })}
+          </View>
+        </Anim>
+      ) : null}
 
-      {rows.length ? (
-        <Anim k="jr" delay={230}>
-          <View style={{ gap: 8 }}>
-            {rows.map((row, ri) => (
-              <View key={ri} style={{ flexDirection: 'row', gap: 8 }}>
-                {row.map((s, ci) => {
-                  const ic = SHELF_ICON[s.kind];
-                  return (
-                    <Anim key={s.key} k="jr" delay={200 + (ri * 2 + ci) * 40} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 }}>
-                      <Pressable accessibilityRole="button" onPress={() => openTile(s)} style={{ gap: 10, padding: 14, backgroundColor: C.tile, borderRadius: 22 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' }}>
-                            <Ico name={ic.icon} size={17} color={ic.color} />
-                          </View>
-                          <View style={{ flexGrow: 1 }} />
-                          {s.status === 'done' ? <DatePill small tone="lime" label="Done" /> : s.status === 'due' && s.due ? <DatePill small label={`Due ${dm(s.due)}`} /> : <DatePill small tone="red" label="Pending" />}
-                        </View>
-                        <View>
-                          <Text numberOfLines={1} style={{ color: C.white, fontSize: 15, lineHeight: 20, fontFamily: F.semi }}>{s.title}</Text>
-                          <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, fontFamily: F.reg }}>{s.line}</Text>
-                        </View>
-                      </Pressable>
-                    </Anim>
-                  );
-                })}
-                {row.length === 1 ? <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0 }} /> : null}
+      {d.folders >= 0 ? (
+        <Anim k="jr" delay={210}>
+          <View style={{ gap: 8, padding: 14, backgroundColor: C.tile, borderRadius: 24 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: LIME_SOFT, alignItems: 'center', justifyContent: 'center' }}>
+                <Ico name="search" size={15} color={C.lime} />
+              </View>
+              <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
+                <Text style={{ color: C.white, fontSize: 15, lineHeight: 20, fontFamily: F.semi }}>{d.found.length ? `Found in your files · ${d.found.length}` : 'Look in your files'}</Text>
+                <Text style={{ color: C.mid, fontSize: 12, lineHeight: 17, fontFamily: F.med }}>{d.folders ? (d.found.length ? 'tickets, stays and papers that match this trip' : 'nothing new matches this trip yet') : 'pick the folder with your tickets and PDFs; it stays on the phone'}</Text>
+              </View>
+              {d.found.length > 1 ? btn('Add all', takeAll, true) : btn(looking ? 'Looking…' : d.folders ? 'Look again' : 'Pick folder', lookInFolder)}
+            </View>
+            {d.found.map((m) => (
+              <View key={m.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 50, paddingLeft: 44 }}>
+                <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
+                  <Text numberOfLines={2} style={{ color: C.white, fontSize: 14, lineHeight: 19, fontFamily: F.semi }}>{m.title}</Text>
+                  <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 17, fontFamily: F.med }}>{m.why}</Text>
+                </View>
+                {btn('Add', () => take(m))}
               </View>
             ))}
           </View>
         </Anim>
       ) : null}
 
-      <Anim k="jr" delay={290}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Pressable accessibilityRole="button" onPress={addDoc} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, height: 50, borderRadius: 999, backgroundColor: C.lime, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-            <Ico name="plus" size={17} color={C.ink} />
-            <Text style={{ color: C.ink, fontSize: 16, lineHeight: 20, fontFamily: F.semi }}>Add docs</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={offline} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, height: 50, borderRadius: 999, backgroundColor: C.raised, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-            <Ico name="download" size={17} color={C.lime} />
-            <Text numberOfLines={1} style={{ color: C.white, fontSize: 16, lineHeight: 20, fontFamily: F.semi }}>Save offline copy</Text>
-          </Pressable>
+      <Anim k="jr" delay={250}>
+        <View style={{ gap: 4, paddingTop: 14, paddingHorizontal: 14, paddingBottom: 6, backgroundColor: C.tile, borderRadius: 24 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={{ flexGrow: 1, color: C.white, fontSize: 17, lineHeight: 22, letterSpacing: -0.2, fontFamily: F.semi }}>{`Your papers · ${d.papers.length}`}</Text>
+            {btn('Add a paper', () => setAdding({ title: '', kind: 'doc' }))}
+          </View>
+          <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.med, paddingBottom: 4 }}>Tap one to open it.</Text>
+          {files.map((p, i) => paperRow(p, i, files.length + bookings.length))}
+          {bookings.map((p, i) => paperRow(p, files.length + i, files.length + bookings.length))}
+          {!d.papers.length ? <Text style={{ color: C.mid, fontSize: 14, lineHeight: 20, fontFamily: F.med, paddingBottom: 10 }}>No papers yet. Add a photo or a PDF of a ticket, a booking or a visa.</Text> : null}
         </View>
       </Anim>
 
-      {paper ? (
-        <Anim k="jr" delay={350}>
-          <View style={{ gap: 12, padding: 16, backgroundColor: C.tile, borderRadius: 28, overflow: 'hidden' }}>
-            <Head17 pad={false} title={`${paper.title} · ${paper.source === 'event' ? (paper.kind === 'E-ticket' ? 'e-ticket' : 'confirmation') : 'paper'}`} sub={`${paper.kind} · ${Math.min(at, d.papers.length - 1) + 1} of ${d.papers.length}`} />
-            <View style={{ gap: 8, height: 250, padding: 18, backgroundColor: '#F3F1EC', borderRadius: 16, overflow: 'hidden' }}>
-              <Text style={{ color: C.ink, fontSize: 13, fontFamily: F.xbold }}>{paper.source === 'event' ? (paper.kind === 'E-ticket' ? 'E-ticket' : 'Booking confirmation') : paper.kind}</Text>
-              <Text numberOfLines={2} style={{ color: C.ink, fontSize: 20, fontFamily: JP_SANS, fontWeight: '900' }}>{paper.title}</Text>
-              {paper.lines.slice(0, 5).map((l, i) => <Text key={i} numberOfLines={1} style={{ color: i % 2 ? 'rgba(11,11,13,0.62)' : C.ink, fontSize: 12, lineHeight: 16, fontFamily: F.semi }}>{l}</Text>)}
-              {['88%', '70%', '92%', '60%', '80%', '66%'].slice(0, Math.max(0, 6 - paper.lines.length)).map((w, i) => <View key={w} style={{ width: w as `${number}%`, height: 6, borderRadius: 3, backgroundColor: i % 3 ? 'rgba(11,11,13,0.16)' : 'rgba(11,11,13,0.32)' }} />)}
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 'auto' }}>
-                <Ico name="eyeOff" size={12} color="rgba(11,11,13,0.62)" />
-                <Text style={{ color: 'rgba(11,11,13,0.62)', fontSize: 11, fontFamily: F.bold }}>{paper.reference ? 'Reference hidden from viewers' : 'No reference on this paper'}</Text>
-              </View>
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              {[
-                { label: 'Previous', icon: 'back' as IcoName, color: C.white, on: at > 0, go: () => setAt((x) => Math.max(0, x - 1)) },
-                { label: 'Next', icon: 'chevron' as IcoName, color: C.white, on: at < d.papers.length - 1, go: () => setAt((x) => Math.min(d.papers.length - 1, x + 1)) },
-              ].map((b) => (
-                <Pressable key={b.label} accessibilityRole="button" accessibilityLabel={b.label} accessibilityState={{ disabled: !b.on }} disabled={!b.on} onPress={b.go} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center', opacity: b.on ? 1 : 0.4 }}>
-                  <Ico name={b.icon} size={18} color={b.color} />
-                </Pressable>
+      {done.length ? (
+        <View style={{ gap: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: showDone }} onPress={() => setShowDone((x) => !x)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 4 }}>
+            <Ico name="check" size={14} color={C.lime} />
+            <Text style={{ flexGrow: 1, color: C.mid, fontSize: 14, fontFamily: F.semi }}>{`Sorted · ${done.length}`}</Text>
+            <Text style={{ color: C.mid, fontSize: 13, fontFamily: F.semi }}>{showDone ? 'Hide' : 'Show'}</Text>
+          </Pressable>
+          {showDone ? (
+            <View style={{ paddingHorizontal: 14, paddingVertical: 6, backgroundColor: C.tile, borderRadius: 24 }}>
+              {done.map((s, i) => (
+                <React.Fragment key={s.key}>
+                  <Pressable accessibilityRole="button" onPress={() => (s.open.document ? router.push(`/entity/document/${s.open.document}` as never) : s.open.task ? router.push(`/entity/task/${s.open.task}` as never) : goTrip(router, tripRoutes.bookings(trip.id)))} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 }}>
+                    <Tick done label={s.title} />
+                    <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
+                      <Text numberOfLines={2} style={{ color: C.mid, fontSize: 14, lineHeight: 19, fontFamily: F.semi }}>{s.title}</Text>
+                      {s.line && s.line !== 'done' ? <Text numberOfLines={1} style={{ color: C.low, fontSize: 12, fontFamily: F.reg }}>{s.line}</Text> : null}
+                    </View>
+                  </Pressable>
+                  {i < done.length - 1 ? <View style={{ height: 1, backgroundColor: C.line }} /> : null}
+                </React.Fragment>
               ))}
-              <View style={{ flexGrow: 1 }} />
-              <Pressable accessibilityRole="button" accessibilityLabel="Download" onPress={() => download(paper)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' }}>
-                <Ico name="download" size={18} color={C.lime} />
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Delete" onPress={() => remove(paper)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' }}>
-                <Ico name="trash" size={18} color={RED_TEXT} />
-              </Pressable>
             </View>
-          </View>
-        </Anim>
+          ) : null}
+        </View>
       ) : null}
 
       {downloads.length ? (
-        <>
-          <Anim k="jr" delay={410}>
-            <Head17 title="Downloads" sub={trip.data.startDate && isoOf(Date.now()) < trip.data.startDate ? 'before you fly' : 'for the trip'} />
-          </Anim>
-          <Anim k="jr" delay={470}>
-            <View style={{ padding: 14, backgroundColor: C.tile, borderRadius: 24, overflow: 'hidden' }}>
-              <View style={{ gap: 8 }}>
-                {downloads.map((t, i) => {
-                  const ic = dlIcon(t.title);
-                  return (
-                    <React.Fragment key={t.id}>
-                      <Pressable accessibilityRole="button" accessibilityLabel={`${t.title}, ${isDone(t) ? 'done' : 'not yet'}`} onPress={() => tick(t)} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 50 }}>
-                        <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' }}>
-                          <Ico name={isDone(t) ? 'check' : ic.icon} size={16} color={isDone(t) ? C.lime : ic.color} />
-                        </View>
-                        <View style={{ flexGrow: 1, flexShrink: 1, gap: 1, minWidth: 0 }}>
-                          <Text numberOfLines={1} style={{ color: C.white, fontSize: 16, lineHeight: 21, letterSpacing: -0.2, fontFamily: F.semi }}>{t.title}</Text>
-                          <Text numberOfLines={1} style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontFamily: F.med }}>{[t.data.notes?.split('\n')[0], isDone(t) ? 'done' : 'not yet'].filter(Boolean).join(' · ')}</Text>
-                        </View>
-                        {t.data.dueDate ? <DatePill label={dm(t.data.dueDate)} /> : null}
+        <Anim k="jr" delay={300}>
+          <View style={{ gap: 4, paddingTop: 14, paddingHorizontal: 14, paddingBottom: 6, backgroundColor: C.tile, borderRadius: 24 }}>
+            <Text style={{ color: C.white, fontSize: 17, lineHeight: 22, letterSpacing: -0.2, fontFamily: F.semi }}>{`Downloads · ${downloads.filter((t) => !isDone(t)).length} to do`}</Text>
+            <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.med, paddingBottom: 4 }}>{trip.data.startDate && isoOf(Date.now()) < trip.data.startDate ? 'before you fly, while you have wifi' : 'for the trip'}</Text>
+            {downloads.map((t, i) => {
+              const apps = /\bapps?\b/i.test(t.title) ? appNames(t.data.notes) : [];
+              const maps = /google maps/i.test(t.title);
+              return (
+                <React.Fragment key={t.id}>
+                  <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 12 }}>
+                    <View style={{ paddingTop: 1 }}><Tick done={isDone(t)} label={t.title} onPress={() => tick(t)} /></View>
+                    <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 6 }}>
+                      <Pressable accessibilityRole="button" onPress={() => router.push(`/entity/task/${t.id}` as never)}>
+                        <Text numberOfLines={2} style={{ color: isDone(t) ? C.low : C.white, fontSize: 15, lineHeight: 20, fontFamily: F.semi, textDecorationLine: isDone(t) ? 'line-through' : 'none' }}>{t.title}</Text>
+                        {t.data.notes && !apps.length ? <Text numberOfLines={3} style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.reg }}>{t.data.notes}</Text> : null}
                       </Pressable>
-                      {i < downloads.length - 1 ? <View style={{ height: 1, backgroundColor: C.line }} /> : null}
-                    </React.Fragment>
-                  );
-                })}
-              </View>
-            </View>
-          </Anim>
-        </>
+                      {apps.length || maps ? (
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                          {maps ? btn('Open Google Maps', () => void Linking.openURL('https://www.google.com/maps').catch(() => undefined)) : null}
+                          {apps.map((a) => btn(a, () => void Linking.openURL(storeLink(a)).catch(() => undefined)))}
+                        </View>
+                      ) : null}
+                    </View>
+                    {t.data.dueDate && !isDone(t) ? <DatePill label={dm(t.data.dueDate)} /> : null}
+                  </View>
+                  {i < downloads.length - 1 ? <View style={{ height: 1, backgroundColor: C.line }} /> : null}
+                </React.Fragment>
+              );
+            })}
+          </View>
+        </Anim>
       ) : null}
+
+      <ActionSheet
+        visible={!!adding}
+        onClose={() => setAdding(null)}
+        title={adding?.title ? `Add: ${adding.title}` : 'Add a paper'}
+        actions={[
+          { label: 'Take a photo', icon: 'camera', onPress: () => void addFile('camera') },
+          { label: 'Choose a photo', icon: 'image', onPress: () => void addFile('photo') },
+          { label: 'Choose a PDF or file', icon: 'file', onPress: () => void addFile('file') },
+        ]}
+      />
 
       {sos ? (
         <Anim k="jr" delay={530}>

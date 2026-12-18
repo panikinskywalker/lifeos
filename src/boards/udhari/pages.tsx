@@ -137,7 +137,7 @@ export function UdhariGroup({ params }: { ctx: LifeOSContext; params: Record<str
   }
   const fill = d.net > 0 ? blocks.lime : d.net < 0 ? blocks.pink : blocks.sky;
   // By month, as Splitwise lists them.
-  const byMonth = d.records.map((r) => ({ key: r.key, group: format(new Date(`${r.date}T00:00:00`), 'MMMM yyyy'), title: r.title, sub: `${format(new Date(`${r.date}T00:00:00`), 'd MMM')} · ${r.sub}`, amount: r.amount, aside: r.aside, onPress: () => { if (r.route.startsWith('/entity/bill/')) { const b = os.records.get<BillData>(r.route.slice('/entity/bill/'.length)); if (b) setAdding({ bill: b }); } else router.push(r.route as never); } }));
+  const byMonth = d.records.map((r) => ({ key: r.key, group: format(new Date(`${r.date}T00:00:00`), 'MMMM yyyy'), title: r.title, sub: `${format(new Date(`${r.date}T00:00:00`), 'd MMM')} · ${r.sub}`, amount: r.amount, aside: r.aside, payment: r.payment, onPress: () => { if (r.route.startsWith('/entity/bill/')) { const b = os.records.get<BillData>(r.route.slice('/entity/bill/'.length)); if (b) setAdding({ bill: b }); } else router.push(r.route as never); } }));
   return (
     <View style={{ flex: 1, backgroundColor: t.c.bg.ground }}>
       <ScrollView contentContainerStyle={style}>
