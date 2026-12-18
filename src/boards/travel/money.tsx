@@ -12,7 +12,7 @@ import { useToast } from '@ui/kit';
 import { BILL_CATEGORIES, makeBill, type BillData } from '@modules/finance';
 import { billInrOf, byCategory, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, daySpend, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
 import { Anim, bgImage, MONO, TopTabs } from './jp/kit';
-import { FLOW, flowOf } from './flow';
+import { arrange, FLOW, flowOf, type SpendSort } from './flow';
 import { C, FACE, money, symOf, TripHeader, TripScreen, tripRoutes, useMoneyUnit, useShow, goTrip } from './jp/shell';
 
 /**
@@ -904,6 +904,9 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
   const [me, setMe] = useState<Party>('me');
   const [open, setOpen] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'spend' | 'mine' | 'in' | 'out'>('all');
+  const [sort, setSort] = useState<SpendSort>('new');
+  const [cat, setCat] = useState<string | null>(null);
+  const [person, setPerson] = useState<Party | null>(null);
   const [many, setMany] = useState(false);
   const [pendingOpen, setPendingOpen] = useState(false);
   const d = useLive((os) => {
@@ -945,12 +948,79 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
     if (k === 'mine') return b.data.kind === 'spend' && (b.data.split.payers[me] ?? 0) > 0;
     return b.data.kind === 'payment' && fl.tone === k;
   };
-  const list = d.bills.filter((b) => fits(b, filter));
+  const list = arrange(d.bills.filter((b) => fits(b, filter)), { sort, cat, person }, (b) => billInrOf(b.data, trip));
+  const cats = [...new Set(d.bills.filter((b) => b.data.kind === 'spend').map((b) => b.data.category ?? 'other'))];
+  const dayTotal = (day: string) => list.filter((b) => b.data.date === day && b.data.kind === 'spend').reduce((a, b) => a + billInrOf(b.data, trip), 0);
   const shown = many ? list : list.slice(0, 8);
   const spends = d.bills.filter((b) => b.data.kind === 'spend').length;
   const pays = d.bills.length - spends;
   const payCount = (p: Party) => d.bills.filter((b) => b.data.kind === 'payment' && (b.data.split.payers[p] ?? 0) > 0).length;
   const pendingInr = d.pending.reduce((a, x) => a + x.amount * (rateFor(trip, x.currency) ?? 0), 0);
+  const row = (b: ObjectRecord<BillData>) => {
+    const pay = b.data.kind === 'payment';
+    const inr = billInrOf(b.data, trip);
+    const payer = Object.keys(b.data.split.payers)[0] ?? 'me';
+    if (open === b.id) {
+      const owedBy = owedOf(b.data.amount, b.data.split);
+      const f = b.data.amount ? inr / b.data.amount : 0;
+      return (
+        <View key={b.id} style={{ gap: 10, padding: 12, marginVertical: 2, marginHorizontal: -2, backgroundColor: C.raised, borderRadius: 18 }}>
+          <Pressable accessibilityRole="button" accessibilityHint="Opens how it split" onPress={() => router.push(tripRoutes.bill(b.id))} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <View style={{ flexGrow: 1, flexShrink: 1, gap: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={{ color: C.white, fontSize: 17, lineHeight: 22, letterSpacing: -0.2, fontFamily: F.s }}>{b.title}</Text>
+              <Text numberOfLines={1} style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontFamily: F.m }}>{pay ? `${dayMonth(b.data.date)} · payback` : `${dayMonth(b.data.date)} · ${catLabel(b.data.category)} · paid by ${n(payer)}`}</Text>
+            </View>
+            <Text style={{ color: C.white, fontSize: 16, lineHeight: 21, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{show(inr)}</Text>
+            <Ic n="right" color={MUTED} />
+          </Pressable>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {Object.entries(owedBy).filter(([, v]) => v > 0.005).map(([p, v]) => (
+              <View key={p} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingLeft: 3, paddingRight: 10, backgroundColor: '#303036', borderRadius: 15 }}>
+                <Face name={n(p)} color={faceColor(parties, p)} size={24} font={9} />
+                <Text style={{ color: C.white, fontSize: 12, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{show(v * f)}</Text>
+              </View>
+            ))}
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {!pay ? (
+              <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/module/[id]/[page]', params: { id: 'travel', page: 'spend', trip: trip.id, bill: b.id } } as never)} style={({ pressed }) => ({ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexGrow: 1, flexShrink: 1, flexBasis: 0, gap: 8, height: 38, backgroundColor: C.raised, borderRadius: 999, opacity: pressed ? 0.8 : 1 })}>
+                <Ic n="pencil" size={17} color={C.lime} />
+                <Text style={{ color: C.white, fontSize: 13, lineHeight: 20, fontFamily: F.s }}>Edit</Text>
+              </Pressable>
+            ) : null}
+            <Pressable accessibilityRole="button" onPress={() => del(b)} style={({ pressed }) => ({ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexGrow: 1, flexShrink: 1, flexBasis: 0, gap: 8, height: 38, borderWidth: 1.5, borderColor: 'rgba(245,245,247,0.28)', borderRadius: 999, opacity: pressed ? 0.8 : 1 })}>
+              <Ic n="x" size={17} color={C.lime} />
+              <Text style={{ color: C.white, fontSize: 13, lineHeight: 20, fontFamily: F.s }}>Delete</Text>
+            </Pressable>
+          </View>
+        </View>
+      );
+    }
+    const fl = flows.get(b.id)!;
+    const tint = fl.own ? C.white : FLOW[fl.tone];
+    const quiet = fl.tone === 'none' && !fl.own;
+    return (
+      <Pressable key={b.id} accessibilityRole="button" accessibilityState={{ expanded: false }} accessibilityLabel={`${b.title}, ${show(inr)}. ${fl.tag}${quiet ? '' : ` ${show(fl.own ?? Math.abs(fl.amount))}`}`} onPress={() => setOpen(b.id)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingVertical: 6, paddingLeft: 8, paddingRight: 10, marginHorizontal: -8, borderRadius: 16, backgroundColor: pay && fl.tone === 'in' ? 'rgba(95,208,138,0.10)' : 'transparent' }}>
+        <View style={{ justifyContent: 'center', alignItems: 'center', flexShrink: 0, width: 36, height: 36, backgroundColor: quiet ? C.raised : `${tint}26`, borderRadius: 18 }}>
+          <Ic n={pay ? 'repeat' : CAT_ICON[b.data.category ?? 'other'] ?? 'file'} size={16} color={quiet ? C.mid : tint} />
+        </View>
+        <View style={{ flexGrow: 1, flexShrink: 1, gap: 1, minWidth: 0 }}>
+          <Text numberOfLines={1} style={{ color: quiet ? C.mid : C.white, fontSize: 16, lineHeight: 21, letterSpacing: -0.2, fontFamily: F.s }}>{b.title}</Text>
+          <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${dayMonth(b.data.date)} · ${pay ? fl.line : yourShare(b.data, me, n(me), inr, show)}`}</Text>
+          {!pay ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
+              <Face name={n(payer)} color={faceColor(parties, payer)} size={16} font={7} />
+              <Text numberOfLines={1} style={{ flexShrink: 1, color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${paidBy(b.data, n)} paid ${show(inr)} · for ${forWhom(b.data, n)}`}</Text>
+            </View>
+          ) : null}
+        </View>
+        <View style={{ alignItems: 'flex-end', gap: 2, flexShrink: 0 }}>
+          <Text numberOfLines={1} style={{ color: tint, fontSize: 16, lineHeight: 21, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{quiet ? '·' : fl.own ? show(fl.own) : `${fl.amount > 0 ? '+' : '−'}${show(Math.abs(fl.amount))}`}</Text>
+          <Text numberOfLines={1} style={{ color: tint, fontSize: 11, lineHeight: 14, fontFamily: F.s }}>{fl.tag}</Text>
+        </View>
+      </Pressable>
+    );
+  };
   const stat = (l: string, v: number) => (
     <View key={l}>
       <Text style={{ color: C.mid, fontSize: 12, lineHeight: 15, fontFamily: F.r }}>{l}</Text>
@@ -1100,6 +1170,37 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
               })}
             </Bleed>
           </View>
+          <View style={{ gap: 8, paddingBottom: 6 }}>
+          <Bleed>
+            {([['new', 'Newest'], ['old', 'Oldest'], ['day', 'By day'], ['big', 'Biggest']] as const).map(([k, l]) => (
+              <Pressable key={k} accessibilityRole="button" accessibilityLabel={`Sort: ${l}`} accessibilityState={{ selected: sort === k }} onPress={() => setSort(k)} style={{ justifyContent: 'center', height: 30, paddingHorizontal: 11, backgroundColor: sort === k ? C.lime : 'transparent', borderWidth: sort === k ? 0 : 1, borderColor: C.line, borderRadius: 15 }}>
+                <Text style={{ color: sort === k ? C.ink : C.mid, fontSize: 12, fontFamily: F.s }}>{l}</Text>
+              </Pressable>
+            ))}
+          </Bleed>
+          <Bleed>
+            {parties.map((p) => {
+              const on = person === p;
+              return (
+                <Pressable key={p} accessibilityRole="button" accessibilityLabel={`Only ${n(p)}`} accessibilityState={{ selected: on }} onPress={() => { setPerson(on ? null : p); setMany(false); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingLeft: 3, paddingRight: 10, backgroundColor: on ? C.white : C.raised, borderRadius: 15 }}>
+                  <Face name={n(p)} color={faceColor(parties, p)} size={24} font={9} />
+                  <Text style={{ color: on ? C.ink : C.white, fontSize: 12, fontFamily: F.s }}>{n(p)}</Text>
+                </Pressable>
+              );
+            })}
+            {cats.length > 1
+              ? cats.map((c) => {
+                  const on = cat === c;
+                  return (
+                    <Pressable key={c} accessibilityRole="button" accessibilityLabel={`Only ${catLabel(c)}`} accessibilityState={{ selected: on }} onPress={() => { setCat(on ? null : c); setMany(false); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 10, backgroundColor: on ? C.white : C.raised, borderRadius: 15 }}>
+                      <Ic n={CAT_ICON[c] ?? 'file'} size={13} color={on ? C.ink : C.mid} />
+                      <Text style={{ color: on ? C.ink : C.white, fontSize: 12, fontFamily: F.s }}>{catLabel(c)}</Text>
+                    </Pressable>
+                  );
+                })
+              : null}
+          </Bleed>
+          </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingBottom: 4 }}>
             {([['in', 'paid back to you'], ['out', 'you paid back'], ['lent', 'you lent'], ['owe', 'you owe'], ['none', 'not yours']] as const).map(([t, l]) => (
               <View key={t} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -1108,71 +1209,19 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
               </View>
             ))}
           </View>
-          {shown.map((b) => {
-            const pay = b.data.kind === 'payment';
-            const inr = billInrOf(b.data, trip);
-            const payer = Object.keys(b.data.split.payers)[0] ?? 'me';
-            if (open === b.id) {
-              const owedBy = owedOf(b.data.amount, b.data.split);
-              const f = b.data.amount ? inr / b.data.amount : 0;
-              return (
-                <View key={b.id} style={{ gap: 10, padding: 12, marginVertical: 2, marginHorizontal: -2, backgroundColor: C.raised, borderRadius: 18 }}>
-                  <Pressable accessibilityRole="button" accessibilityHint="Opens how it split" onPress={() => router.push(tripRoutes.bill(b.id))} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                    <View style={{ flexGrow: 1, flexShrink: 1, gap: 1, minWidth: 0 }}>
-                      <Text numberOfLines={1} style={{ color: C.white, fontSize: 17, lineHeight: 22, letterSpacing: -0.2, fontFamily: F.s }}>{b.title}</Text>
-                      <Text numberOfLines={1} style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontFamily: F.m }}>{pay ? `${dayMonth(b.data.date)} · payback` : `${dayMonth(b.data.date)} · ${catLabel(b.data.category)} · paid by ${n(payer)}`}</Text>
-                    </View>
-                    <Text style={{ color: C.white, fontSize: 16, lineHeight: 21, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{show(inr)}</Text>
-                    <Ic n="right" color={MUTED} />
-                  </Pressable>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                    {Object.entries(owedBy).filter(([, v]) => v > 0.005).map(([p, v]) => (
-                      <View key={p} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingLeft: 3, paddingRight: 10, backgroundColor: '#303036', borderRadius: 15 }}>
-                        <Face name={n(p)} color={faceColor(parties, p)} size={24} font={9} />
-                        <Text style={{ color: C.white, fontSize: 12, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{show(v * f)}</Text>
-                      </View>
-                    ))}
-                  </View>
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    {!pay ? (
-                      <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/module/[id]/[page]', params: { id: 'travel', page: 'spend', trip: trip.id, bill: b.id } } as never)} style={({ pressed }) => ({ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexGrow: 1, flexShrink: 1, flexBasis: 0, gap: 8, height: 38, backgroundColor: C.raised, borderRadius: 999, opacity: pressed ? 0.8 : 1 })}>
-                        <Ic n="pencil" size={17} color={C.lime} />
-                        <Text style={{ color: C.white, fontSize: 13, lineHeight: 20, fontFamily: F.s }}>Edit</Text>
-                      </Pressable>
-                    ) : null}
-                    <Pressable accessibilityRole="button" onPress={() => del(b)} style={({ pressed }) => ({ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexGrow: 1, flexShrink: 1, flexBasis: 0, gap: 8, height: 38, borderWidth: 1.5, borderColor: 'rgba(245,245,247,0.28)', borderRadius: 999, opacity: pressed ? 0.8 : 1 })}>
-                      <Ic n="x" size={17} color={C.lime} />
-                      <Text style={{ color: C.white, fontSize: 13, lineHeight: 20, fontFamily: F.s }}>Delete</Text>
-                    </Pressable>
-                  </View>
+          {!shown.length ? <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, paddingVertical: 8, fontFamily: F.r }}>Nothing here with these filters.</Text> : null}
+          {shown.map((b, i) => (
+            <React.Fragment key={b.id}>
+              {sort === 'day' && (i === 0 || shown[i - 1]!.data.date !== b.data.date) ? (
+                <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingTop: i ? 12 : 4, paddingBottom: 2 }}>
+                  <Text style={{ color: C.white, fontSize: 14, lineHeight: 18, fontFamily: F.b }}>{weekdayDay(b.data.date)}</Text>
+                  <View style={{ flexGrow: 1 }} />
+                  <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{`${show(dayTotal(b.data.date))} spent`}</Text>
                 </View>
-              );
-            }
-            const fl = flows.get(b.id)!;
-            const tint = fl.own ? C.white : FLOW[fl.tone];
-            const quiet = fl.tone === 'none' && !fl.own;
-            return (
-              <Pressable key={b.id} accessibilityRole="button" accessibilityState={{ expanded: false }} accessibilityLabel={`${b.title}, ${show(inr)}. ${fl.tag}${quiet ? '' : ` ${show(fl.own ?? Math.abs(fl.amount))}`}`} onPress={() => setOpen(b.id)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingVertical: 6, paddingLeft: 8, paddingRight: 10, marginHorizontal: -8, borderRadius: 16, backgroundColor: pay && fl.tone === 'in' ? 'rgba(95,208,138,0.10)' : 'transparent' }}>
-                <View style={{ justifyContent: 'center', alignItems: 'center', flexShrink: 0, width: 36, height: 36, backgroundColor: quiet ? C.raised : `${tint}26`, borderRadius: 18 }}>
-                  <Ic n={pay ? 'repeat' : CAT_ICON[b.data.category ?? 'other'] ?? 'file'} size={16} color={quiet ? C.mid : tint} />
-                </View>
-                <View style={{ flexGrow: 1, flexShrink: 1, gap: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ color: quiet ? C.mid : C.white, fontSize: 16, lineHeight: 21, letterSpacing: -0.2, fontFamily: F.s }}>{b.title}</Text>
-                  <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${dayMonth(b.data.date)} · ${pay ? fl.line : yourShare(b.data, me, n(me), inr, show)}`}</Text>
-                  {!pay ? (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
-                      <Face name={n(payer)} color={faceColor(parties, payer)} size={16} font={7} />
-                      <Text numberOfLines={1} style={{ flexShrink: 1, color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${paidBy(b.data, n)} paid ${show(inr)} · for ${forWhom(b.data, n)}`}</Text>
-                    </View>
-                  ) : null}
-                </View>
-                <View style={{ alignItems: 'flex-end', gap: 2, flexShrink: 0 }}>
-                  <Text numberOfLines={1} style={{ color: tint, fontSize: 16, lineHeight: 21, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{quiet ? '·' : fl.own ? show(fl.own) : `${fl.amount > 0 ? '+' : '−'}${show(Math.abs(fl.amount))}`}</Text>
-                  <Text numberOfLines={1} style={{ color: tint, fontSize: 11, lineHeight: 14, fontFamily: F.s }}>{fl.tag}</Text>
-                </View>
-              </Pressable>
-            );
-          })}
+              ) : null}
+              {row(b)}
+            </React.Fragment>
+          ))}
           {list.length > 8 && !many ? (
             <Pressable accessibilityRole="button" onPress={() => setMany(true)} style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center' }}>
               <Text style={{ color: C.lime, fontSize: 13, fontFamily: F.s }}>{`Show all ${list.length}`}</Text>

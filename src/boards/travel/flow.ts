@@ -37,3 +37,16 @@ export function flowOf(b: Pick<BillData, 'kind' | 'amount' | 'split'>, me: Party
   const whose = Object.keys(owed).filter((p) => (owed[p] ?? 0) > 0.005);
   return { tone: 'none', amount: 0, line: whose.length === 1 ? `${n(whose[0]!)}’s own, nothing for ${you}` : `${n(from)} paid, not ${your}`, tag: 'Not yours' };
 }
+
+/** How Settle up orders its list: newest or oldest first (by day, then when it was saved), grouped by day (newest day first), or biggest first. */
+export type SpendSort = 'new' | 'old' | 'day' | 'big';
+
+type Listed = { createdAt: number; data: Pick<BillData, 'kind' | 'amount' | 'split' | 'date' | 'category'> };
+
+/** The list narrowed to a category and to spends a person paid or had a part in (paybacks they made or got), then sorted. */
+export function arrange<T extends Listed>(bills: T[], o: { sort: SpendSort; cat?: string | null; person?: Party | null }, inr: (b: T) => number): T[] {
+  const has = (b: T, p: Party) => (b.data.split.payers[p] ?? 0) > 0 || (owedOf(b.data.amount, b.data.split)[p] ?? 0) > 0.005;
+  const out = bills.filter((b) => (!o.cat || (b.data.kind === 'spend' && (b.data.category ?? 'other') === o.cat)) && (!o.person || has(b, o.person)));
+  const when = (a: T, b: T) => a.data.date.localeCompare(b.data.date) || a.createdAt - b.createdAt;
+  return out.sort(o.sort === 'old' ? when : o.sort === 'big' ? (a, b) => inr(b) - inr(a) || when(b, a) : (a, b) => when(b, a));
+}

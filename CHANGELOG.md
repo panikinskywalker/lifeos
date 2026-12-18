@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.184 · 19 Dec 2026
+
+**Sort and filter Settle up.** Show expenses newest or oldest first, by day with each day's total, or biggest first. Tap a person to see only what they paid or had a part in, or a category to see only those spends.
+
 ## v0.0.183 · 18 Dec 2026
 
 **Settle up says who paid.** Each expense shows the payer's face, what they paid and who it was for, under the date and your share.
