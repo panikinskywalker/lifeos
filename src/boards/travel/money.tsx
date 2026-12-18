@@ -10,7 +10,7 @@ import { owedOf } from '@core/money/split';
 import { useLive } from '@ui/hooks';
 import { useToast } from '@ui/kit';
 import { BILL_CATEGORIES, makeBill, type BillData } from '@modules/finance';
-import { billInrOf, byCategory, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
+import { billInrOf, byCategory, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, daySpend, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
 import { Anim, bgImage, MONO, TopTabs } from './jp/kit';
 import { FLOW, flowOf } from './flow';
 import { C, FACE, money, symOf, TripHeader, TripScreen, tripRoutes, useMoneyUnit, useShow, goTrip } from './jp/shell';
@@ -272,7 +272,7 @@ function Budget({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
 
       {d.days.length ? (
         <Anim k="jr" delay={350}>
-          <CostByDay days={d.days} trip={trip} whoName={whoName} stops={d.stops} show={show} />
+          <CostByDay days={d.days} trip={trip} whoName={whoName} stops={d.stops} show={show} names={names} />
         </Anim>
       ) : null}
 
@@ -483,7 +483,7 @@ function BudgetEach({ trip, ctx, toast, show, left, refunds }: { trip: ObjectRec
 
 /* Cost by day ------------------------------------------------------- */
 
-function CostByDay({ days, trip, whoName, stops, show }: { days: DayCost[]; trip: ObjectRecord<TripData>; whoName: string; stops: Record<string, string>; show: (n: number, c?: boolean) => string }) {
+function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[]; trip: ObjectRecord<TripData>; whoName: string; stops: Record<string, string>; show: (n: number, c?: boolean) => string; names: Record<string, string> }) {
   const unit = useMoneyUnit();
   const [mode, setMode] = useState<'projected' | 'spent'>('projected');
   const t0 = today();
@@ -576,6 +576,59 @@ function CostByDay({ days, trip, whoName, stops, show }: { days: DayCost[]; trip
         </View>
       </View>
       <Seg options={[{ value: 'projected', label: 'Projected' }, { value: 'spent', label: 'Spent so far' }]} value={mode} onChange={setMode} bg={C.raised} h={44} font={15} on={C.lime} bold />
+      <DaySpends trip={trip} day={day.day} names={names} show={show} />
+    </View>
+  );
+}
+
+/** Who a spend was for: everyone named up to three, else how many. */
+function forWhom(b: Pick<BillData, 'amount' | 'split'>, n: (p: Party) => string): string {
+  const who = Object.entries(owedOf(b.amount, b.split)).filter(([, v]) => v > 0.005).map(([p]) => (p === 'me' ? 'you' : n(p)));
+  return who.length <= 3 ? who.join(', ') : `${who.length} people`;
+}
+
+/** What was spent on the chosen day, as a record: the group's total, what each paid and their part, and each spend with who paid. */
+function DaySpends({ trip, day, names, show }: { trip: ObjectRecord<TripData>; day: string; names: Record<string, string>; show: (n: number, c?: boolean) => string }) {
+  const router = useRouter();
+  const parties = tripParties(trip);
+  const d = useLive((os) => daySpend(os, os.records.get<TripData>(trip.id) ?? trip, day), [trip.id, day]);
+  const n = (p: Party) => names[p] ?? 'Someone';
+  return (
+    <View style={{ gap: 10, paddingTop: 14, borderTopWidth: 1, borderTopColor: C.line }}>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
+        <Text style={{ flexShrink: 1, color: C.white, fontSize: 16, lineHeight: 21, fontFamily: F.s }}>{`Spent on ${weekdayDay(day)}`}</Text>
+        <View style={{ flexGrow: 1 }} />
+        <Text style={{ color: C.white, fontSize: 16, lineHeight: 21, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{d.bills.length ? show(d.total) : '–'}</Text>
+      </View>
+      {!d.bills.length ? (
+        <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.r }}>Nothing logged that day. Spends and receipts you save show here, with who paid.</Text>
+      ) : (
+        <>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {d.people.map((x) => (
+              <View key={x.party} style={{ flexDirection: 'row', alignItems: 'center', flexGrow: 1, flexBasis: '45%', gap: 8, minWidth: 0, paddingVertical: 8, paddingHorizontal: 10, backgroundColor: C.raised, borderRadius: 16 }}>
+                <Face name={n(x.party)} color={faceColor(parties, x.party)} size={26} font={9} />
+                <View style={{ flexShrink: 1, minWidth: 0 }}>
+                  <Text numberOfLines={1} style={{ color: C.white, fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{`${show(x.part)} ${x.party === 'me' ? 'yours' : 'theirs'}`}</Text>
+                  <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{x.paid > 0.005 ? `paid ${show(x.paid)}` : 'paid nothing'}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+          {d.bills.map(({ bill: b, inr, payer }) => (
+            <Pressable key={b.id} accessibilityRole="button" accessibilityHint="Opens how it split" onPress={() => router.push(tripRoutes.bill(b.id))} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, opacity: pressed ? 0.8 : 1 })}>
+              <View style={{ justifyContent: 'center', alignItems: 'center', flexShrink: 0, width: 36, height: 36, backgroundColor: C.raised, borderRadius: 18 }}>
+                <Ic n={b.data.receipt ? 'receipt' : CAT_ICON[b.data.category ?? 'other'] ?? 'file'} size={16} color={b.data.receipt ? C.lime : C.mid} />
+              </View>
+              <View style={{ flexGrow: 1, flexShrink: 1, gap: 1, minWidth: 0 }}>
+                <Text numberOfLines={1} style={{ color: C.white, fontSize: 15, lineHeight: 20, fontFamily: F.s }}>{b.title}</Text>
+                <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>{`${n(payer)} paid · for ${forWhom(b.data, n)}`}</Text>
+              </View>
+              <Text style={{ color: C.white, fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{show(inr)}</Text>
+            </Pressable>
+          ))}
+        </>
+      )}
     </View>
   );
 }

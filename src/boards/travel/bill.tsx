@@ -12,6 +12,7 @@ import { useToast } from '@ui/kit';
 import { billInr, type BillData } from '@modules/finance';
 import { nightsOf, stopMark, tripParties, type StopData, type TripData } from '@modules/travel';
 import { Anim, JP_SERIF, MONO } from './jp/kit';
+import { openFileOnPhone } from './jp/files';
 import { C, isJapan, money, symOf, TripScreen, tripRoutes, useShow, goTrip } from './jp/shell';
 import { catLabel, CAT_ICON, dayMonth, F, Face, faceColor, Ic, Label, LimePill, today, useNames, weekdayDay } from './money';
 
@@ -294,7 +295,7 @@ function Bill({ ctx, d, tripNames, back }: { ctx: LifeOSContext; d: { b: ObjectR
         <View style={{ padding: 14, backgroundColor: C.tile, borderRadius: 28 }}>
           {[
             ...(d.txn || payer === 'me' ? [{ k: 'txn', icon: 'bank', color: '#8C9DFF', title: 'Your payment', sub: d.txn ? d.txn.title : 'not matched to your bank yet', pill: d.txn ? 'Same as' : null, go: d.txn ? () => router.push(`/entity/transaction/${d.txn!.id}` as never) : undefined }] : []),
-            ...(fromReceipt ? [{ k: 'receipt', icon: 'receipt2', color: '#C99A6E', title: 'Receipt photo', sub: `${lines.length} ${lines.length === 1 ? 'item' : 'items'} read${b.data.receipt?.name ? ` · ${b.data.receipt.name}` : ''}`, pill: null, go: undefined }] : []),
+            ...(fromReceipt ? [{ k: 'receipt', icon: 'receipt2', color: '#C99A6E', title: 'Receipt photo', sub: `${lines.length} ${lines.length === 1 ? 'item' : 'items'} read${b.data.receipt?.name ? ` · ${b.data.receipt.name}` : ''}`, pill: b.data.receipt ? 'Open' : null, go: b.data.receipt ? () => void openFileOnPhone(ctx, b.data.receipt!.uri, b.data.receipt!.mime ?? 'image/jpeg').then((ok) => (ok ? undefined : toast.show({ message: 'That photo isn’t on this phone any more', icon: 'x' }))) : undefined }] : []),
             { k: 'booking', icon: 'pin', color: C.mid, title: 'Booking', sub: d.event ? `${d.event.title} · a part payment` : 'none · not a part payment', pill: null, go: d.event ? () => router.push(tripRoutes.booking(d.event!.id)) : undefined },
           ].map((r, i) => (
             <React.Fragment key={r.k}>

@@ -31,8 +31,13 @@ class FakeSw {
   async expenses() { return this.list; }
   async groupExpenses(g: number) { return this.list.filter((e) => e.group_id === g); }
   async looseExpenses() { return this.list.filter((e) => !e.group_id && !e.deleted_at); }
-  async createExpense(p: Record<string, string | number | boolean | undefined>) {
+  /** Receipt photos sent with an expense, by its description; refusePhotos turns them down. */
+  photos: Record<string, string> = {};
+  refusePhotos = false;
+  async createExpense(p: Record<string, string | number | boolean | undefined>, receipt?: { uri: string; name: string; mime: string }) {
     if (this.refuse.has(String(p.description))) throw new Error('Splitwise: Cost must be a positive number');
+    if (receipt && this.refusePhotos) throw new Error('Splitwise: Receipt is invalid');
+    if (receipt) this.photos[String(p.description)] = receipt.name;
     this.made.push(p);
     const users: SwExpense['users'] = [];
     for (let i = 0; p[`users__${i}__user_id`] != null; i++) users.push({ user_id: Number(p[`users__${i}__user_id`]), paid_share: String(p[`users__${i}__paid_share`]), owed_share: String(p[`users__${i}__owed_share`]) });
@@ -81,6 +86,25 @@ describe('a trip’s Bills, kept in step with a Splitwise group', () => {
     // A second sync: nothing new either way.
     expect(await run()).toMatchObject({ billsSent: 0, billsIn: 0 });
     expect(sw.made).toHaveLength(3);
+  });
+
+  it('a Bill from Split a receipt goes with its photo and its lines as the note, You as your name; a refused photo never holds it up (18 Dec)', async () => {
+    const lines = 'ラーメン (Ramen) · ¥1,200 · You, Ana\nビール (Beer) · ¥600 · Ana';
+    const receipt = { uri: 'file:///attachments/1-ichiran.jpg', name: 'Ichiran', mime: 'image/jpeg' };
+    makeBill(os, 'Ichiran', { amount: 1800, currency: 'JPY', date: '2026-11-12', split: { payers: { [ana]: 1800 }, method: 'exact', shares: { me: 600, [ana]: 1200 } }, groupId: group, notes: lines, receipt });
+    makeBill(os, 'Tram', { amount: 300, currency: 'JPY', date: '2026-11-12', split: { payers: { me: 300 }, method: 'equal', shares: { me: 1, [ana]: 1 } }, groupId: group, notes: 'You only' });
+    await run();
+    const ichiran = sw.made.find((p) => p.description === 'Ichiran')!;
+    expect(ichiran.details).toBe('ラーメン (Ramen) · ¥1,200 · Sam, Ana\nビール (Beer) · ¥600 · Ana');
+    expect(sw.photos.Ichiran).toBe('Ichiran.jpg');
+    // Notes on a Bill typed by hand stay on the phone.
+    expect(sw.made.find((p) => p.description === 'Tram')!.details).toBeUndefined();
+    sw.refusePhotos = true;
+    makeBill(os, 'Lawson', { amount: 500, currency: 'JPY', date: '2026-11-13', split: { payers: { me: 500 }, method: 'equal', shares: { me: 1, [ana]: 1 } }, groupId: group, notes: 'おにぎり (Rice ball) · ¥500 · You, Ana', receipt });
+    const r = await run();
+    expect(r.billsFailed ?? 0).toBe(0);
+    expect(sw.made.find((p) => p.description === 'Lawson')).toBeTruthy();
+    expect(sw.photos.Lawson).toBeUndefined();
   });
 
   it('the first sync matches what Splitwise already has instead of doubling it', async () => {

@@ -30,6 +30,8 @@ export interface BillLike {
   tripId?: string;
   groupId?: string;
   notes?: string;
+  /** The photo, when it came from Split a receipt. */
+  receipt?: { uri: string; name?: string; mime?: string };
 }
 
 export type Level = 'paid' | 'booked' | 'estimate';
@@ -300,6 +302,30 @@ export function costByDay(os: LifeOSContext, trip: ObjectRecord<TripData>, party
     x.spent += party ? (owedOf(b.data.amount, b.data.split)[party] ?? 0) * (inr / b.data.amount) : inr;
   }
   return [...days.values()].map((d) => ({ ...d, projected: d.allowance + d.stay + d.fares + d.things }));
+}
+
+/** One day's spends in ₹, as a record of who paid what: the group's total, each person's paid and part, and every spend that day (paybacks left out). */
+export interface DaySpend {
+  total: number;
+  people: Array<{ party: Party; paid: number; part: number }>;
+  bills: Array<{ bill: ObjectRecord<BillLike>; inr: number; payer: Party }>;
+}
+
+export function daySpend(os: LifeOSContext, trip: ObjectRecord<TripData>, day: string): DaySpend {
+  const parties = tripParties(trip);
+  const paid: Record<string, number> = {};
+  const part: Record<string, number> = {};
+  const bills: DaySpend['bills'] = [];
+  for (const b of tripBills(os, trip.id)) {
+    if (b.data.date !== day || b.data.kind !== 'spend' || !b.data.amount) continue;
+    const inr = billInrOf(b.data, trip);
+    const f = inr / b.data.amount;
+    for (const [p, v] of Object.entries(b.data.split.payers)) paid[p] = (paid[p] ?? 0) + v * f;
+    for (const [p, v] of Object.entries(owedOf(b.data.amount, b.data.split))) part[p] = (part[p] ?? 0) + v * f;
+    bills.push({ bill: b, inr, payer: Object.keys(b.data.split.payers)[0] ?? 'me' });
+  }
+  const who = [...parties, ...Object.keys({ ...paid, ...part }).filter((p) => !parties.includes(p))];
+  return { total: bills.reduce((s, x) => s + x.inr, 0), people: who.map((p) => ({ party: p, paid: paid[p] ?? 0, part: part[p] ?? 0 })).filter((x) => x.paid > 0.005 || x.part > 0.005), bills };
 }
 
 /** A 7-day ordinary Japan Rail Pass, in yen (the price since October 2023). */

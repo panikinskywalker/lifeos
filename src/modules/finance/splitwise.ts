@@ -128,6 +128,22 @@ const enc = (o: Record<string, string | number | boolean | undefined>) =>
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
     .join('&');
 
+/** A file sent with an expense: its receipt photo, on the phone. */
+export interface SwFile {
+  uri: string;
+  name: string;
+  mime: string;
+}
+
+/** A Bill from Split a receipt: its lines go as the expense's note, with your name for "You" (friends read it there). */
+export function receiptNote(b: ObjectRecord<BillData>, myName?: string): { details?: string } {
+  if (!b.data.receipt || !b.data.notes) return {};
+  const me = myName?.split(' ')[0] || 'Me';
+  return { details: b.data.notes.replace(/\bYou\b/g, me).slice(0, 2000) };
+}
+
+const receiptFileName = (b: ObjectRecord<BillData>) => `${b.title.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '') || 'receipt'}.${b.data.receipt?.mime === 'image/png' ? 'png' : 'jpg'}`;
+
 /** Splitwise's API with the signed-in session, as its website calls it. */
 export class SplitwiseClient {
   private csrf: string | null = null;
@@ -145,21 +161,29 @@ export class SplitwiseClient {
     return this.csrf;
   }
 
-  async api<T>(path: string, params: Record<string, string | number | boolean | undefined> = {}, post = false, retried = false): Promise<T> {
+  async api<T>(path: string, params: Record<string, string | number | boolean | undefined> = {}, post = false, retried = false, file?: SwFile): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', Referer: SPLITWISE };
     let url = `${SPLITWISE}api/v3.0/${path}`;
-    let body: string | undefined;
+    let body: string | FormData | undefined;
     if (post) {
-      headers['Content-Type'] = 'application/x-www-form-urlencoded';
       headers['X-CSRF-Token'] = await this.token();
       headers.Origin = 'https://secure.splitwise.com';
-      body = enc(params);
+      if (file) {
+        // A receipt photo goes as a file in a multipart form; fetch sets its Content-Type with the boundary.
+        const form = new FormData();
+        for (const [k, v] of Object.entries(params)) if (v !== undefined) form.append(k, String(v));
+        form.append('receipt', { uri: file.uri, name: file.name, type: file.mime } as unknown as Blob);
+        body = form;
+      } else {
+        headers['Content-Type'] = 'application/x-www-form-urlencoded';
+        body = enc(params);
+      }
     } else if (Object.keys(params).length) url += `?${enc(params)}`;
     const r = await this.fetchImpl(url, { method: post ? 'POST' : 'GET', headers, body });
     // A stale token: read it again once.
     if (post && !retried && (r.status === 403 || r.status === 422)) {
       this.csrf = null;
-      return this.api<T>(path, params, post, true);
+      return this.api<T>(path, params, post, true, file);
     }
     if (r.status === 401 || r.status === 403) throw new SplitwiseError('Splitwise signed you out', true);
     const text = await r.text();
@@ -199,8 +223,8 @@ export class SplitwiseClient {
   groupExpenses(groupId: number, updatedAfter?: number) {
     return this.api<{ expenses: SwExpense[] }>('get_expenses', { group_id: groupId, limit: 0, updated_after: updatedAfter ? new Date(updatedAfter).toISOString() : undefined }).then((r) => r.expenses ?? []);
   }
-  async createExpense(p: Record<string, string | number | boolean | undefined>): Promise<number> {
-    const r = await this.api<{ expenses: Array<{ id: number }> }>('create_expense', p, true);
+  async createExpense(p: Record<string, string | number | boolean | undefined>, receipt?: SwFile): Promise<number> {
+    const r = await this.api<{ expenses: Array<{ id: number }> }>('create_expense', p, true, false, receipt);
     const id = r.expenses?.[0]?.id;
     if (!id) throw new SplitwiseError('Splitwise did not make the expense');
     return id;
@@ -550,8 +574,11 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
     if (failed[b.id]?.sig === sig) return;
     const prev = bills[b.id];
     let id: number;
+    const p = { cost: money(r2(b.data.amount)), description: b.title.slice(0, 100), currency_code: (b.data.currency || 'INR').toUpperCase(), date: new Date(`${b.data.date}T12:00:00`).toISOString(), group_id: swGroup, payment: b.data.kind === 'payment', ...receiptNote(b, c.me?.name), ...users };
+    const photo = b.data.receipt ? { uri: b.data.receipt.uri, name: receiptFileName(b), mime: b.data.receipt.mime ?? 'image/jpeg' } : undefined;
     try {
-      id = await sw.createExpense({ cost: money(r2(b.data.amount)), description: b.title.slice(0, 100), currency_code: (b.data.currency || 'INR').toUpperCase(), date: new Date(`${b.data.date}T12:00:00`).toISOString(), group_id: swGroup, payment: b.data.kind === 'payment', ...users });
+      // A photo Splitwise or the phone will not take (gone from the phone, too big) never holds the share up: it goes without.
+      id = photo ? await sw.createExpense(p, photo).catch((e: unknown) => (e instanceof SplitwiseError && e.signedOut ? Promise.reject(e) : sw.createExpense(p))) : await sw.createExpense(p);
     } catch (e) {
       refused(e, failed, b.id, b.title, sig, now);
       result.billsFailed = (result.billsFailed ?? 0) + 1;

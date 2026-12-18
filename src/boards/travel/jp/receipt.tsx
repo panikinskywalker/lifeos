@@ -9,6 +9,7 @@ import { photoForClaude } from '@ui/photo';
 import { PHOTO_MODEL } from '@core/ai/brainModel';
 import type { Party } from '@core/money/split';
 import { useToast } from '@ui/kit';
+import { persistAttachment } from '@ui/lib/files';
 import { makeBill, parseReceipt, receiptQuestion, receiptShares, type ReceiptRead } from '@modules/finance';
 import { rateFor, tripParties } from '@modules/travel';
 import { Anim, JP_SANS } from './kit';
@@ -21,7 +22,9 @@ import { SheetFrame } from './spend';
  * Claude (askWithPhoto with receiptQuestion), comes back as its lines
  * (parseReceipt), and you tap faces to say who had each; a line nobody tapped
  * is shared by all (receiptShares). Saved to Settle up as one Bill, split
- * exactly, with the lines kept as its notes and the photo as its receipt.
+ * exactly, with the lines kept as its notes and the photo as its receipt (a
+ * copy in the app's own folder). Who paid is a row of faces, you first. Shared
+ * with a Splitwise group, the photo and the lines go there too.
  */
 
 const MAX_BASE64 = 4_500_000;
@@ -37,6 +40,7 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
   const [photo, setPhoto] = useState<{ uri: string; mime?: string } | null>(null);
   const [who, setWho] = useState<string[][]>([]);
   const [payer, setPayer] = useState<Party>('me');
+  const [saving, setSaving] = useState(false);
   const close = () => (router.canGoBack() ? router.back() : trip ? goTrip(router, tripRoutes.money(trip.id, 'settle')) : router.replace(tripRoutes.travel));
   if (!trip) {
     return (
@@ -85,15 +89,17 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
   const total = read ? read.total : 0;
   const extra = Math.round((total - itemsTotal) * 100) / 100;
   const shares = read ? receiptShares(read.items, who, parties, total) : {};
-  const save = () => {
-    if (!read) return;
+  const save = async () => {
+    if (!read || saving) return;
+    setSaving(true);
+    // The picker's copy is in a cache Android may clear: the photo is kept in the app's own folder.
+    const kept = photo ? await persistAttachment(photo.uri, `receipt-${read.shop ?? 'photo'}.${photo.mime === 'image/png' ? 'png' : 'jpg'}`) : null;
     const rate = rateFor(trip, read.currency);
     const notes = read.items.map((it, i) => `${it.name}${it.en ? ` (${it.en})` : ''}${it.qty > 1 ? ` ×${it.qty}` : ''} · ${money(it.price, read.currency)} · ${(who[i]?.length ? who[i]! : parties).map(n).join(', ')}`).join('\n');
-    const b = makeBill(ctx, read.shop ?? 'A receipt', { amount: total, currency: read.currency, rate: rate ?? undefined, date: today(), category: 'food', split: { payers: { [payer]: total }, method: 'exact', shares }, tripId: trip.id, groupId: trip.data.groupId, notes, receipt: photo ? { uri: photo.uri, name: read.shop, mime: photo.mime } : undefined });
+    const b = makeBill(ctx, read.shop ?? 'A receipt', { amount: total, currency: read.currency, rate: rate ?? undefined, date: today(), category: 'food', split: { payers: { [payer]: total }, method: 'exact', shares }, tripId: trip.id, groupId: trip.data.groupId, notes, receipt: photo && kept ? { uri: kept, name: read.shop, mime: photo.mime } : undefined });
     toast.show({ message: `${Object.keys(shares).length} shares saved to Settle up`, icon: 'check', undo: () => ctx.records.delete(b.id, 'user') });
     close();
   };
-  const cyclePayer = () => setPayer(parties[(parties.indexOf(payer) + 1) % parties.length]!);
   return (
     <SheetFrame
       trip={trip}
@@ -145,12 +151,24 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
       </View>
 
       {!read ? (
-        <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.r }}>The photo goes to Claude only because you pressed this, and isn’t kept there. Its lines come back for you to tap who had each; a line nobody tapped is shared by all.</Text>
+        <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.r }}>The photo goes to Claude only because you pressed this, and isn’t kept there. Its lines come back for you to tap who had each; a line nobody tapped is shared by all. Saved, the photo stays with the spend and goes to the trip’s Splitwise group with it.</Text>
       ) : (
         <>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Paid by ${n(payer)}; tap to change`} onPress={cyclePayer} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <Label>{`TAP FACES TO ASSIGN · PAID BY ${n(payer).toUpperCase()}`}</Label>
-          </Pressable>
+          <View style={{ gap: 8 }}>
+            <Label>PAID BY</Label>
+            <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {parties.map((p) => {
+                const on = p === payer;
+                return (
+                  <Pressable key={p} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={`Paid by ${n(p)}`} onPress={() => setPayer(p)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 7, height: 36, paddingLeft: 5, paddingRight: 14, backgroundColor: on ? C.white : C.raised, borderRadius: 999, opacity: pressed ? 0.85 : 1 })}>
+                    <Face name={n(p)} color={faceColor(parties, p)} size={26} font={9} />
+                    <Text numberOfLines={1} style={{ color: on ? C.ink : C.white, fontSize: 14, lineHeight: 18, fontFamily: F.s }}>{n(p)}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+          <Label>TAP FACES TO SAY WHO HAD EACH</Label>
           <View>
             {read.items.map((it, i) => (
               <Anim key={i} k="jr" delay={i * 50} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, borderTopWidth: 1, borderTopColor: C.line }}>
@@ -191,7 +209,7 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
               </View>
             ))}
           </View>
-          <Pressable accessibilityRole="button" onPress={save} style={({ pressed }) => ({ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, height: 52, backgroundColor: C.lime, borderRadius: 999, transform: [{ scale: pressed ? 0.98 : 1 }] })}>
+          <Pressable accessibilityRole="button" disabled={saving} onPress={() => void save()} style={({ pressed }) => ({ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, height: 52, backgroundColor: C.lime, borderRadius: 999, transform: [{ scale: pressed ? 0.98 : 1 }] })}>
             <Ic n="check" size={17} color={C.ink} />
             <Text style={{ color: C.ink, fontSize: 16, lineHeight: 20, fontFamily: F.s }}>{`Save · ${Object.keys(shares).length} ${Object.keys(shares).length === 1 ? 'share' : 'shares'} to Settle up`}</Text>
           </Pressable>

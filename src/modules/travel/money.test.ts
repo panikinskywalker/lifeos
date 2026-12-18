@@ -10,7 +10,7 @@ import { financeModule, makeBill, makePayment, billBalanceWith } from '../financ
 import { balanceWith, settleUp, undoSettle } from '../finance/split';
 import { projectsModule } from '../projects';
 import { placesModule } from '../places';
-import { byCategory, categoryLines, checklistOf, costByDay, JR_PASS_7, moneyInsights, markRefunded, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
+import { byCategory, categoryLines, checklistOf, costByDay, daySpend, tripParties, JR_PASS_7, moneyInsights, markRefunded, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
 
 /**
  * The trip template, slices 4 and 5: money shared Splitwise's way (core's
@@ -244,6 +244,20 @@ describe('the Budget page’s reading of the ledger', () => {
     const all = costByDay(os, t);
     expect(Math.round(all[2]!.projected)).toBe(39000);
     expect(Math.round(all[1]!.spent)).toBe(1500);
+  });
+
+  it('a day’s spends: the group’s total, what each paid and their part, every spend that day, paybacks left out (18 Dec)', () => {
+    const t = os.records.get<TripData>(importTripApp(os, road, { me: 'Asha' }).tripId)!;
+    const asha = tripParties(t).find((p) => p !== 'me')!;
+    const before = daySpend(os, t, '2026-12-21');
+    expect(before.bills).toEqual([]);
+    makeBill(os, 'Ramen', { amount: 3000, currency: 'JPY', rate: 0.5, date: '2026-12-21', tripId: t.id, split: { payers: { [asha]: 3000 }, method: 'exact', shares: { me: 1000, [asha]: 2000 } } });
+    makeBill(os, 'Taxi', { amount: 400, date: '2026-12-21', tripId: t.id, split: { payers: { me: 400 }, method: 'equal', shares: { me: 1, [asha]: 1 } } });
+    makePayment(os, 'me', asha, 500, { date: '2026-12-21', tripId: t.id });
+    const d = daySpend(os, t, '2026-12-21');
+    expect(Math.round(d.total)).toBe(1900);
+    expect(d.bills.map((x) => [x.bill.title, Math.round(x.inr), x.payer])).toEqual([['Ramen', 1500, asha], ['Taxi', 400, 'me']]);
+    expect(d.people.map((x) => [x.party, Math.round(x.paid), Math.round(x.part)])).toEqual([['me', 400, 700], [asha, 1500, 1200]]);
   });
 
   it('insights only when the data supports them: the priciest day, the rail pass check, the dearest stop, what is spare', () => {

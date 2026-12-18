@@ -160,6 +160,25 @@ describe('Splitwise kept in step', () => {
     expect((await syncSplitwise(os, sw.client)).settledHere).toBe(0);
   });
 
+  it('an expense with a receipt photo goes as a multipart form with the token; without one, as a plain form (18 Dec)', async () => {
+    const sent: Array<{ body: unknown; headers: Record<string, string> }> = [];
+    const client = new SplitwiseClient((async (url: string, init: { method?: string; headers?: Record<string, string>; body?: unknown } = {}) => {
+      if (url === 'https://secure.splitwise.com/') return { ok: true, status: 200, text: async () => '<meta name="csrf-token" content="tok">' };
+      sent.push({ body: init.body, headers: init.headers ?? {} });
+      return { ok: true, status: 200, text: async () => JSON.stringify({ expenses: [{ id: 5 }], errors: {} }) };
+    }) as unknown as typeof fetch);
+    expect(await client.createExpense({ cost: '10.00', details: 'Ramen · Sam' }, { uri: 'file:///a.jpg', name: 'a.jpg', mime: 'image/jpeg' })).toBe(5);
+    const form = sent[0]!.body as FormData;
+    expect(form).toBeInstanceOf(FormData);
+    expect(form.get('details')).toBe('Ramen · Sam');
+    expect(form.has('receipt')).toBe(true);
+    expect(sent[0]!.headers['X-CSRF-Token']).toBe('tok');
+    expect(sent[0]!.headers['Content-Type']).toBeUndefined();
+    await client.createExpense({ cost: '10.00' });
+    expect(sent[1]!.body).toBe('cost=10.00');
+    expect(sent[1]!.headers['Content-Type']).toBe('application/x-www-form-urlencoded');
+  });
+
   it('when Splitwise has signed you out, it says so and sends nothing', async () => {
     const k = kalpak();
     linkPerson(os, k.id, { id: KALPAK, name: 'Kalpak Rao' }, 0);

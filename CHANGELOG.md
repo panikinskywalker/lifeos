@@ -7,6 +7,24 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.181 · 18 Dec 2026
+
+**Split a receipt asks who paid.** A Paid by row of faces sits above the items, you first. Before, it changed only when you tapped the small label.
+
+**The receipt photo stays with the spend.** It's kept in the app's own folder, not a cache the phone may clear, and Receipt photo on the spend's page opens it.
+
+**Receipts reach Splitwise with their photo.** In a trip shared with a Splitwise group, a spend from Split a receipt goes there with its photo as the receipt and its lines as the note, with your name in place of "You". If Splitwise turns the photo down, the spend still goes, without it. Notes you type on a spend stay on the phone.
+
+**What a day cost, spend by spend.** Under Cost by day on the Budget page, pick a day to see what the group spent that day, each person's part and what they paid, and every spend with who paid and who it was for. Tap one to see how it split.
+
+From the cloud session:
+
+**Trip papers and packing.** Docs lists what's still needed, with an Upload button for a photo or a PDF, finds papers already in your files, and opens tickets in the phone's viewer. Packing is one list you tick, and Tick all covers the to-dos too.
+
+**Settle up and Budget are easier to read.** Each row in Settle up says what it means for you, in colour (paid back to you, you paid back, lent, owe, not yours), with filters and two clear actions. Budget's chips fit on one row, over budget says by how much and where, and a refund can be marked as back, with Undo.
+
+**Udhari.** Paybacks are coloured apart from expenses, and each their own shows your part. Content no longer runs under the status bar.
+
 ## v0.0.180 · 15 Dec 2026
 
 From the travel session, where it was numbered v0.0.174:

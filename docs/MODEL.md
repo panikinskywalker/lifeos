@@ -773,15 +773,22 @@ paid and who owes, whoever paid. They meet by a Link when your money paid it.
 | Paid by, Split | one structured value (`split`), as a Transaction's split is today | who paid how much (one person or several, *you* among them; it adds up to the amount) and how it splits: **equally** (who is in) · **exact amounts** · **percentages** · **shares** · **adjust** (equal, plus or minus each); a payment is exact, all to the one paid |
 | Booking | link → Event, word *paid_for* | a part payment toward a stay or a flight |
 | Your payment | link → Transaction, word *same as* | the bank's record of what you paid, matched by amount and day and asked once in To check, so it is never counted twice |
-| Receipt | file | the photo; its items (original and English, price, who had it) go in Notes |
+| Receipt | file | the photo, kept in the app's own folder; its items (original and English, price, who had it) go in Notes. In a Group shared with Splitwise, the photo goes to its Splitwise expense as the receipt and the item lines as its note (decided 18 Dec, Rutvij: only a photo taken in Split a receipt; notes typed on a Bill stay on the phone) |
 | Notes | long text | |
 
 **Opening a Bill shows how it was split** (decided 15 Nov; drawn in `JP-Bill`):
 who paid how much, the way it split, each person's share and where it came from
 (an equal part of N, an adjustment, an exact amount, the receipt lines they
 had), the rate and the ₹ value, what it did to each person's balance, and what
-it is linked to (your bank Transaction, the booking, the receipt photo). The
-same for a Bill made by the fold from an old split.
+it is linked to (your bank Transaction, the booking, the receipt photo, which
+opens in the phone's viewer). The same for a Bill made by the fold from an old split.
+
+**Split a receipt asks who paid** as a row of faces, you first (18 Dec).
+
+**A trip day's spends, as a record** (18 Dec, Rutvij): under Cost by day on the
+Budget page, the chosen day's spends in ₹ value: the group's total, each
+person's part and what they paid, and each spend with who paid and who it was
+for, opening its Bill. Paybacks are left out (they are nobody's spend).
 
 Derived, not Fields:
 - **Everyone's balance** in the Group: what they paid minus their share, over
