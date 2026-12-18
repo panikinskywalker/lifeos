@@ -33,7 +33,8 @@ interface Tx {
 export interface ChargeAsk {
   txId: string;
   tripId: string;
-  eventId: string;
+  /** The booking; empty for a spend in Settle up you paid (19 Dec), which is then `billId`. */
+  eventId?: string;
   /** What it pays of the booking, in the booking's currency. */
   pays: number;
   /** Already in Settle up (from the trip app, or added by hand): the payment is that Bill's, made by you. */
@@ -42,14 +43,14 @@ export interface ChargeAsk {
 
 const what = (e: ObjectRecord<TravelEvent>) => e.title.replace(/^(Stay|Ticket) · /, '');
 
-/** Look at one payment out: ask about the booking it looks like, or leave it. Returns the booking's id. */
+/** Look at one payment out: ask about the booking or trip spend it looks like, or leave it. Returns its id. */
 export function matchBookingCharge(os: LifeOSContext, txId: string): string | null {
   const tx = os.records.get<Tx>(txId);
   if (!tx || tx.object !== 'transaction' || tx.data.kind !== 'expense' || typeof tx.data.share === 'number') return null;
   if ((tx.data.currency ?? 'INR') !== 'INR' || os.links.forEntity(txId, 'pays').length) return null;
   if (os.filings.forSource(txId).some((f) => f.kind === TRIP_CHARGE)) return null;
   const at = Date.parse(`${tx.data.date}T12:00:00`);
-  let best: { e: ObjectRecord<TravelEvent>; tripId: string; pays: number; off: number; billId?: string } | null = null;
+  let best: { title: string; eventId?: string; tripId: string; pays: number; off: number; billId?: string } | null = null;
   for (const trip of trips(os)) {
     const end = Date.parse(`${trip.data.endDate ?? trip.data.startDate ?? ''}T12:00:00`);
     if (Number.isFinite(end) && at - end > 7 * DAY) continue;
@@ -69,24 +70,33 @@ export function matchBookingCharge(os: LifeOSContext, txId: string): string | nu
         if (!(pays > 0.5)) continue;
         const inr = pays * rate;
         const off = Math.abs(inr - tx.data.amount) / inr;
-        if (off <= (m.currency === 'INR' ? 0.01 : 0.06) && (!best || off < best.off)) best = { e, tripId: trip.id, pays, off, billId: settled ? bill!.id : undefined };
+        if (off <= (m.currency === 'INR' ? 0.01 : 0.06) && (!best || off < best.off)) best = { title: what(e), eventId: e.id, tripId: trip.id, pays, off, billId: settled ? bill!.id : undefined };
       }
+    }
+    // A spend you paid on your own, within a day of the charge (19 Dec, Rutvij: "my own spends should also reflect in my money board"): the charge may be what paid it.
+    for (const b of tripBills(os, trip.id)) {
+      if (b.data.kind !== 'spend' || b.data.eventId || Object.keys(b.data.split.payers).join() !== 'me' || !b.data.amount) continue;
+      if (Math.abs(Date.parse(`${b.data.date}T12:00:00`) - at) > 1.5 * DAY) continue;
+      if (os.links.forEntity(b.id, 'pays').some((l) => l.other.object === 'transaction')) continue;
+      const inr = b.data.inr ?? b.data.amount;
+      const off = Math.abs(inr - tx.data.amount) / inr;
+      if (off <= (b.data.currency === 'INR' ? 0.01 : 0.06) && (!best || off < best.off)) best = { title: b.title, tripId: trip.id, pays: b.data.amount, off, billId: b.id };
     }
   }
   if (!best) return null;
-  const ask: ChargeAsk = { txId, tripId: best.tripId, eventId: best.e.id, pays: best.pays, billId: best.billId ?? null };
+  const ask: ChargeAsk = { txId, tripId: best.tripId, eventId: best.eventId, pays: best.pays, billId: best.billId ?? null };
   const trip = os.records.get(best.tripId);
   os.filings.add({
     source: 'travel',
     sourceRef: txId,
     kind: TRIP_CHARGE,
     action: 'logged',
-    entityId: best.e.id,
-    label: `Is ${os.format.currency(tx.data.amount)} ${what(best.e)}, for ${trip?.title ?? 'the trip'}?`,
+    entityId: best.eventId ?? best.billId,
+    label: `Is ${os.format.currency(tx.data.amount)} ${best.title}, for ${trip?.title ?? 'the trip'}?`,
     flag: `${os.format.currency(tx.data.amount)} out · ${new Date(at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`,
     before: ask as unknown as Record<string, unknown>,
   });
-  return best.e.id;
+  return best.eventId ?? best.billId ?? null;
 }
 
 /** Every recent payment out not yet looked at (once on start). */
@@ -109,10 +119,11 @@ export function confirmBookingCharge(os: LifeOSContext, filingId: string): strin
   const f = os.filings.get(filingId);
   const a = f?.before as unknown as ChargeAsk | null;
   const tx = a ? os.records.get<Tx>(a.txId) : null;
-  const e = a ? os.records.get<TravelEvent>(a.eventId) : null;
+  const e = a?.eventId ? os.records.get<TravelEvent>(a.eventId) : null;
   const trip = a ? os.records.get<{ groupId?: string }>(a.tripId) : null;
-  if (!f || !a || !tx || !e || !trip || (f.before as { done?: boolean }).done) return null;
+  if (!f || !a || !tx || !trip || (f.before as { done?: boolean }).done) return null;
   if (a.billId) return confirmExisting(os, filingId, a, tx);
+  if (!e) return null;
   const who = e.data.kind === 'ticket' && (e.data.personIds ?? []).length ? e.data.personIds! : ['me', ...(e.data.personIds ?? [])];
   const amount = tx.data.amount;
   const each = Math.round((amount / who.length) * 100) / 100;
@@ -146,7 +157,10 @@ function confirmExisting(os: LifeOSContext, filingId: string, a: ChargeAsk, tx: 
     os.records.update(a.txId, { data: { share: mine } }, 'user');
     os.filings.update(filingId, { before: { ...a, done: true, payersBefore: before.payers } });
     os.filings.setChecked(filingId);
-    for (const o of os.filings.ofKind(TRIP_CHARGE, { open: true, limit: 500 })) if (o.id !== filingId && (o.before as { eventId?: string } | null)?.eventId === a.eventId) os.filings.setChecked(o.id);
+    for (const o of os.filings.ofKind(TRIP_CHARGE, { open: true, limit: 500 })) {
+      const ob = o.before as { eventId?: string; billId?: string | null } | null;
+      if (o.id !== filingId && (a.eventId ? ob?.eventId === a.eventId : ob?.billId === bill.id)) os.filings.setChecked(o.id);
+    }
   });
   return bill.id;
 }
@@ -164,7 +178,7 @@ export function undoBookingCharge(os: LifeOSContext, filingId: string): void {
       const bill = os.records.get<{ split: SplitSpec }>(b.billId!);
       if (bill && b.payersBefore) os.records.update(bill.id, { data: { split: { ...bill.data.split, payers: b.payersBefore } } }, 'user');
     }
-    const e = os.records.get<TravelEvent>(b.eventId);
+    const e = b.eventId ? os.records.get<TravelEvent>(b.eventId) : null;
     if (e && b.eventBefore) os.records.update<TravelEvent>(e.id, { data: { ...e.data, ...b.eventBefore } }, 'user');
     if (os.records.get(b.txId)) os.records.update(b.txId, { data: { share: undefined } }, 'user');
     os.filings.update(filingId, { before: { txId: b.txId, tripId: b.tripId, eventId: b.eventId, pays: b.pays, billId: b.made ? null : b.billId } });

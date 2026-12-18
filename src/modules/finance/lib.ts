@@ -5,6 +5,7 @@ import type { AccountData, InvestmentData, SubscriptionData, TransactionData } f
 import { categoryTargets } from './categories';
 import { toInr } from './filing/fx';
 import { incomeSql, MONEY_KINDS_SQL, spentSql } from '@core/dashboard/money';
+import { owedOf, type SplitSpec } from '@core/money/split';
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -172,9 +173,36 @@ export function netWorth(os: LifeOSContext): { total: number; assets: number; li
 /** Your share of spending in a range (MODEL layer 2): expenses at your share, less refunds. */
 const MONEY_ROWS = `FROM records WHERE object='transaction' AND deleted_at IS NULL AND ${MONEY_KINDS_SQL()} AND json_extract(data,'$.date') BETWEEN ? AND ?`;
 
+/** A trip spend's category on Money: stays, flights and the rest are Travel. */
+const TRIP_CAT: Record<string, string> = { food: 'food', transport: 'transport', shopping: 'shopping', fun: 'entertainment' };
+
+/**
+ * Your share of trip spends no bank payment is tied to (cash, the forex card, a
+ * friend paid): your spending too (19 Dec, Rutvij: "my own spends should also
+ * reflect in my money board"). One tied to a payment (`pays`, or Your payment)
+ * counts there instead, at your share, so nothing counts twice.
+ */
+export function tripShares(os: LifeOSContext, start: string, end: string): Array<{ date: string; category: string; amount: number }> {
+  if (!os.registry.objects.has('bill')) return [];
+  const rows = os.db.all<{ data: string }>(
+    `SELECT b.data FROM records b WHERE b.object='bill' AND b.deleted_at IS NULL AND json_extract(b.data,'$.kind')='spend' AND json_extract(b.data,'$.tripId') IS NOT NULL
+       AND json_extract(b.data,'$.transactionId') IS NULL AND json_extract(b.data,'$.date') BETWEEN ? AND ?
+       AND NOT EXISTS (SELECT 1 FROM links l JOIN records t ON t.id = l.from_id AND t.object='transaction' AND t.deleted_at IS NULL WHERE l.to_id = b.id AND l.kind='pays' AND l.deleted_at IS NULL)`,
+    [start, end],
+  );
+  const out: Array<{ date: string; category: string; amount: number }> = [];
+  for (const r of rows) {
+    const d = JSON.parse(r.data) as { amount: number; inr?: number; date: string; category?: string; split: SplitSpec };
+    const mine = d.amount ? (owedOf(d.amount, d.split).me ?? 0) * ((d.inr ?? d.amount) / d.amount) : 0;
+    if (mine > 0.005) out.push({ date: d.date, category: TRIP_CAT[d.category ?? ''] ?? 'travel', amount: Math.round(mine * 100) / 100 });
+  }
+  return out;
+}
+
 export function spendInRange(os: LifeOSContext, start: string, end: string, category?: string): number {
   const row = os.db.get<{ s: number | null }>(`SELECT SUM(${spentSql()}) AS s ${MONEY_ROWS}${category ? ` AND json_extract(data,'$.category')=?` : ''}`, category ? [start, end, category] : [start, end]);
-  return Math.max(0, row?.s ?? 0);
+  const trip = tripShares(os, start, end).reduce((n, t) => n + (!category || t.category === category ? t.amount : 0), 0);
+  return Math.max(0, (row?.s ?? 0) + trip);
 }
 
 /** What came in: income at your share, leaving out refunds and paybacks. */
@@ -183,21 +211,29 @@ export function incomeInRange(os: LifeOSContext, start: string, end: string): nu
 }
 
 export function spendByCategory(os: LifeOSContext, start: string, end: string) {
-  return os.db
+  const merged = os.db
     .all<{ category: string | null; total: number; count: number }>(`SELECT json_extract(data,'$.category') AS category, SUM(${spentSql()}) AS total, SUM(json_extract(data,'$.kind')='expense') AS count ${MONEY_ROWS} GROUP BY category`, [start, end])
-    .filter((g) => g.count > 0 && g.total > 0)
-    .map((g) => ({ category: g.category ?? 'other', total: g.total, count: g.count }));
+    .concat(tripShares(os, start, end).map((t) => ({ category: t.category, total: t.amount, count: 1 })))
+    .reduce((m, g) => {
+      const k = g.category ?? 'other';
+      const x = m.get(k) ?? { category: k, total: 0, count: 0 };
+      m.set(k, { category: k, total: x.total + g.total, count: x.count + g.count });
+      return m;
+    }, new Map<string, { category: string; total: number; count: number }>())
+    .values();
+  return [...merged].filter((g) => g.count > 0 && g.total > 0);
 }
 
 export function dailySpend(os: LifeOSContext, start: string, end: string): Array<{ date: string; total: number }> {
   const rows = os.db.all<{ day: string; total: number }>(`SELECT json_extract(data,'$.date') AS day, SUM(${spentSql()}) AS total ${MONEY_ROWS} GROUP BY day`, [start, end]);
-  const map = new Map(rows.map((r) => [r.day, Math.max(0, r.total)]));
+  const map = new Map(rows.map((r) => [r.day, r.total]));
+  for (const t of tripShares(os, start, end)) map.set(t.date, (map.get(t.date) ?? 0) + t.amount);
   const out: Array<{ date: string; total: number }> = [];
   const d = new Date(start);
   const e = new Date(end);
   while (d <= e) {
     const k = iso(d);
-    out.push({ date: k, total: map.get(k) ?? 0 });
+    out.push({ date: k, total: Math.max(0, map.get(k) ?? 0) });
     d.setDate(d.getDate() + 1);
   }
   return out;

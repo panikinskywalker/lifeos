@@ -252,6 +252,19 @@ export interface DayCost {
 }
 
 /** Each day from Starts to Ends, for one person (their part) or everyone (the whole). */
+/**
+ * The days a spend counts on, each with its part: the day it was logged, or for
+ * a stay's spend (tied to it), each of its nights (19 Dec, Rutvij: "the
+ * projected cost day by day includes cost of stay but the spent so far does
+ * not"), as the projected cost spreads it.
+ */
+function spendDays(os: LifeOSContext, b: ObjectRecord<BillLike>): Array<[string, number]> {
+  const e = b.data.eventId ? os.records.get<TravelEvent>(b.data.eventId) : null;
+  if (!e || e.data.kind !== 'stay' || !e.data.startAt) return [[b.data.date, 1]];
+  const ns = stayNights(e);
+  return ns.map((d) => [d, 1 / ns.length]);
+}
+
 export function costByDay(os: LifeOSContext, trip: ObjectRecord<TripData>, party?: Party): DayCost[] {
   const { startDate, endDate } = trip.data;
   if (!startDate || !endDate || endDate < startDate) return [];
@@ -296,10 +309,13 @@ export function costByDay(os: LifeOSContext, trip: ObjectRecord<TripData>, party
     }
   }
   for (const b of tripBills(os, trip.id)) {
-    const x = days.get(b.data.date);
-    if (!x || b.data.kind !== 'spend' || !b.data.amount) continue;
+    if (b.data.kind !== 'spend' || !b.data.amount) continue;
     const inr = billInrOf(b.data, trip);
-    x.spent += party ? (owedOf(b.data.amount, b.data.split)[party] ?? 0) * (inr / b.data.amount) : inr;
+    const v = party ? (owedOf(b.data.amount, b.data.split)[party] ?? 0) * (inr / b.data.amount) : inr;
+    for (const [d, f] of spendDays(os, b)) {
+      const x = days.get(d);
+      if (x) x.spent += v * f;
+    }
   }
   return [...days.values()].map((d) => ({ ...d, projected: d.allowance + d.stay + d.fares + d.things }));
 }
@@ -317,8 +333,10 @@ export function daySpend(os: LifeOSContext, trip: ObjectRecord<TripData>, day: s
   const part: Record<string, number> = {};
   const bills: DaySpend['bills'] = [];
   for (const b of tripBills(os, trip.id)) {
-    if (b.data.date !== day || b.data.kind !== 'spend' || !b.data.amount) continue;
-    const inr = billInrOf(b.data, trip);
+    if (b.data.kind !== 'spend' || !b.data.amount) continue;
+    const share = spendDays(os, b).find(([d]) => d === day)?.[1];
+    if (!share) continue;
+    const inr = billInrOf(b.data, trip) * share;
     const f = inr / b.data.amount;
     for (const [p, v] of Object.entries(b.data.split.payers)) paid[p] = (paid[p] ?? 0) + v * f;
     for (const [p, v] of Object.entries(owedOf(b.data.amount, b.data.split))) part[p] = (part[p] ?? 0) + v * f;

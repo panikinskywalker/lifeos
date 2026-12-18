@@ -789,6 +789,21 @@ opens in the phone's viewer). The same for a Bill made by the fold from an old s
 Budget page, the chosen day's spends in ₹ value: the group's total, each
 person's part and what they paid, and each spend with who paid and who it was
 for, opening its Bill. Paybacks are left out (they are nobody's spend).
+A spend tied to a stay counts on each of its nights, as the projected cost
+spreads it, not on the day it was paid (19 Dec, Rutvij).
+
+**Trip spends count on Money, at your share** (19 Dec, Rutvij, "Your share,
+matched"): a trip's spend no bank payment is tied to (cash, the forex card, a
+friend paid) adds your share to Money's spending, on its day, in its category
+(stays, flights and the rest as Travel). A card charge like a spend you paid
+(within a day, in ₹ within 1%, or 6% abroad) is asked once in To check, as a
+booking's charge is; Yes ties it (*pays*) and the payment counts at your share,
+the Bill no more. Until it is answered both count. Other Bills (Udhari) stay
+off Money for now.
+
+**Settle up sorts and filters** (19 Dec): newest or oldest first, by day with
+each day's total, or biggest first; a person (what they paid or had a part in)
+or a category.
 
 Derived, not Fields:
 - **Everyone's balance** in the Group: what they paid minus their share, over

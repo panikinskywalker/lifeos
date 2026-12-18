@@ -8,6 +8,7 @@ import { balancesOf, owedOf, splitProblem, type LedgerEntry } from '@core/money/
 import { crmModule } from '../crm';
 import { financeModule, makeBill, makePayment, billBalanceWith } from '../finance';
 import { balanceWith, settleUp, undoSettle } from '../finance/split';
+import { spendInRange } from '../finance/lib';
 import { projectsModule } from '../projects';
 import { placesModule } from '../places';
 import { byCategory, categoryLines, checklistOf, costByDay, daySpend, tripParties, JR_PASS_7, moneyInsights, markRefunded, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
@@ -138,6 +139,23 @@ describe('money on a trip', () => {
     expect(os.records.get<{ share?: number }>(tx.id)!.data.share).toBeUndefined();
   });
 
+  it('a card charge like a spend you paid in Settle up is asked about; tied, Money counts only your share, once (19 Dec)', () => {
+    const r = importTripApp(os, snap, { me: 'Asha' });
+    const t = os.records.get<TripData>(r.tripId)!;
+    const ben = t.data.personIds![0]!;
+    const ramen = makeBill(os, 'Ichiran', { amount: 6000, currency: 'JPY', rate: 0.6, date: '2026-12-08', category: 'food', split: { payers: { me: 6000 }, method: 'equal', shares: { me: 1, [ben]: 1 } }, tripId: t.id, groupId: t.data.groupId });
+    const before = spendInRange(os, '2026-12-01', '2026-12-31');
+    const tx = os.records.create({ object: 'transaction', data: { amount: 3720, kind: 'expense', category: 'food', date: '2026-12-08', merchant: 'ICHIRAN SHIBUYA' } });
+    const ask = os.filings.forSource(tx.id).find((f) => f.kind === TRIP_CHARGE)!;
+    expect((ask.before as { billId?: string; eventId?: string }).billId).toBe(ramen.id);
+    expect(ask.label).toContain('Ichiran');
+    expect(confirmBookingCharge(os, ask.id)).toBe(ramen.id);
+    expect(os.records.get<{ share?: number }>(tx.id)!.data.share).toBeCloseTo(1800, 0);
+    expect(Math.round(spendInRange(os, '2026-12-01', '2026-12-31'))).toBe(Math.round(before));
+    undoBookingCharge(os, ask.id);
+    expect(os.records.get<{ share?: number }>(tx.id)!.data.share).toBeUndefined();
+  });
+
   it('a paid booking whose spend is in Settle up already offers that spend, not a second one; tied, it counts once (15 Dec)', () => {
     const r = importTripApp(os, snap, { me: 'Asha' });
     const t = os.records.get<TripData>(r.tripId)!;
@@ -244,6 +262,17 @@ describe('the Budget page’s reading of the ledger', () => {
     const all = costByDay(os, t);
     expect(Math.round(all[2]!.projected)).toBe(39000);
     expect(Math.round(all[1]!.spent)).toBe(1500);
+  });
+
+  it('what was spent on a stay counts on each of its nights, as its projected cost does (19 Dec)', () => {
+    const t = os.records.get<TripData>(importTripApp(os, road, { me: 'Asha' }).tripId)!;
+    const alpha = os.records.query<{ sourceKey?: string }>('event', {}, { limit: 50 }).find((e) => e.data.sourceKey?.endsWith(':booking:s1'))!;
+    const ben = t.data.personIds![0]!;
+    makeBill(os, 'Alpha inn', { amount: 40000, currency: 'JPY', rate: 0.5, date: '2026-11-02', category: 'stays', split: { payers: { me: 40000 }, method: 'equal', shares: { me: 1, [ben]: 1 } }, tripId: t.id, groupId: t.data.groupId, eventId: alpha.id });
+    expect(costByDay(os, t, 'me').map((d) => Math.round(d.spent))).toEqual([5000, 5750, 0, 0]);
+    expect(Math.round(costByDay(os, t)[0]!.spent)).toBe(10000);
+    const d18 = daySpend(os, t, '2026-12-18');
+    expect([Math.round(d18.total), d18.bills.map((x) => x.bill.title)]).toEqual([10000, ['Alpha inn']]);
   });
 
   it('a day’s spends: the group’s total, what each paid and their part, every spend that day, paybacks left out (18 Dec)', () => {

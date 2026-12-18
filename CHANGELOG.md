@@ -7,6 +7,12 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.185 · 19 Dec 2026
+
+**Trip spends count on Money.** Your share of every trip spend now counts in Money's spending, by day and category, whoever paid: cash, the forex card, or a friend. When a card payment looks like a trip spend you paid, To check asks once whether they're the same; Yes counts it once, at your share.
+
+**Spent by day includes stays.** On Budget, what you paid for a stay counts on each of its nights, the same way the projected cost does.
+
 ## v0.0.184 · 19 Dec 2026
 
 **Sort and filter Settle up.** Show expenses newest or oldest first, by day with each day's total, or biggest first. Tap a person to see only what they paid or had a part in, or a category to see only those spends.

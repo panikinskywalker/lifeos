@@ -524,7 +524,7 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
   const parts = [day.allowance > 0.5 ? 'allowance' : null, day.stay > 0.5 ? 'stay' : null, day.fares > 0.5 ? 'fares' : null, day.things > 0.5 ? 'things' : null].filter(Boolean);
   return (
     <View style={card}>
-      <CardHead title="Cost by day" sub={`${whoName} · ${mode === 'projected' ? parts.join(' + ') || 'allowance + stay + fares' : 'spends logged that day'}`} />
+      <CardHead title="Cost by day" sub={`${whoName} · ${mode === 'projected' ? parts.join(' + ') || 'allowance + stay + fares' : 'spends that day, stays over their nights'}`} />
       <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Previous day" disabled={at <= 0} onPress={() => setSel(Math.max(0, at - 1))} style={{ justifyContent: 'center', alignItems: 'center', width: 36, height: 36, backgroundColor: C.raised, borderRadius: 18, opacity: at <= 0 ? 0.4 : 1 }}>
           <Ic n="left" size={15} />

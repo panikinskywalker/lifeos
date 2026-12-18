@@ -23,10 +23,10 @@ function ChargeCard({ filing }: { filing: Filing }) {
   const toast = useToast();
   const v = useLive((o) => {
     const a = filing.before as unknown as (ChargeAsk & { done?: boolean }) | null;
-    const e = a ? o.records.get<TravelEvent>(a.eventId) : null;
+    const e = a?.eventId ? o.records.get<TravelEvent>(a.eventId) : null;
     const tx = a ? o.records.get<{ amount: number }>(a.txId) : null;
     const who = e ? (e.data.kind === 'ticket' && (e.data.personIds ?? []).length ? e.data.personIds! : ['me', ...(e.data.personIds ?? [])]) : ['me'];
-    return { answered: !!a?.done, inSettle: !!a?.billId && !(a as { made?: boolean }).made, n: who.length, amount: tx?.data.amount ?? 0, names: who.map((p) => (p === 'me' ? 'you' : (o.records.get(p)?.title ?? 'someone').split(' ')[0])) };
+    return { spend: !a?.eventId, answered: !!a?.done, inSettle: !!a?.billId && !(a as { made?: boolean }).made, n: who.length, amount: tx?.data.amount ?? 0, names: who.map((p) => (p === 'me' ? 'you' : (o.records.get(p)?.title ?? 'someone').split(' ')[0])) };
   }, [filing.id, filing.before]);
   const each = v.n ? v.amount / v.n : v.amount;
   const yes = () => {
@@ -36,7 +36,7 @@ function ChargeCard({ filing }: { filing: Filing }) {
     <View style={{ padding: 18, borderRadius: 28, backgroundColor: t.c.bg.tile, gap: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Icon name="airplane" size={16} color={t.c.accent.mustard} />
-        <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: '700', letterSpacing: 0.9, color: t.c.accent.mustard }}>A BOOKING, PAID?</Text>
+        <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: '700', letterSpacing: 0.9, color: t.c.accent.mustard }}>{v.spend ? 'A TRIP SPEND, PAID?' : 'A BOOKING, PAID?'}</Text>
       </View>
       <Text style={{ fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.2 }}>{filing.label}</Text>
       <Text color="secondary" style={{ fontSize: 14, lineHeight: 20 }}>
