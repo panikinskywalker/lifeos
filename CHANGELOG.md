@@ -7,6 +7,12 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.194 · 20 Dec 2026
+
+**The spending wheel on Settle up.** What the trip spent on the kit's ring, by category, with a breakdown. Tap a person for their share and what they paid, or By person for everyone's share.
+
+**Cost by day, one category at a time.** Under Projected and Spent so far: Everything, Stay, On the road, Food and the rest, so you can see what the road or the hotel cost each day.
+
 ## v0.0.193 · 20 Dec 2026
 
 **Settle up: a card per person.** Your balance in one line, then a card for each person with what's between you: Pay when you owe, Record and Remind when they owe you, Details when you're square. Under it, what you paid, your share and what came back.

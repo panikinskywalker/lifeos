@@ -10,9 +10,10 @@ import type { LifeOSContext } from '@core/registry/context';
 import type { Balances, Party } from '@core/money/split';
 import { owedOf } from '@core/money/split';
 import { useLive } from '@ui/hooks';
-import { useToast } from '@ui/kit';
+import { RingBadges, useToast } from '@ui/kit';
+import { blocks } from '@ui/theme/tokens';
 import { BILL_CATEGORIES, makeBill, type BillData } from '@modules/finance';
-import { billInrOf, tripCsv, byCategory, checkIc, closeIcGap, IC_GAP, icCard, topUpIc, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, daySpend, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
+import { billInrOf, spendTotals, tripCsv, byCategory, checkIc, closeIcGap, IC_GAP, icCard, topUpIc, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, daySpend, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
 import { Anim, bgImage, MONO, TopTabs } from './jp/kit';
 import { arrange, FLOW, flowOf, type SpendSort } from './flow';
 import { C, FACE, money, symOf, TripHeader, TripScreen, tripRoutes, useMoneyUnit, useShow, goTrip } from './jp/shell';
@@ -548,9 +549,14 @@ function BudgetEach({ trip, ctx, toast, show, left, refunds }: { trip: ObjectRec
 
 /* Cost by day ------------------------------------------------------- */
 
+/** The categories Cost by day can show one at a time. Projected has stays, the road, things to do and the daily allowance; spent has every spend category. */
+const DAY_CATS = ['stays', 'transport', 'food', 'things', 'fun', 'shopping', 'flights', 'daily', 'other'];
+const DAY_CAT_LABEL: Record<string, string> = { stays: 'Stay', transport: 'On the road', things: 'Things to do', daily: 'Allowance' };
+
 function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[]; trip: ObjectRecord<TripData>; whoName: string; stops: Record<string, string>; show: (n: number, c?: boolean) => string; names: Record<string, string> }) {
   const unit = useMoneyUnit();
   const [mode, setMode] = useState<'projected' | 'spent'>('projected');
+  const [cat, setCat] = useState<string>('all');
   const t0 = today();
   const priciest = days.reduce((a, b, i) => (b.projected > days[a]!.projected ? i : a), 0);
   const [sel, setSel] = useState(() => {
@@ -560,7 +566,14 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
   const [w, setW] = useState(318);
   const at = Math.min(sel, days.length - 1);
   const day = days[at]!;
-  const val = (x: DayCost) => (mode === 'projected' ? x.projected : x.spent);
+  // One category at a time (20 Dec): what the stays, the road or food cost each day.
+  const part = (x: DayCost, c: string, m = mode) => (c === 'all' ? (m === 'projected' ? x.projected : x.spent) : m === 'projected' ? (c === 'stays' ? x.stay : c === 'transport' ? x.fares : c === 'things' ? x.things : c === 'daily' ? x.allowance : 0) : x.cats[c] ?? 0);
+  const catsHere = (m: typeof mode) => DAY_CATS.filter((c) => days.some((x) => part(x, c, m) > 0.5));
+  const val = (x: DayCost) => part(x, cat);
+  const pickMode = (m: typeof mode) => {
+    setMode(m);
+    if (cat !== 'all' && !catsHere(m).includes(cat)) setCat('all');
+  };
   const local = trip.data.localCurrency && trip.data.localCurrency !== 'INR' && trip.data.fxRate ? trip.data.fxRate : null;
   const inUnit = (inr: number) => (unit === 'local' && local ? inr / local : inr);
   const from = Math.max(0, Math.min(at - 3, days.length - 7));
@@ -588,7 +601,7 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
   const parts = [day.allowance > 0.5 ? 'allowance' : null, day.stay > 0.5 ? 'stay' : null, day.fares > 0.5 ? 'fares' : null, day.things > 0.5 ? 'things' : null].filter(Boolean);
   return (
     <View style={card}>
-      <CardHead title="Cost by day" sub={`${whoName} · ${mode === 'projected' ? parts.join(' + ') || 'allowance + stay + fares' : 'spends that day, stays over their nights'}`} />
+      <CardHead title="Cost by day" sub={`${whoName} · ${cat !== 'all' ? `${(DAY_CAT_LABEL[cat] ?? catLabel(cat)).toLowerCase()} only` : mode === 'projected' ? parts.join(' + ') || 'allowance + stay + fares' : 'spends that day, stays over their nights'}`} />
       <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Previous day" disabled={at <= 0} onPress={() => setSel(Math.max(0, at - 1))} style={{ justifyContent: 'center', alignItems: 'center', width: 36, height: 36, backgroundColor: C.raised, borderRadius: 18, opacity: at <= 0 ? 0.4 : 1 }}>
           <Ic n="left" size={15} />
@@ -640,7 +653,20 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
           ))}
         </View>
       </View>
-      <Seg options={[{ value: 'projected', label: 'Projected' }, { value: 'spent', label: 'Spent so far' }]} value={mode} onChange={setMode} bg={C.raised} h={44} font={15} on={C.lime} bold />
+      <Seg options={[{ value: 'projected', label: 'Projected' }, { value: 'spent', label: 'Spent so far' }]} value={mode} onChange={pickMode} bg={C.raised} h={44} font={15} on={C.lime} bold />
+      {catsHere(mode).length > 1 ? (
+        <Bleed>
+          {['all', ...catsHere(mode)].map((c) => {
+            const on = c === cat;
+            return (
+              <Pressable key={c} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={c === 'all' ? 'Every category' : DAY_CAT_LABEL[c] ?? catLabel(c)} onPress={() => setCat(c)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 12, backgroundColor: on ? C.white : C.raised, borderRadius: 17 }}>
+                {c !== 'all' ? <Ic n={CAT_ICON[c] ?? 'file'} size={13} color={on ? C.ink : C.mid} /> : null}
+                <Text style={{ color: on ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>{c === 'all' ? 'Everything' : DAY_CAT_LABEL[c] ?? catLabel(c)}</Text>
+              </Pressable>
+            );
+          })}
+        </Bleed>
+      ) : null}
       <DaySpends trip={trip} day={day.day} names={names} show={show} />
     </View>
   );
@@ -1166,6 +1192,10 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
         </Pressable>
       </Anim>
 
+      <Anim k="jr" delay={320}>
+        <SpendWheel trip={trip} names={names} show={show} />
+      </Anim>
+
       {parties.length > 1 ? (
         <Anim k="jr" delay={350}>
           <View style={{ ...card, gap: 4 }}>
@@ -1401,3 +1431,48 @@ function OwesGraph({ parties, b, names, show, me, onPay }: { parties: Party[]; b
 }
 
 export { billInrOf };
+
+/* The spending wheel (Splitwise's totals, 20 Dec) ------------------- */
+
+const WHEEL_COLOR: Record<string, string> = { food: '#FF9F5A', transport: blocks.sky, stays: '#D9B48F', fun: blocks.lilac, shopping: blocks.pink, flights: '#FF8A6A', other: '#B9B9C0' };
+const WHEEL_ICON: Record<string, string> = { food: 'fork.knife', transport: 'bus', stays: 'bed.double', fun: 'star', shopping: 'bag', flights: 'airplane', other: 'ellipsis' };
+
+/** What the trip spent, on the kit's ring: everyone's total or one person's share, by category, or the total by person. */
+function SpendWheel({ trip, names, show }: { trip: ObjectRecord<TripData>; names: Record<string, string>; show: (n: number, c?: boolean) => string }) {
+  const parties = tripParties(trip);
+  const [who, setWho] = useState<Party | 'all'>('all');
+  const [by, setBy] = useState<'cat' | 'person'>('cat');
+  const d = useLive((os) => spendTotals(os, os.records.get<TripData>(trip.id) ?? trip), [trip.id, trip.version]);
+  if (d.total < 0.5) return null;
+  const n = (p: Party) => names[p] ?? 'Someone';
+  const mine = who === 'all' ? null : d.people[who];
+  const cats = mine ? mine.byCat : d.byCat;
+  const parts =
+    who === 'all' && by === 'person'
+      ? parties.map((p) => ({ key: p, label: `${n(p)} · paid ${show(d.people[p]?.paid ?? 0, true)}`, value: d.people[p]?.share ?? 0, color: faceColor(parties, p) }))
+      : Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([c, v]) => ({ key: c, label: catLabel(c), value: v, color: WHEEL_COLOR[c] ?? WHEEL_COLOR.other!, icon: WHEEL_ICON[c] ?? 'ellipsis' }));
+  return (
+    <View style={{ gap: 10 }}>
+      <Bleed>
+        {(['all', ...parties] as const).map((p) => {
+          const on = p === who;
+          return (
+            <Pressable key={p} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={p === 'all' ? 'What everyone spent' : `${n(p)}’s share`} onPress={() => setWho(p)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingLeft: p === 'all' ? 14 : 4, paddingRight: 14, backgroundColor: on ? C.white : C.raised, borderRadius: 17 }}>
+              {p !== 'all' ? <Face name={n(p)} color={faceColor(parties, p)} size={26} font={9} /> : null}
+              <Text style={{ color: on ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>{p === 'all' ? 'Everyone' : n(p)}</Text>
+            </Pressable>
+          );
+        })}
+      </Bleed>
+      {who === 'all' ? <Seg options={[{ value: 'cat', label: 'By category' }, { value: 'person', label: 'By person' }]} value={by} onChange={setBy} bg={C.raised} /> : null}
+      <RingBadges
+        key={`${who}-${by}`}
+        total={show(mine ? mine.share : d.total, true)}
+        caption={mine ? `${who === 'me' ? 'your' : `${n(who as Party)}’s`} share · paid ${show(mine.paid, true)}` : 'spent on the trip'}
+        format={(v) => show(v, true)}
+        open={false}
+        parts={parts}
+      />
+    </View>
+  );
+}

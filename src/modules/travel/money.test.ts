@@ -11,7 +11,7 @@ import { balanceWith, settleUp, undoSettle } from '../finance/split';
 import { spendInRange } from '../finance/lib';
 import { projectsModule } from '../projects';
 import { placesModule } from '../places';
-import { byCategory, categoryLines, checklistOf, costByDay, daySpend, tripParties, JR_PASS_7, moneyInsights, markRefunded, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, chargesFor, tieCharge, tripCsv, addInstalment, paidBackOn, paidSoFar, icCard, topUpIc, checkIc, closeIcGap, IC_GAP, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
+import { byCategory, categoryLines, checklistOf, costByDay, daySpend, tripParties, JR_PASS_7, moneyInsights, markRefunded, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, chargesFor, tieCharge, tripCsv, spendTotals, addInstalment, paidBackOn, paidSoFar, icCard, topUpIc, checkIc, closeIcGap, IC_GAP, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
 
 /**
  * The trip template, slices 4 and 5: money shared Splitwise's way (core's
@@ -211,6 +211,23 @@ describe('money on a trip', () => {
     const csv = tripCsv(os, t, (p) => (p === 'me' ? 'You' : 'Ben')).split('\n');
     expect(csv[0]).toContain("Date,What,Category,Kind,Amount,Currency,₹ value,Paid by,You's share,Ben's share");
     expect(csv.find((l) => l.includes('Dinner'))).toBe('2026-12-19,"Dinner, ""late""",other,Spend,1600,INR,1600,You 1600,1000,600' + ',0'.repeat(t.data.personIds!.length - 1) + ',');
+  });
+
+  it('totals the spends by category and by person, and each day by category (20 Dec)', () => {
+    const r = importTripApp(os, snap, { me: 'Asha' });
+    const t = os.records.get<TripData>(r.tripId)!;
+    const ben = t.data.personIds![0]!;
+    const day = t.data.startDate!;
+    const before = spendTotals(os, t);
+    const dayBefore = costByDay(os, t).find((d) => d.day === day)!.cats.transport ?? 0;
+    makeBill(os, 'Taxi', { amount: 900, date: day, category: 'transport', tripId: t.id, split: { payers: { [ben]: 900 }, method: 'exact', shares: { me: 300, [ben]: 600 } } });
+    const after = spendTotals(os, t);
+    expect(after.total - before.total).toBeCloseTo(900);
+    expect((after.byCat.transport ?? 0) - (before.byCat.transport ?? 0)).toBeCloseTo(900);
+    expect(after.people.me!.share - before.people.me!.share).toBeCloseTo(300);
+    expect(after.people[ben]!.paid - before.people[ben]!.paid).toBeCloseTo(900);
+    expect((after.people[ben]!.byCat.transport ?? 0) - (before.people[ben]!.byCat.transport ?? 0)).toBeCloseTo(600);
+    expect(costByDay(os, t).find((d) => d.day === day)!.cats.transport! - dayBefore).toBeCloseTo(900);
   });
 
   it('an IC card: cash top-ups are never spending, your spends with it come off, a reading shows what you forgot to log (19 Dec)', () => {

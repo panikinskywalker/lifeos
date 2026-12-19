@@ -819,6 +819,11 @@ forms first, to test before Udhari and Money get the same):
 - *Pay back* picks From and To in plain view, anyone to anyone, any amount, with
   what they owe in all (All, Half).
 
+**Trip totals** (20 Dec, Rutvij): Settle up has the spending wheel (the
+kit's ring): the trip's spends by category, one person's share, or each
+person's share. Cost by day shows one category at a time (stays, on the road,
+food...), projected or spent.
+
 **Splitwise's ways on a trip spend** (20 Dec, Rutvij): Paid by is one person,
 Several (each their part) or Each their own (the same each, nobody owes);
 splits are Equal, Shares, Exact, %, ± (equal parts plus or minus) or Just me;

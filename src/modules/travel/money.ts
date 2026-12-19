@@ -340,6 +340,8 @@ export interface DayCost {
   fares: number;
   things: number;
   spent: number;
+  /** What `spent` was on, by spend category (food, transport, stays...). */
+  cats: Record<string, number>;
   /** Where you sleep that night (none on the last day). */
   stopId: string | null;
   /** A journey that day, and where it goes. */
@@ -371,7 +373,7 @@ export function costByDay(os: LifeOSContext, trip: ObjectRecord<TripData>, party
   const days = new Map<string, DayCost>();
   for (let d = startDate; d <= endDate; d = addDay(d, 1)) {
     const night = nights.find((x) => x.day === d);
-    days.set(d, { day: d, projected: 0, allowance: 0, stay: 0, fares: 0, things: 0, spent: 0, stopId: night?.stopId ?? null, moving: false, toStopId: null });
+    days.set(d, { day: d, projected: 0, allowance: 0, stay: 0, fares: 0, things: 0, spent: 0, cats: {}, stopId: night?.stopId ?? null, moving: false, toStopId: null });
   }
   const perHead = (inr: number, who: Party[]) => (party ? (who.includes(party) ? inr / who.length : 0) : inr);
   if (trip.data.dailyAllowance && lr != null && (!party || parties.includes(party))) {
@@ -410,7 +412,10 @@ export function costByDay(os: LifeOSContext, trip: ObjectRecord<TripData>, party
     const v = party ? (owedOf(b.data.amount, b.data.split)[party] ?? 0) * (inr / b.data.amount) : inr;
     for (const [d, f] of spendDays(os, b)) {
       const x = days.get(d);
-      if (x) x.spent += v * f;
+      if (!x) continue;
+      const c = b.data.category ?? 'other';
+      x.spent += v * f;
+      x.cats[c] = (x.cats[c] ?? 0) + v * f;
     }
   }
   return [...days.values()].map((d) => ({ ...d, projected: d.allowance + d.stay + d.fares + d.things }));
@@ -553,4 +558,29 @@ export function tripCsv(os: LifeOSContext, trip: ObjectRecord<TripData>, name: (
       return [b.data.date, b.title, pay ? '' : b.data.category ?? 'other', pay ? 'Payback' : 'Spend', b.data.amount, b.data.currency, billInrOf(b.data, trip), paid, ...parties.map((p) => (pay ? '' : owed[p] ?? 0)), (b.data.notes ?? '').replace(/\n/g, ' / ')];
     });
   return [head, ...rows].map((r) => r.map(cell).join(',')).join('\n');
+}
+
+/**
+ * The trip's spends in ₹ (Splitwise's totals, 20 Dec): the group's total by
+ * category, and each person's share (by category) and what they paid.
+ * Paybacks are left out.
+ */
+export function spendTotals(os: LifeOSContext, trip: ObjectRecord<TripData>): { total: number; byCat: Record<string, number>; people: Record<Party, { share: number; paid: number; byCat: Record<string, number> }> } {
+  const out = { total: 0, byCat: {} as Record<string, number>, people: {} as Record<Party, { share: number; paid: number; byCat: Record<string, number> }> };
+  for (const p of tripParties(trip)) out.people[p] = { share: 0, paid: 0, byCat: {} };
+  for (const b of tripBills(os, trip.id)) {
+    if (b.data.kind !== 'spend' || !b.data.amount) continue;
+    const inr = billInrOf(b.data, trip);
+    const f = inr / b.data.amount;
+    const c = b.data.category ?? 'other';
+    out.total += inr;
+    out.byCat[c] = (out.byCat[c] ?? 0) + inr;
+    for (const [p, v] of Object.entries(owedOf(b.data.amount, b.data.split))) {
+      const x = (out.people[p] ??= { share: 0, paid: 0, byCat: {} });
+      x.share += v * f;
+      x.byCat[c] = (x.byCat[c] ?? 0) + v * f;
+    }
+    for (const [p, v] of Object.entries(b.data.split.payers)) (out.people[p] ??= { share: 0, paid: 0, byCat: {} }).paid += v * f;
+  }
+  return out;
 }
