@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.188 · 19 Dec 2026
+
+**Tie a card payment to a trip spend yourself.** On a spend you paid, "Your payment" has Pick: it lists card payments near that day and amount, and "This one" ties it, so only your share counts on Money. Undo puts it back.
+
 ## v0.0.187 · 19 Dec 2026
 
 **A booking's spend is matched to its card charge too.** When a stay you paid is in Settle up (Nara Stay) and the bank shows the card charge, To check now asks whether they're the same, so it isn't counted twice on Money.

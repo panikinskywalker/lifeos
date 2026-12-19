@@ -796,7 +796,7 @@ spreads it, not on the day it was paid (19 Dec, Rutvij).
 matched"): a trip's spend no bank payment is tied to (cash, the forex card, a
 friend paid) adds your share to Money's spending, on its day, in its category
 (stays, flights and the rest as Travel). A card charge like a spend you paid
-(within a day, in ₹ within 1%, or 6% abroad; a booking's spend too) is asked once in To check, as a
+(within a day, in ₹ within 1%, or 6% abroad; a booking's spend too) is asked once in To check (or you tie it yourself: Your payment › Pick lists card payments within 3 days and 15%), as a
 booking's charge is; Yes ties it (*pays*) and the payment counts at your share,
 the Bill no more. Until it is answered both count. Other Bills (Udhari) stay
 off Money for now.

@@ -143,27 +143,80 @@ export function confirmBookingCharge(os: LifeOSContext, filingId: string): strin
   return billId;
 }
 
-/** Yes, for a booking already in Settle up: the payment is that Bill's, paid by you; only your part is your spending. */
-function confirmExisting(os: LifeOSContext, filingId: string, a: ChargeAsk, tx: ObjectRecord<Tx>): string | null {
-  const bill = os.records.get<{ amount: number; inr?: number; split: SplitSpec }>(a.billId!);
+/** The payment is this Bill's, paid by you; only your part is your spending. Returns who was down as paying before. */
+function tie(os: LifeOSContext, txId: string, billId: string): Record<string, number> | null {
+  const bill = os.records.get<{ amount: number; inr?: number; split: SplitSpec }>(billId);
   if (!bill) return null;
   const split = bill.data.split;
-  const before = { payers: split.payers };
   const rate = bill.data.amount ? (bill.data.inr ?? bill.data.amount) / bill.data.amount : 1;
   const mine = Math.round((owedOf(bill.data.amount, split).me ?? 0) * rate * 100) / 100;
+  // Paid by you: someone else down as having paid it (a guess from the trip app) is changed, and Splitwise gets the change.
+  if (Object.keys(split.payers).join() !== 'me') os.records.update(bill.id, { data: { split: { ...split, payers: { me: bill.data.amount } } } }, 'user');
+  os.links.link(txId, bill.id, 'pays', {}, 'user');
+  os.records.update(txId, { data: { share: mine } }, 'user');
+  return split.payers;
+}
+
+/** Yes, for a booking already in Settle up: the payment is that Bill's, paid by you; only your part is your spending. */
+function confirmExisting(os: LifeOSContext, filingId: string, a: ChargeAsk, tx: ObjectRecord<Tx>): string | null {
+  const billId = a.billId!;
+  let ok = false;
   os.db.transaction(() => {
-    // Paid by you: someone else down as having paid it (a guess from the trip app) is changed, and Splitwise gets the change.
-    if (Object.keys(split.payers).join() !== 'me') os.records.update(bill.id, { data: { split: { ...split, payers: { me: bill.data.amount } } } }, 'user');
-    os.links.link(a.txId, bill.id, 'pays', {}, 'user');
-    os.records.update(a.txId, { data: { share: mine } }, 'user');
-    os.filings.update(filingId, { before: { ...a, done: true, payersBefore: before.payers } });
+    const before = tie(os, tx.id, billId);
+    if (!before) return;
+    ok = true;
+    os.filings.update(filingId, { before: { ...a, done: true, payersBefore: before } });
     os.filings.setChecked(filingId);
     for (const o of os.filings.ofKind(TRIP_CHARGE, { open: true, limit: 500 })) {
       const ob = o.before as { eventId?: string; billId?: string | null } | null;
-      if (o.id !== filingId && (a.eventId ? ob?.eventId === a.eventId : ob?.billId === bill.id)) os.filings.setChecked(o.id);
+      if (o.id !== filingId && (a.eventId ? ob?.eventId === a.eventId : ob?.billId === billId)) os.filings.setChecked(o.id);
     }
   });
-  return bill.id;
+  return ok ? billId : null;
+}
+
+/**
+ * Card payments that could be what paid a spend (19 Dec, Rutvij: tie one by
+ * hand when To check did not ask): out within 3 days of it, in ₹ within 15%,
+ * not already counted at a share; nearest amount first.
+ */
+export function chargesFor(os: LifeOSContext, billId: string): Array<ObjectRecord<Tx & { merchant?: string }>> {
+  const b = os.records.get<{ amount: number; inr?: number; date: string }>(billId);
+  if (!b || !os.registry.objects.has('transaction')) return [];
+  const inr = b.data.inr ?? b.data.amount;
+  const at = Date.parse(`${b.data.date}T12:00:00`);
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  return os.records
+    .query<Tx & { merchant?: string }>('transaction', { filter: { and: [{ field: 'data.kind', op: 'eq', value: 'expense' }, { field: 'data.date', op: 'gte', value: day(at - 3 * DAY) }, { field: 'data.date', op: 'lte', value: day(at + 3 * DAY) }] } }, { limit: 500 })
+    .filter((t) => typeof t.data.share !== 'number' && Math.abs(t.data.amount - inr) / inr <= 0.15 && !os.links.forEntity(t.id, 'pays').length)
+    .sort((x, y) => Math.abs(x.data.amount - inr) - Math.abs(y.data.amount - inr));
+}
+
+/** You tie a payment to a spend you paid, as Yes in To check does; a question about either is answered. Returns Undo. */
+export function tieCharge(os: LifeOSContext, txId: string, billId: string): (() => void) | null {
+  let before: Record<string, number> | null = null;
+  const closed: string[] = [];
+  os.db.transaction(() => {
+    before = tie(os, txId, billId);
+    if (!before) return;
+    for (const o of os.filings.ofKind(TRIP_CHARGE, { open: true, limit: 500 })) {
+      const ob = o.before as { txId?: string; billId?: string | null } | null;
+      if (ob?.txId === txId || ob?.billId === billId) {
+        os.filings.setChecked(o.id);
+        closed.push(o.id);
+      }
+    }
+  });
+  if (!before) return null;
+  const payers = before;
+  return () =>
+    os.db.transaction(() => {
+      os.links.unlink(txId, billId, 'pays', 'user');
+      const bill = os.records.get<{ split: SplitSpec }>(billId);
+      if (bill) os.records.update(bill.id, { data: { split: { ...bill.data.split, payers } } }, 'user');
+      if (os.records.get(txId)) os.records.update(txId, { data: { share: undefined } }, 'user');
+      for (const id of closed) os.filings.setChecked(id, false);
+    });
 }
 
 /** Undo a Yes: a Bill it made goes (on Splitwise too), or the one it was tied to is as it was; the booking is as it was, and the payment is all yours again. */

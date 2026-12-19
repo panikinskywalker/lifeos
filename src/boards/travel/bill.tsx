@@ -10,7 +10,7 @@ import { owedOf, type Party } from '@core/money/split';
 import { useLive } from '@ui/hooks';
 import { useToast } from '@ui/kit';
 import { billInr, type BillData } from '@modules/finance';
-import { nightsOf, stopMark, tripParties, type StopData, type TripData } from '@modules/travel';
+import { chargesFor, nightsOf, stopMark, tieCharge, tripParties, type StopData, type TripData } from '@modules/travel';
 import { Anim, JP_SERIF, MONO } from './jp/kit';
 import { openFileOnPhone } from './jp/files';
 import { C, isJapan, money, symOf, TripScreen, tripRoutes, useShow, goTrip } from './jp/shell';
@@ -57,7 +57,9 @@ export function BillScreen({ ctx, params }: { ctx: LifeOSContext; params: Record
       const trip = b.data.tripId ? os.records.get<TripData>(b.data.tripId) : null;
       const t = trip?.object === 'trip' ? trip : null;
       const event = b.data.eventId ? os.records.get(b.data.eventId) : null;
-      const txn = b.data.transactionId ? os.records.get(b.data.transactionId) : null;
+      // The bank's record of what you paid: Your payment, or a payment tied in To check or by hand (`pays`).
+      const paidBy = os.links.forEntity(b.id, 'pays').find((l) => l.other.object === 'transaction');
+      const txn = b.data.transactionId ? os.records.get(b.data.transactionId) : paidBy ? os.records.get(paidBy.other.id) : null;
       const night = t ? nightsOf(os, t).find((x) => x.day === b.data.date) : null;
       const stop = night?.stopId ? os.records.get<StopData>(night.stopId) : null;
       return { b, trip: t, event: event ?? null, txn: txn ?? null, stop: stop ?? null };
@@ -84,7 +86,14 @@ function Bill({ ctx, d, tripNames, back }: { ctx: LifeOSContext; d: { b: ObjectR
   const toast = useToast();
   const show = useShow(d.trip);
   const [inrText, setInrText] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
   const { b, trip } = d;
+  const charges = useLive((os) => (picking ? chargesFor(os, d.b.id) : []), [picking, d.b.id]);
+  const pick = (txId: string, title: string) => {
+    const undo = tieCharge(ctx, txId, b.id);
+    setPicking(false);
+    if (undo) toast.show({ message: `Tied to ${title} · only your share counts`, icon: 'check', undo });
+  };
   const parties = trip ? tripParties(trip) : ['me'];
   const n = (p: Party) => tripNames[p] ?? (p === 'me' ? 'You' : 'Someone');
   const cur = b.data.currency;
@@ -294,7 +303,7 @@ function Bill({ ctx, d, tripNames, back }: { ctx: LifeOSContext; d: { b: ObjectR
       <Anim k="jr" delay={410}>
         <View style={{ padding: 14, backgroundColor: C.tile, borderRadius: 28 }}>
           {[
-            ...(d.txn || payer === 'me' ? [{ k: 'txn', icon: 'bank', color: '#8C9DFF', title: 'Your payment', sub: d.txn ? d.txn.title : 'not matched to your bank yet', pill: d.txn ? 'Same as' : null, go: d.txn ? () => router.push(`/entity/transaction/${d.txn!.id}` as never) : undefined }] : []),
+            ...(d.txn || payer === 'me' ? [{ k: 'txn', icon: 'bank', color: '#8C9DFF', title: 'Your payment', sub: d.txn ? d.txn.title : 'not matched to your bank yet', pill: d.txn ? 'Same as' : payment ? null : picking ? 'Close' : 'Pick', go: d.txn ? () => router.push(`/entity/transaction/${d.txn!.id}` as never) : payment ? undefined : () => setPicking(!picking) }] : []),
             ...(fromReceipt ? [{ k: 'receipt', icon: 'receipt2', color: '#C99A6E', title: 'Receipt photo', sub: `${lines.length} ${lines.length === 1 ? 'item' : 'items'} read${b.data.receipt?.name ? ` · ${b.data.receipt.name}` : ''}`, pill: b.data.receipt ? 'Open' : null, go: b.data.receipt ? () => void openFileOnPhone(ctx, b.data.receipt!.uri, b.data.receipt!.mime ?? 'image/jpeg').then((ok) => (ok ? undefined : toast.show({ message: 'That photo isn’t on this phone any more', icon: 'x' }))) : undefined }] : []),
             { k: 'booking', icon: 'pin', color: C.mid, title: 'Booking', sub: d.event ? `${d.event.title} · a part payment` : 'none · not a part payment', pill: null, go: d.event ? () => router.push(tripRoutes.booking(d.event!.id)) : undefined },
           ].map((r, i) => (
@@ -310,6 +319,22 @@ function Bill({ ctx, d, tripNames, back }: { ctx: LifeOSContext; d: { b: ObjectR
                 </View>
                 {r.pill ? <LimePill h={26}>{r.pill}</LimePill> : null}
               </Pressable>
+              {r.k === 'txn' && picking ? (
+                <View style={{ gap: 2, paddingLeft: 50, paddingBottom: 6 }}>
+                  <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.r }}>{charges.length ? 'Card payments near that day and amount. Pick the one that paid this.' : 'No card payment near that day and amount.'}</Text>
+                  {charges.slice(0, 6).map((t) => (
+                    <View key={t.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, borderTopWidth: 1, borderTopColor: C.line }}>
+                      <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
+                        <Text numberOfLines={1} style={{ color: C.white, fontSize: 15, fontFamily: F.s }}>{t.title}</Text>
+                        <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${dayMonth(t.data.date)} · ${money(t.data.amount, 'INR')}`}</Text>
+                      </View>
+                      <Pressable accessibilityRole="button" accessibilityLabel={`${t.title} paid this`} onPress={() => pick(t.id, t.title)} style={({ pressed }) => ({ justifyContent: 'center', height: 32, paddingHorizontal: 12, backgroundColor: C.lime, borderRadius: 16, opacity: pressed ? 0.8 : 1 })}>
+                        <Text style={{ color: C.ink, fontSize: 13, fontFamily: F.s }}>This one</Text>
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
             </React.Fragment>
           ))}
         </View>

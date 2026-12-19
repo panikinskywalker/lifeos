@@ -11,7 +11,7 @@ import { balanceWith, settleUp, undoSettle } from '../finance/split';
 import { spendInRange } from '../finance/lib';
 import { projectsModule } from '../projects';
 import { placesModule } from '../places';
-import { byCategory, categoryLines, checklistOf, costByDay, daySpend, tripParties, JR_PASS_7, moneyInsights, markRefunded, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
+import { byCategory, categoryLines, checklistOf, costByDay, daySpend, tripParties, JR_PASS_7, moneyInsights, markRefunded, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, chargesFor, tieCharge, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
 
 /**
  * The trip template, slices 4 and 5: money shared Splitwise's way (core's
@@ -159,6 +159,24 @@ describe('money on a trip', () => {
     const inn = makeBill(os, 'Beta inn', { amount: 6000, currency: 'JPY', rate: 0.6, date: '2026-12-09', category: 'stays', split: { payers: { me: 6000 }, method: 'equal', shares: { me: 1, [ben]: 1 } }, tripId: t.id, groupId: t.data.groupId, eventId: beta.id });
     const tx2 = os.records.create({ object: 'transaction', data: { amount: 3598, kind: 'expense', category: 'travel', date: '2026-12-09', merchant: 'Airbnb' } });
     expect((os.filings.forSource(tx2.id).find((f) => f.kind === TRIP_CHARGE)!.before as { billId?: string }).billId).toBe(inn.id);
+  });
+
+  it('a payment you tie by hand to a spend: the nearest ones offered, only your share counts, a question about it answered, Undo (19 Dec)', () => {
+    const r = importTripApp(os, snap, { me: 'Asha' });
+    const t = os.records.get<TripData>(r.tripId)!;
+    const ben = t.data.personIds![0]!;
+    const nara = makeBill(os, 'Nara Stay', { amount: 16200, currency: 'INR', date: '2026-12-14', category: 'stays', split: { payers: { me: 16200 }, method: 'equal', shares: { me: 1, [ben]: 1, [t.data.personIds![1]!]: 1 } }, tripId: t.id, groupId: t.data.groupId });
+    const air = os.records.create({ object: 'transaction', title: 'Airbnb', data: { amount: 16191.5, kind: 'expense', category: 'travel', date: '2026-12-14', merchant: 'Airbnb' } });
+    os.filings.setChecked(os.filings.forSource(air.id)[0]!.id); // asked before and put aside: no new question
+    const near = os.records.create({ object: 'transaction', title: 'Hotel', data: { amount: 17500, kind: 'expense', category: 'travel', date: '2026-12-15' } });
+    os.records.create({ object: 'transaction', title: 'Far', data: { amount: 16200, kind: 'expense', category: 'travel', date: '2026-12-25' } });
+    expect(chargesFor(os, nara.id).map((x) => x.id)).toEqual([air.id, near.id]);
+    const undo = tieCharge(os, air.id, nara.id)!;
+    expect(os.records.get<{ share?: number }>(air.id)!.data.share).toBe(5400);
+    expect(chargesFor(os, nara.id).map((x) => x.id)).toEqual([near.id]);
+    undo();
+    expect(os.records.get<{ share?: number }>(air.id)!.data.share).toBeUndefined();
+    expect(os.links.forEntity(nara.id, 'pays')).toEqual([]);
   });
 
   it('a paid booking whose spend is in Settle up already offers that spend, not a second one; tied, it counts once (15 Dec)', () => {
