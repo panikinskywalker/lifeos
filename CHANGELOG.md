@@ -7,6 +7,18 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.193 · 20 Dec 2026
+
+**Settle up: a card per person.** Your balance in one line, then a card for each person with what's between you: Pay when you owe, Record and Remind when they owe you, Details when you're square. Under it, what you paid, your share and what came back.
+
+**Paid by: Each their own.** Next to Several: everyone paid the same for themselves, and nobody owes anyone. Paid by now wraps, so every choice shows.
+
+**More of Splitwise on Log a spend.** Pick the day, add a note, attach a photo of the bill, and split by % or ± (equal parts, plus or minus for anyone).
+
+**Export.** Settle up's list has Export: every spend and payback as a spreadsheet, with each person's share.
+
+**The ₹/¥ switch reaches more.** Settle up's rows and the budget Cap follow it now.
+
 ## v0.0.192 · 20 Dec 2026
 
 **Name and category on a scanned receipt.** Split a receipt now shows the shop it read as the name, yours to change, and the categories to pick from (Food unless you pick another).

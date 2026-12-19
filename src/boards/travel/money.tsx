@@ -3,6 +3,8 @@ import React, { useMemo, useState } from 'react';
 import { type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Share, Text, TextInput, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { useRouter } from 'expo-router';
+import { File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import type { ObjectRecord } from '@core/domain/types';
 import type { LifeOSContext } from '@core/registry/context';
 import type { Balances, Party } from '@core/money/split';
@@ -10,7 +12,7 @@ import { owedOf } from '@core/money/split';
 import { useLive } from '@ui/hooks';
 import { useToast } from '@ui/kit';
 import { BILL_CATEGORIES, makeBill, type BillData } from '@modules/finance';
-import { billInrOf, byCategory, checkIc, closeIcGap, IC_GAP, icCard, topUpIc, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, daySpend, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
+import { billInrOf, tripCsv, byCategory, checkIc, closeIcGap, IC_GAP, icCard, topUpIc, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, daySpend, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
 import { Anim, bgImage, MONO, TopTabs } from './jp/kit';
 import { arrange, FLOW, flowOf, type SpendSort } from './flow';
 import { C, FACE, money, symOf, TripHeader, TripScreen, tripRoutes, useMoneyUnit, useShow, goTrip } from './jp/shell';
@@ -69,6 +71,7 @@ export const SPARK = 'M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0
 export const P = {
   check: ['M20 6 9 17l-5-5'],
   x: ['M18 6 6 18', 'm6 6 12 12'],
+  bell: ['M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9', 'M10.3 21a1.94 1.94 0 0 0 3.4 0'],
   plus: ['M5 12h14', 'M12 5v14'],
   left: ['m12 19-7-7 7-7', 'M19 12H5'],
   right: ['m9 18 6-6-6-6'],
@@ -487,6 +490,7 @@ function Projected({ p, cap, level, whoName, show, cats }: { p: ReturnType<typeo
 
 const ORANGE = '#F26B2B';
 const INK62 = 'rgba(11,11,13,0.62)';
+const PINK = '#FF8A95';
 
 function BudgetEach({ trip, ctx, toast, show, left, refunds }: { trip: ObjectRecord<TripData>; ctx: LifeOSContext; toast: ReturnType<typeof useToast>; show: (n: number, c?: boolean) => string; left: number | null; refunds: ReturnType<typeof pendingRefunds> }) {
   const [edit, setEdit] = useState<{ cap: string; day: string } | null>(null);
@@ -522,7 +526,7 @@ function BudgetEach({ trip, ctx, toast, show, left, refunds }: { trip: ObjectRec
         </Pressable>
       </View>
       <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
-        {cell('CAP', trip.data.budget ? money(trip.data.budget, 'INR', true) : 'Not set', 'per person', 'cap')}
+        {cell('CAP', trip.data.budget ? show(trip.data.budget, true) : 'Not set', 'per person', 'cap')}
         {cell('A DAY', trip.data.dailyAllowance ? money(trip.data.dailyAllowance, local) : 'Not set', 'daily allowance', 'day')}
         {cell('LEFT', left == null ? '–' : show(left, true), left != null && left < 0 ? 'over, each' : 'about, each')}
       </View>
@@ -979,11 +983,20 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
   const net = d.b.net[me] ?? 0;
   const owes = d.b.debts.filter((x) => x.from === me);
   const owed = d.b.debts.filter((x) => x.to === me);
-  const main = net < -0.5 ? owes[0] : net > 0.5 ? owed[0] : undefined;
-  const other = main ? (main.from === me ? main.to : main.from) : null;
-  const cardBg = other ? faceColor(parties, other) : C.lime;
   const summary = () => [`${trip.data.destination || trip.title} · settle up`, ...d.b.debts.map((x) => `${n(x.from)} ${x.from === 'me' ? 'owe' : 'owes'} ${n(x.to) === 'You' ? 'you' : n(x.to)} ${money(x.amount)}`), ...(d.b.debts.length ? [] : ['All settled up.'])].join('\n');
   const remind = () => void Share.share({ message: summary() }).catch(() => undefined);
+  // Splitwise's export: every spend and payback as a spreadsheet, through the share sheet.
+  const exportCsv = async () => {
+    try {
+      const f = new File(Paths.cache, `${(trip.data.destination || trip.title).replace(/[^\w-]+/g, '-')}-spends.csv`);
+      if (f.exists) f.delete();
+      f.write(tripCsv(ctx, trip, n));
+      if (!(await Sharing.isAvailableAsync())) throw new Error('no sharing');
+      await Sharing.shareAsync(f.uri, { mimeType: 'text/csv', dialogTitle: 'The trip’s spends' });
+    } catch {
+      toast.show({ message: 'Sharing a file isn’t available here', icon: 'info' });
+    }
+  };
   const pay = (from: Party, to: Party, amount: number) => router.push(tripRoutes.payback(trip.id, from, to, amount));
   const del = (b: ObjectRecord<BillData>) => {
     ctx.records.delete(b.id, 'user');
@@ -1000,7 +1013,7 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
     ctx.records.update<BillData>(x.same!.id, { data: { eventId: x.e.id } }, 'user');
     toast.show({ message: `${x.same!.title} is this booking now`, icon: 'check', undo: () => void ctx.records.update<BillData>(x.same!.id, { data: { eventId: undefined } }, 'user') });
   };
-  const flows = new Map(d.bills.map((b) => [b.id, flowOf(b.data, me, billInrOf(b.data, trip), names, (x) => money(x))]));
+  const flows = new Map(d.bills.map((b) => [b.id, flowOf(b.data, me, billInrOf(b.data, trip), names, (x) => show(x))]));
   const fits = (b: ObjectRecord<BillData>, k: typeof filter) => {
     const fl = flows.get(b.id)!;
     if (k === 'all') return true;
@@ -1081,12 +1094,6 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
       </Pressable>
     );
   };
-  const stat = (l: string, v: number) => (
-    <View key={l}>
-      <Text style={{ color: C.mid, fontSize: 12, lineHeight: 15, fontFamily: F.r }}>{l}</Text>
-      <Text numberOfLines={1} style={{ color: C.white, fontSize: 16, lineHeight: 20, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{show(v)}</Text>
-    </View>
-  );
   return (
     <>
       {parties.length > 1 ? (
@@ -1106,38 +1113,39 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
         </Anim>
       ) : null}
 
-      <Anim k="jr" delay={230} style={{ flexDirection: 'row', gap: 12 }}>
-        <View style={{ gap: 6, minWidth: 0, padding: 14, backgroundColor: cardBg, borderRadius: 26, flexGrow: 1, flexShrink: 1, flexBasis: 0 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <View style={{ justifyContent: 'center', alignItems: 'center', width: 40, height: 40, backgroundColor: C.ink, borderRadius: 20 }}>
-              <Ic n={main ? 'repeat' : 'check'} size={18} color={cardBg} />
-            </View>
-            <Text style={{ color: INK62, fontSize: 10, letterSpacing: 1, fontFamily: MONO }}>{net < -0.5 ? (isMe ? 'YOU OWE' : 'OWES') : net > 0.5 ? (isMe ? 'YOU’RE OWED' : 'IS OWED') : 'SETTLED'}</Text>
-          </View>
-          <View style={{ paddingTop: 4 }}>
-            <Anim k="jroll">
-              <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: C.ink, fontSize: 36, lineHeight: 40, letterSpacing: -1, textAlign: 'center', fontVariant: ['tabular-nums'], fontFamily: F.x }}>{show(Math.abs(net))}</Text>
-            </Anim>
-            <Text numberOfLines={1} style={{ color: INK62, fontSize: 13, textAlign: 'center', fontFamily: F.b }}>{other ? `${main!.from === me ? 'to' : 'from'} ${n(other)}${(main!.from === me ? owes : owed).length > 1 ? ` +${(main!.from === me ? owes : owed).length - 1}` : ''}` : 'nobody owes anyone'}</Text>
-          </View>
-          <View style={{ flexDirection: 'row', gap: 6, marginTop: 6 }}>
-            {main ? (
-              <Pressable accessibilityRole="button" accessibilityLabel={main.from === me ? `Pay ${n(main.to)}` : `Record what ${n(main.from)} paid`} onPress={() => pay(main.from, main.to, main.amount)} style={({ pressed }) => ({ justifyContent: 'center', alignItems: 'center', flexGrow: 1, flexShrink: 1, flexBasis: 0, height: 44, backgroundColor: C.ink, borderRadius: 999, opacity: pressed ? 0.85 : 1 })}>
-                <Text style={{ color: C.white, fontSize: 14, lineHeight: 20, fontFamily: F.s }}>{main.from === me ? 'Pay' : 'Record'}</Text>
-              </Pressable>
-            ) : null}
-            <Pressable accessibilityRole="button" accessibilityLabel="Remind: share who owes whom" onPress={remind} style={({ pressed }) => ({ justifyContent: 'center', alignItems: 'center', flexGrow: 1, flexShrink: 1, flexBasis: 0, height: 44, backgroundColor: C.ink, borderRadius: 999, opacity: pressed ? 0.85 : 1 })}>
-              <Text style={{ color: C.white, fontSize: 14, lineHeight: 20, fontFamily: F.s }}>Remind</Text>
-            </Pressable>
-          </View>
+      <Anim k="jr" delay={230} style={{ gap: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Text numberOfLines={1} style={{ flexGrow: 1, flexShrink: 1, color: net < -0.5 ? PINK : net > 0.5 ? C.lime : C.white, fontSize: 22, lineHeight: 28, letterSpacing: -0.5, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{net < -0.5 ? `${isMe ? 'You owe' : `${n(me)} owes`} ${show(-net)}` : net > 0.5 ? `${isMe ? 'You’re owed' : `${n(me)} is owed`} ${show(net)}` : 'All square'}</Text>
         </View>
-        <View style={{ gap: 8, minWidth: 0, padding: 14, backgroundColor: C.tile, borderRadius: 26, overflow: 'hidden', flexGrow: 1, flexShrink: 1, flexBasis: 0 }}>
-          <Label>{isMe ? 'YOUR BALANCE' : `${n(me).toUpperCase()}’S BALANCE`}</Label>
-          {stat(isMe ? 'You paid for' : 'Paid for', d.b.paid[me] ?? 0)}
-          {stat(isMe ? 'Your share' : 'Share', d.b.share[me] ?? 0)}
-          {stat('Payments made', d.b.sent[me] ?? 0)}
-          {stat('Received', d.b.received[me] ?? 0)}
-        </View>
+        <Bleed gap={10}>
+          {parties.filter((p) => p !== me).map((p) => {
+            const iOwe = owes.filter((x) => x.to === p).reduce((a, x) => a + x.amount, 0);
+            const theyOwe = owed.filter((x) => x.from === p).reduce((a, x) => a + x.amount, 0);
+            const v = theyOwe - iOwe;
+            const tint = v < -0.5 ? PINK : v > 0.5 ? C.lime : C.mid;
+            return (
+              <View key={p} style={{ gap: 8, width: 160, padding: 14, backgroundColor: C.tile, borderRadius: 24 }}>
+                <Face name={n(p)} color={faceColor(parties, p)} size={36} font={14} />
+                <Text numberOfLines={1} style={{ color: C.white, fontSize: 15, fontFamily: F.s }}>{n(p)}</Text>
+                <View>
+                  <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: tint, fontSize: 22, lineHeight: 26, letterSpacing: -0.5, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{Math.abs(v) > 0.5 ? show(Math.abs(v)) : 'square'}</Text>
+                  <Text style={{ color: C.mid, fontSize: 12, fontFamily: F.r }}>{v < -0.5 ? (isMe ? 'you owe' : `${n(me)} owes`) : v > 0.5 ? (isMe ? 'owes you' : `owes ${n(me)}`) : `with ${isMe ? 'you' : n(me)}`}</Text>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={v < -0.5 ? `Pay ${n(p)}` : v > 0.5 ? `Record what ${n(p)} paid` : `Spends with ${n(p)}`} onPress={() => (v < -0.5 ? pay(me, p, iOwe) : v > 0.5 ? pay(p, me, theyOwe) : setPerson(person === p ? null : p))} style={({ pressed }) => ({ justifyContent: 'center', alignItems: 'center', flexGrow: 1, height: 36, backgroundColor: v < -0.5 ? C.lime : C.raised, borderRadius: 18, opacity: pressed ? 0.85 : 1 })}>
+                    <Text style={{ color: v < -0.5 ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>{v < -0.5 ? 'Pay' : v > 0.5 ? 'Record' : 'Details'}</Text>
+                  </Pressable>
+                  {v > 0.5 ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Remind ${n(p)}`} onPress={remind} style={({ pressed }) => ({ justifyContent: 'center', alignItems: 'center', width: 36, height: 36, backgroundColor: C.raised, borderRadius: 18, opacity: pressed ? 0.85 : 1 })}>
+                      <Ic n="bell" size={15} />
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+            );
+          })}
+        </Bleed>
+        <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{[`${isMe ? 'You paid' : 'Paid'} ${show(d.b.paid[me] ?? 0, true)}`, `share ${show(d.b.share[me] ?? 0, true)}`, (d.b.received[me] ?? 0) > 0.5 ? `got back ${show(d.b.received[me]!, true)}` : null, (d.b.sent[me] ?? 0) > 0.5 ? `paid back ${show(d.b.sent[me]!, true)}` : null].filter(Boolean).join(' · ')}</Text>
       </Anim>
 
       <Anim k="jr" delay={290} style={{ flexDirection: 'row', gap: 10 }}>
@@ -1213,7 +1221,7 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
 
       <Anim k="jr" delay={530}>
         <View style={{ ...card, gap: 4 }}>
-          <CardHead title="Expenses and payments" sub={`${spends} ${spends === 1 ? 'expense' : 'expenses'} · ${pays} ${pays === 1 ? 'payback' : 'paybacks'}${isMe ? '' : ` · as ${n(me)}`}`} />
+          <CardHead title="Expenses and payments" sub={`${spends} ${spends === 1 ? 'expense' : 'expenses'} · ${pays} ${pays === 1 ? 'payback' : 'paybacks'}${isMe ? '' : ` · as ${n(me)}`}`} right={d.bills.length ? <PillButton label="Export" icon="down" onPress={() => void exportCsv()} a11y="Export as a spreadsheet" /> : undefined} />
           <View style={{ paddingTop: 6, paddingBottom: 4 }}>
             <Bleed>
               {([['all', 'All', null], ['spend', 'Expenses', null], ['mine', isMe ? 'I paid' : `${n(me)} paid`, FLOW.lent], ['in', isMe ? 'Paid back to me' : `Paid back to ${n(me)}`, FLOW.in], ['out', isMe ? 'I paid back' : `${n(me)} paid back`, FLOW.out]] as const).map(([k, l, dot]) => {

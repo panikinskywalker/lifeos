@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { persistAttachment } from '@ui/lib/files';
 import Svg, { Path } from 'react-native-svg';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,7 +14,7 @@ import { BILL_CATEGORIES, makeBill, PAID_WITH, type BillData, type PaidWith } fr
 import { rateFor, tripParties, type TripData } from '@modules/travel';
 import { Anim } from './kit';
 import { C, money, symOf, TripHeader, tripRoutes, goTrip } from './shell';
-import { CAT_ICON, F, Face, faceColor, Ic, Label, Seg, today, useNames, useTrip } from '../money';
+import { CAT_ICON, dayMonth, F, Face, faceColor, Ic, Label, Seg, today, useNames, useTrip } from '../money';
 
 /**
  * Log a spend, drawn to JP-AddExpense: a sheet over Money with the amount
@@ -62,7 +64,9 @@ export function CurSwitch({ local, value, onChange, more = [] }: { local: string
 }
 
 /** `me`: only who paid (it was theirs) · `own`: each one ticked paid the amount for themselves (an eSIM each). */
-type Method = 'equal' | 'shares' | 'exact' | 'me' | 'own';
+type Method = 'equal' | 'shares' | 'exact' | 'percent' | 'adjust' | 'me' | 'own';
+/** The ways typed per person on the keypad. */
+const TYPED: Method[] = ['exact', 'percent', 'adjust'];
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'];
 
 /** "3630.5" shown as 3,630.5 (en-IN grouping for ₹). */
@@ -113,6 +117,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
     if (payers.length > 1 && s.method === 'exact' && payers.every((p) => Math.abs((s.payers[p] ?? 0) - Number(s.shares[p] ?? 0)) < 0.01) && live.length === payers.length) return 'own';
     if (s.method === 'equal') return live.length === 1 && live[0] === payers[0] ? 'me' : 'equal';
     if (s.method === 'shares') return 'shares';
+    if (s.method === 'percent' || s.method === 'adjust') return s.method;
     return 'exact';
   };
   const editOwed = edit ? owedOf(edit.data.amount, edit.data.split) : {};
@@ -127,7 +132,11 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
   const [method, setMethod] = useState<Method>(startMethod);
   const [inc, setInc] = useState<Record<Party, boolean>>(() => Object.fromEntries(parties.map((p) => [p, edit ? Number(edit.data.split.shares[p] ?? 0) > 0 : true])));
   const [counts, setCounts] = useState<Record<Party, number>>(() => Object.fromEntries(parties.map((p) => [p, edit?.data.split.method === 'shares' ? Number(edit.data.split.shares[p] ?? 0) : 1])));
-  const [exact, setExact] = useState<Record<Party, string>>(() => Object.fromEntries(parties.map((p) => [p, edit && editOwed[p] ? String(editOwed[p]) : ''])));
+  const [exact, setExact] = useState<Record<Party, string>>(() => Object.fromEntries(parties.map((p) => [p, !edit ? '' : edit.data.split.method === 'percent' || edit.data.split.method === 'adjust' ? (Number(edit.data.split.shares[p]) ? String(edit.data.split.shares[p]) : '') : editOwed[p] ? String(editOwed[p]) : ''])));
+  // Splitwise's other fields (20 Dec): the day, a note, a photo of the bill.
+  const [date, setDate] = useState(edit?.data.date ?? today());
+  const [note, setNote] = useState(edit?.data.notes ?? '');
+  const [photo, setPhoto] = useState<{ uri: string; mime?: string; kept?: boolean } | null>(edit?.data.receipt ? { uri: edit.data.receipt.uri, mime: edit.data.receipt.mime, kept: true } : null);
   /** The total, a person's exact share, or (`$` + who) what they paid. */
   const [focus, setFocus] = useState<'total' | Party>('total');
   const several = payer === SEVERAL;
@@ -147,7 +156,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
     const payers = several ? Object.fromEntries(parties.filter((p) => Number(paid[p]) > 0).map((p) => [p, Number(paid[p])])) : { [payer]: n };
     if (method === 'me') return { payers, method: 'equal', shares: { [several ? 'me' : payer]: 1 } };
     if (method === 'shares') return { payers, method: 'shares', shares: Object.fromEntries(parties.map((p) => [p, counts[p] ?? 0])) };
-    if (method === 'exact') return { payers, method: 'exact', shares: Object.fromEntries(parties.map((p) => [p, Number(exact[p]) || 0])) };
+    if (method === 'exact' || method === 'percent' || method === 'adjust') return { payers, method, shares: Object.fromEntries(parties.map((p) => [p, Number(exact[p]) || 0])) };
     return { payers, method: 'equal', shares: Object.fromEntries(parties.map((p) => [p, inc[p] ? 1 : 0])) };
   }, [payer, paid, n, per, method, parties, counts, exact, inc]); // eslint-disable-line react-hooks/exhaustive-deps
   const owed = n ? owedOf(n, spec) : {};
@@ -155,7 +164,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
   const press = (k: string) => {
     setError(null);
     if (focus.startsWith('$')) setPaid((x) => ({ ...x, [focus.slice(1)]: typed(x[focus.slice(1)] ?? '', k) }));
-    else if (focus === 'total' || method !== 'exact') setAmt((s) => typed(s, k));
+    else if (focus === 'total' || !TYPED.includes(method)) setAmt((s) => typed(s, k));
     else setExact((x) => ({ ...x, [focus]: typed(x[focus] ?? '', k) }));
   };
   const inrOf = (v: number) => (cur === 'INR' ? v : rate ? v * rate : null);
@@ -168,14 +177,31 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
     setError(null);
     if (method === 'equal' || method === 'own') setInc((x) => ({ ...x, [p]: !x[p] }));
     else if (method === 'shares') setCounts((x) => ({ ...x, [p]: ((x[p] ?? 0) + 1) % 6 }));
-    else if (method === 'exact') setFocus(focus === p ? 'total' : p);
+    else if (TYPED.includes(method)) setFocus(focus === p ? 'total' : p);
   };
-  const save = () => {
+  // The trip's days to pick from (and the spend's own, when it was outside them).
+  const days = useMemo(() => {
+    const out: string[] = [];
+    const a = trip.data.startDate, b = trip.data.endDate;
+    if (a && b) for (let d = new Date(`${a}T12:00:00Z`); d.toISOString().slice(0, 10) <= b && out.length < 120; d.setUTCDate(d.getUTCDate() + 1)) out.push(d.toISOString().slice(0, 10));
+    for (const x of [today(), date]) if (!out.includes(x)) out.push(x);
+    return out.sort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trip.data.startDate, trip.data.endDate]);
+  const pickPhoto = async () => {
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.6, exif: false });
+    const a = r.canceled ? null : r.assets[0];
+    if (a) setPhoto({ uri: a.uri, mime: a.mimeType ?? 'image/jpeg' });
+  };
+  const save = async () => {
     const title = what.trim() || BILL_CATEGORIES.find((c) => c.value === cat)?.label || 'Spend';
     if (!(n > 0)) return setError(method === 'own' ? 'Type the amount each paid, and tick who.' : 'Type the amount.');
     const problem = splitProblem(n, spec);
     if (problem) return setError(problem);
-    const input = { amount: n, currency: cur, rate: rate ?? undefined, date: edit?.data.date ?? today(), category: cat, split: spec, tripId: trip.id, groupId: trip.data.groupId, paidWith };
+    // A new photo is kept in the app's own folder (the picker's copy is in a cache Android may clear).
+    const uri = photo && !photo.kept ? await persistAttachment(photo.uri, `bill-${title}.${photo.mime === 'image/png' ? 'png' : 'jpg'}`) : photo?.uri;
+    const receipt = photo && uri ? { uri, name: title, mime: photo.mime } : undefined;
+    const input = { amount: n, currency: cur, rate: rate ?? undefined, date, category: cat, split: spec, tripId: trip.id, groupId: trip.data.groupId, paidWith, notes: note.trim() || undefined, receipt };
     if (edit) {
       const prev = { title: edit.title, data: edit.data };
       ctx.records.update<BillData>(edit.id, { title, data: { ...input, inr: rate ? Math.round(n * rate * 100) / 100 : undefined } }, 'user');
@@ -212,25 +238,30 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
         })}
       </ScrollView>
 
-      {method !== 'own' ? <View style={{ gap: 6 }}>
+      <View style={{ gap: 6 }}>
         <Label>PAID BY</Label>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {parties.map((p) => {
-            const on = p === payer;
+            const on = p === payer && method !== 'own';
             return (
-              <Pressable key={p} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Paid by ${names[p]}`} onPress={() => { setPayer(p); setFocus('total'); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingLeft: 4, paddingRight: 12, backgroundColor: on ? C.white : C.raised, borderRadius: 18 }}>
+              <Pressable key={p} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Paid by ${names[p]}`} onPress={() => { setPayer(p); setFocus('total'); if (method === 'own') setMethod('equal'); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingLeft: 4, paddingRight: 12, backgroundColor: on ? C.white : C.raised, borderRadius: 18 }}>
                 <Face name={names[p] ?? '?'} color={faceColor(parties, p)} size={28} font={10} />
                 <Text style={{ color: on ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>{names[p] ?? 'Someone'}</Text>
               </Pressable>
             );
           })}
           {parties.length > 1 ? (
-            <Pressable accessibilityRole="button" accessibilityState={{ selected: several }} accessibilityLabel="Several people paid" onPress={() => { setPayer(SEVERAL); setFocus(n ? `$${parties[0]}` : 'total'); setError(null); }} style={{ justifyContent: 'center', height: 36, paddingHorizontal: 14, backgroundColor: several ? C.white : C.raised, borderRadius: 18 }}>
-              <Text style={{ color: several ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>Several</Text>
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: several && method !== 'own' }} accessibilityLabel="Several people paid" onPress={() => { if (method === 'own') setMethod('equal'); setPayer(SEVERAL); setFocus(n ? `$${parties[0]}` : 'total'); setError(null); }} style={{ justifyContent: 'center', height: 36, paddingHorizontal: 14, backgroundColor: several && method !== 'own' ? C.white : C.raised, borderRadius: 18 }}>
+              <Text style={{ color: several && method !== 'own' ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>Several</Text>
             </Pressable>
           ) : null}
-        </ScrollView>
-        {several ? (
+          {parties.length > 1 ? (
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: method === 'own' }} accessibilityLabel="Each paid their own, the same amount" onPress={() => { setMethod('own'); setPayer('me'); setFocus('total'); setError(null); }} style={{ justifyContent: 'center', height: 36, paddingHorizontal: 14, backgroundColor: method === 'own' ? C.white : C.raised, borderRadius: 18 }}>
+              <Text style={{ color: method === 'own' ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>Each their own</Text>
+            </Pressable>
+          ) : null}
+        </View>
+        {several && method !== 'own' ? (
           <View style={{ gap: 6, padding: 10, backgroundColor: C.tile, borderRadius: 18 }}>
             <Label>WHAT EACH PAID</Label>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -250,7 +281,8 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
             <Text style={{ color: Math.abs(paidSum - n) < 0.01 && n ? C.lime : C.mid, fontSize: 12, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{!n ? 'Type the total first, then tap each person for what they paid' : Math.abs(paidSum - n) < 0.01 ? `Adds up to ${money(n, cur)}` : paidSum < n ? `${money(n - paidSum, cur)} still to place` : `${money(paidSum - n, cur)} over the total`}</Text>
           </View>
         ) : null}
-      </View> : null}
+        {method === 'own' ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.s }}>Type what each paid for themselves; tap anyone not in it. Nobody owes anyone.</Text> : null}
+      </View>
 
       <View style={{ gap: 6 }}>
         <Label>PAID WITH</Label>
@@ -267,14 +299,14 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
       </View>
 
       {parties.length > 1 ? (
-        <Seg options={[{ value: 'equal', label: 'Equal' }, { value: 'shares', label: 'Shares' }, { value: 'exact', label: 'Exact' }, { value: 'me', label: payer === 'me' || several ? 'Just me' : `Just ${(names[payer] ?? 'them').split(' ')[0]}` }, { value: 'own', label: 'Each own' }]} value={method} onChange={(m) => { setMethod(m); setFocus('total'); setError(null); }} bg={C.raised} />
+        method === 'own' ? null : <Seg options={[{ value: 'equal', label: 'Equal' }, { value: 'shares', label: 'Shares' }, { value: 'exact', label: 'Exact' }, { value: 'percent', label: '%' }, { value: 'adjust', label: '±' }, { value: 'me', label: payer === 'me' || several ? 'Just me' : `Just ${(names[payer] ?? 'them').split(' ')[0]}` }]} value={method} onChange={(m) => { if (TYPED.includes(m) && m !== method) setExact(Object.fromEntries(parties.map((p) => [p, '']))); setMethod(m); setFocus('total'); setError(null); }} bg={C.raised} />
       ) : null}
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {tiles.map((p) => {
           const off = method === 'equal' || method === 'own' ? !inc[p] : method === 'shares' ? !counts[p] : false;
-          const focused = method === 'exact' && focus === p;
-          const v = method === 'own' ? (inc[p] ? `paid ${money(per, cur)}` : 'not in it') : method === 'exact' ? (exact[p] ? `${symOf(cur).trim()}${grouped(exact[p]!, cur)}` : '–') : money(owed[p] ?? 0, cur);
+          const focused = TYPED.includes(method) && focus === p;
+          const v = method === 'own' ? (inc[p] ? `paid ${money(per, cur)}` : 'not in it') : method === 'percent' ? `${exact[p] || 0}% · ${money(owed[p] ?? 0, cur)}` : method === 'adjust' ? `${Number(exact[p]) ? `${Number(exact[p]) > 0 ? '+' : '−'}${money(Math.abs(Number(exact[p])), cur)} · ` : ''}${money(owed[p] ?? 0, cur)}` : method === 'exact' ? (exact[p] ? `${symOf(cur).trim()}${grouped(exact[p]!, cur)}` : '–') : money(owed[p] ?? 0, cur);
           return (
             <Pressable key={p} accessibilityRole="button" accessibilityState={{ selected: !off }} accessibilityLabel={`${names[p]} ${v}`} disabled={method === 'me'} onPress={() => tap(p)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, paddingHorizontal: 10, backgroundColor: C.raised, borderRadius: 16, borderWidth: 1.5, borderColor: focused ? C.lime : 'transparent', flexGrow: 1, flexShrink: 1, flexBasis: tiles.length > 3 ? '30%' : 0, minWidth: 0, opacity: off ? 0.45 : 1 }}>
               <Face name={names[p] ?? '?'} color={faceColor(parties, p)} size={26} font={9} />
@@ -292,11 +324,37 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
         <TextInput value={what} onChangeText={setWhat} placeholder="What was it?" placeholderTextColor="rgba(245,245,247,0.42)" accessibilityLabel="What was it" style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, color: C.white, fontSize: 16, fontFamily: F.m, padding: 0 }} />
       </View>
 
+      {method === 'adjust' ? (
+        <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.s }}>
+          {'Equal parts, then plus or minus for anyone. Tap a person, type, '}
+          <Text onPress={() => focus !== 'total' && setExact((x) => ({ ...x, [focus]: (x[focus] ?? '').startsWith('-') ? x[focus]!.slice(1) : `-${x[focus] ?? ''}` }))} style={{ color: C.lime }}>make it a minus</Text>
+        </Text>
+      ) : null}
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ flexDirection: 'row', gap: 6, paddingHorizontal: 20 }}>
+        {days.map((x) => {
+          const on = x === date;
+          return (
+            <Pressable key={x} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`On ${dayMonth(x)}`} onPress={() => setDate(x)} style={{ justifyContent: 'center', height: 32, paddingHorizontal: 12, backgroundColor: on ? C.white : C.raised, borderRadius: 16 }}>
+              <Text style={{ color: on ? C.ink : C.white, fontSize: 12, fontFamily: F.s }}>{x === today() ? 'Today' : dayMonth(x)}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <TextInput value={note} onChangeText={setNote} placeholder="Add a note" placeholderTextColor="rgba(245,245,247,0.42)" accessibilityLabel="Note" style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, height: 40, paddingHorizontal: 16, color: C.white, fontSize: 14, fontFamily: F.m, backgroundColor: C.tile, borderWidth: 1, borderColor: C.line, borderRadius: 20 }} />
+        <Pressable accessibilityRole="button" accessibilityLabel={photo ? 'Remove the photo' : 'Add a photo of the bill'} onPress={() => (photo ? setPhoto(null) : void pickPhoto())} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingLeft: photo ? 4 : 14, paddingRight: 14, backgroundColor: C.raised, borderRadius: 20 }}>
+          {photo ? <Image source={{ uri: photo.uri }} style={{ width: 32, height: 32, borderRadius: 16 }} /> : <Ic n="plus" size={14} />}
+          <Text style={{ color: C.white, fontSize: 13, fontFamily: F.s }}>{photo ? 'Remove' : 'Photo'}</Text>
+        </Pressable>
+      </View>
+
       <View style={{ gap: 6 }}>
         {[0, 1, 2, 3].map((r) => (
           <View key={r} style={{ flexDirection: 'row', gap: 6 }}>
             {KEYS.slice(r * 3, r * 3 + 3).map((k) => (
-              <Pressable key={k} accessibilityRole="button" accessibilityLabel={k === 'del' ? 'Delete a digit' : k === '.' ? 'Point' : k} onPress={() => press(k)} onLongPress={k === 'del' ? () => (focus.startsWith('$') ? setPaid((x) => ({ ...x, [focus.slice(1)]: '' })) : focus === 'total' || method !== 'exact' ? setAmt('') : setExact((x) => ({ ...x, [focus]: '' }))) : undefined} style={({ pressed }) => ({ justifyContent: 'center', alignItems: 'center', height: 44, backgroundColor: k === 'del' ? (pressed ? C.raised : 'transparent') : pressed ? '#33333A' : C.raised, borderRadius: 14, flexGrow: 1, flexShrink: 1, flexBasis: 0 })}>
+              <Pressable key={k} accessibilityRole="button" accessibilityLabel={k === 'del' ? 'Delete a digit' : k === '.' ? 'Point' : k} onPress={() => press(k)} onLongPress={k === 'del' ? () => (focus.startsWith('$') ? setPaid((x) => ({ ...x, [focus.slice(1)]: '' })) : focus === 'total' || !TYPED.includes(method) ? setAmt('') : setExact((x) => ({ ...x, [focus]: '' }))) : undefined} style={({ pressed }) => ({ justifyContent: 'center', alignItems: 'center', height: 44, backgroundColor: k === 'del' ? (pressed ? C.raised : 'transparent') : pressed ? '#33333A' : C.raised, borderRadius: 14, flexGrow: 1, flexShrink: 1, flexBasis: 0 })}>
                 {k === 'del' ? (
                   <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={C.white} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
                     <Path d="M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z" />

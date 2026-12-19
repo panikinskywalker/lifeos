@@ -533,3 +533,24 @@ export function pendingRefunds(os: LifeOSContext, trip: ObjectRecord<TripData>):
     })
     .filter((x) => x.inr > 0.5);
 }
+
+/**
+ * The trip's spends and paybacks as a spreadsheet (CSV; 20 Dec, Splitwise's
+ * export): one line each, oldest first, with who paid and each person's share
+ * in the spend's own currency, and its ₹ value.
+ */
+export function tripCsv(os: LifeOSContext, trip: ObjectRecord<TripData>, name: (p: string) => string): string {
+  const parties = ['me', ...(trip.data.personIds ?? [])];
+  const cell = (v: string | number) => (typeof v === 'number' ? String(Math.round(v * 100) / 100) : /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const head = ['Date', 'What', 'Category', 'Kind', 'Amount', 'Currency', '₹ value', 'Paid by', ...parties.map((p) => `${name(p)}'s share`), 'Notes'];
+  const rows = tripBills(os, trip.id)
+    .slice()
+    .sort((a, b) => a.data.date.localeCompare(b.data.date) || a.createdAt - b.createdAt)
+    .map((b) => {
+      const owed = owedOf(b.data.amount, b.data.split);
+      const paid = Object.entries(b.data.split.payers).filter(([, v]) => v > 0).map(([p, v]) => `${name(p)} ${Math.round(v * 100) / 100}`).join('; ');
+      const pay = b.data.kind === 'payment';
+      return [b.data.date, b.title, pay ? '' : b.data.category ?? 'other', pay ? 'Payback' : 'Spend', b.data.amount, b.data.currency, billInrOf(b.data, trip), paid, ...parties.map((p) => (pay ? '' : owed[p] ?? 0)), (b.data.notes ?? '').replace(/\n/g, ' / ')];
+    });
+  return [head, ...rows].map((r) => r.map(cell).join(',')).join('\n');
+}

@@ -166,15 +166,7 @@ export function TripHeader({ trip, label, onBack, dot = C.vermilion, viewOnly }:
           </Icon>
         </RoundButton>
       )}
-      {local ? (
-        <View style={{ flexDirection: 'row', padding: 3, backgroundColor: C.raised, borderRadius: 999, flexShrink: 0 }}>
-          {(['inr', 'local'] as const).map((x) => (
-            <Pressable key={x} accessibilityRole="button" accessibilityLabel={x === 'inr' ? 'Show rupees' : `Show ${local}`} accessibilityState={{ selected: u === x }} onPress={() => setMoneyUnit(x)} style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: u === x ? C.white : 'transparent' }}>
-              <Text style={{ color: u === x ? C.ink : C.mid, fontSize: 13, fontFamily: 'PlusJakartaSans_700Bold' }}>{x === 'inr' ? '₹' : symOf(local).trim()}</Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
+      <UnitSwitch trip={trip} />
     </Anim>
   );
 }
@@ -480,6 +472,22 @@ export function Faces({ names, size = 26, ring = '#1E2050' }: { names: string[];
         <View key={`${n}${i}`} style={{ width: size, height: size, borderRadius: size / 2, marginLeft: i ? -size * 0.27 : 0, backgroundColor: FACE[i % FACE.length], borderWidth: 2, borderColor: ring, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ color: C.ink, fontSize: size * 0.36, fontFamily: 'PlusJakartaSans_700Bold' }}>{n.slice(0, 1).toUpperCase()}</Text>
         </View>
+      ))}
+    </View>
+  );
+}
+
+/** The ₹ / local currency switch: every trip screen shows its amounts in the one picked. */
+export function UnitSwitch({ trip }: { trip: ObjectRecord<TripData> }) {
+  const u = useMoneyUnit();
+  const local = trip.data.localCurrency && trip.data.localCurrency !== 'INR' ? trip.data.localCurrency : null;
+  if (!local) return null;
+  return (
+    <View style={{ flexDirection: 'row', padding: 3, backgroundColor: C.raised, borderRadius: 999, flexShrink: 0 }}>
+      {(['inr', 'local'] as const).map((x) => (
+        <Pressable key={x} accessibilityRole="button" accessibilityLabel={x === 'inr' ? 'Show rupees' : `Show ${local}`} accessibilityState={{ selected: u === x }} onPress={() => setMoneyUnit(x)} style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: u === x ? C.white : 'transparent' }}>
+          <Text style={{ color: u === x ? C.ink : C.mid, fontSize: 13, fontFamily: 'PlusJakartaSans_700Bold' }}>{x === 'inr' ? '₹' : symOf(local).trim()}</Text>
+        </Pressable>
       ))}
     </View>
   );
