@@ -11,7 +11,7 @@ import { balanceWith, settleUp, undoSettle } from '../finance/split';
 import { spendInRange } from '../finance/lib';
 import { projectsModule } from '../projects';
 import { placesModule } from '../places';
-import { byCategory, categoryLines, checklistOf, costByDay, daySpend, tripParties, JR_PASS_7, moneyInsights, markRefunded, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, chargesFor, tieCharge, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
+import { byCategory, categoryLines, checklistOf, costByDay, daySpend, tripParties, JR_PASS_7, moneyInsights, markRefunded, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, chargesFor, tieCharge, icCard, topUpIc, checkIc, closeIcGap, IC_GAP, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
 
 /**
  * The trip template, slices 4 and 5: money shared Splitwise's way (core's
@@ -177,6 +177,31 @@ describe('money on a trip', () => {
     undo();
     expect(os.records.get<{ share?: number }>(air.id)!.data.share).toBeUndefined();
     expect(os.links.forEntity(nara.id, 'pays')).toEqual([]);
+  });
+
+  it('an IC card: cash top-ups are never spending, your spends with it come off, a reading shows what you forgot to log (19 Dec)', () => {
+    const r = importTripApp(os, snap, { me: 'Asha' });
+    const t = os.records.get<TripData>(r.tripId)!;
+    const ben = t.data.personIds![0]!;
+    let now = 1_000;
+    topUpIc(os, t.id, 5000, now++);
+    const spend = (amount: number, payers: Record<string, number>, paidWith: string, sourceKey?: string) =>
+      os.records.create({ object: 'bill', title: 'x', createdAt: now++, data: { kind: 'spend', amount, currency: 'JPY', rate: 0.6, date: '2026-12-19', category: 'transport', paidWith, sourceKey, tripId: t.id, split: { payers, method: 'equal', shares: { me: 1 } } } } as never);
+    spend(400, { me: 400 }, 'ic');
+    spend(300, { [ben]: 300 }, 'ic'); // Ben's own card: not yours
+    spend(900, { me: 900 }, 'cash');
+    expect(icCard(os, t)).toMatchObject({ balance: 4600, toppedUp: 5000, spent: 400, gap: 0, used: true });
+    const money = spendInRange(os, '2026-12-01', '2026-12-31');
+    const { gap } = checkIc(os, t, 3800, now++);
+    expect(gap).toBe(800);
+    expect(icCard(os, t)).toMatchObject({ balance: 3800, gap: 800 });
+    spend(800, { me: 800 }, 'ic', `${IC_GAP}1`); // logged from the gap: already in what the card showed
+    closeIcGap(os, t.id);
+    expect(icCard(os, t)).toMatchObject({ balance: 3800, gap: 0, spent: 1200 });
+    spend(200, { me: 200 }, 'ic');
+    topUpIc(os, t.id, 1000, now++);
+    expect(icCard(os, t).balance).toBe(4600);
+    expect(spendInRange(os, '2026-12-01', '2026-12-31')).toBeGreaterThan(money); // what you logged counts; the top-ups never do
   });
 
   it('a paid booking whose spend is in Settle up already offers that spend, not a second one; tied, it counts once (15 Dec)', () => {

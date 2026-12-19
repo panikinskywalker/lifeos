@@ -8,7 +8,7 @@ import type { LifeOSContext } from '@core/registry/context';
 import { owedOf, splitProblem, type Party, type SplitSpec } from '@core/money/split';
 import { useLive } from '@ui/hooks';
 import { useToast } from '@ui/kit';
-import { BILL_CATEGORIES, makeBill, type BillData } from '@modules/finance';
+import { BILL_CATEGORIES, makeBill, PAID_WITH, type BillData, type PaidWith } from '@modules/finance';
 import { rateFor, tripParties, type TripData } from '@modules/travel';
 import { Anim } from './kit';
 import { C, money, symOf, TripHeader, tripRoutes, goTrip } from './shell';
@@ -124,6 +124,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
   const [exact, setExact] = useState<Record<Party, string>>(() => Object.fromEntries(parties.map((p) => [p, edit && editOwed[p] ? String(editOwed[p]) : ''])));
   const [focus, setFocus] = useState<'total' | Party>('total');
   const [what, setWhat] = useState(edit?.title ?? '');
+  const [paidWith, setPaidWith] = useState<PaidWith | undefined>(edit?.data.paidWith);
   const [error, setError] = useState<string | null>(null);
   // Each their own: the amount is each person's; the Bill is all of them together.
   const ownIn = parties.filter((p) => inc[p]);
@@ -164,7 +165,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
     if (!(n > 0)) return setError(method === 'own' ? 'Type the amount each paid, and tick who.' : 'Type the amount.');
     const problem = splitProblem(n, spec);
     if (problem) return setError(problem);
-    const input = { amount: n, currency: cur, rate: rate ?? undefined, date: edit?.data.date ?? today(), category: cat, split: spec, tripId: trip.id, groupId: trip.data.groupId };
+    const input = { amount: n, currency: cur, rate: rate ?? undefined, date: edit?.data.date ?? today(), category: cat, split: spec, tripId: trip.id, groupId: trip.data.groupId, paidWith };
     if (edit) {
       const prev = { title: edit.title, data: edit.data };
       ctx.records.update<BillData>(edit.id, { title, data: { ...input, inr: rate ? Math.round(n * rate * 100) / 100 : undefined } }, 'user');
@@ -215,6 +216,20 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
           })}
         </ScrollView>
       </View> : null}
+
+      <View style={{ gap: 6 }}>
+        <Label>PAID WITH</Label>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+          {PAID_WITH.map((o) => {
+            const on = o.value === paidWith;
+            return (
+              <Pressable key={o.value} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Paid with ${o.label}`} onPress={() => setPaidWith(on ? undefined : o.value)} style={{ justifyContent: 'center', height: 36, paddingHorizontal: 14, backgroundColor: on ? C.white : C.raised, borderRadius: 18 }}>
+                <Text style={{ color: on ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>{o.label}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
 
       {parties.length > 1 ? (
         <Seg options={[{ value: 'equal', label: 'Equal' }, { value: 'shares', label: 'Shares' }, { value: 'exact', label: 'Exact' }, { value: 'me', label: payer === 'me' ? 'Just me' : `Just ${(names[payer] ?? 'them').split(' ')[0]}` }, { value: 'own', label: 'Each own' }]} value={method} onChange={(m) => { setMethod(m); setFocus('total'); setError(null); }} bg={C.raised} />

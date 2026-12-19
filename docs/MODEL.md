@@ -803,6 +803,16 @@ off Money for now.
 On the Spend screen each such share is a row of its own (the Bill, at your
 share), opening the expense, so the list adds up to Money's figure.
 
+**Paid with** (19 Dec, Rutvij: "everyone would get IC cards"): a Bill Field,
+select from Cash, IC card, Card, Forex card, for how the one who paid paid.
+
+**Your IC card on a trip** (Suica, Pasmo; 19 Dec, Rutvij): on the Budget page
+of a trip abroad. A top-up (cash at a machine) is moving money, never spending,
+so nothing counts twice; a spend you paid with the IC card comes off its
+balance. Check balance: you type what the card shows; what your logged spends
+don't explain is offered once as one spend ("IC card, not logged", Transport,
+yours) or left. Kept by trip, in the trip's local currency.
+
 **Settle up sorts and filters** (19 Dec): newest or oldest first, by day with
 each day's total, or biggest first; a person (what they paid or had a part in)
 or a category.

@@ -7,6 +7,12 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.190 · 19 Dec 2026
+
+**Paid with.** Logging a spend now asks how it was paid: Cash, IC card, Card or Forex card, for whoever paid.
+
+**Your IC card.** A trip abroad's Budget page has an IC card section. Top up records cash you put on the card; it never counts as spending, so nothing counts twice. Spends you paid with the IC card come off its balance. Check balance: type what the card shows, and if it's lower than your logged spends explain, it offers to log the difference as one spend, or leave it.
+
 ## v0.0.189 · 19 Dec 2026
 
 **Home tiles match their boards.** The Money tile now counts the way Money home does, trip spends included. The Travel tile shows what the trip's board shows: your projected cost against your budget. Both move on to a new day without waiting for a new payment.

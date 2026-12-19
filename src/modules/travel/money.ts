@@ -32,6 +32,73 @@ export interface BillLike {
   notes?: string;
   /** The photo, when it came from Split a receipt. */
   receipt?: { uri: string; name?: string; mime?: string };
+  /** How the one who paid paid: cash, IC card, card or forex card. */
+  paidWith?: 'cash' | 'ic' | 'card' | 'forex';
+  sourceKey?: string;
+}
+
+/**
+ * Your IC card on a trip (Suica, Pasmo; 19 Dec, Rutvij): topped up with cash,
+ * which is moving money, never spending, so nothing counts twice; a spend you
+ * paid with it comes off its balance. When you type what the card shows, the
+ * part your logged spends don't explain is what you forgot to log, offered as
+ * one spend. In the trip's local currency; kept in settings, by trip.
+ */
+export interface IcCardLog {
+  topUps: Array<{ at: number; date: string; amount: number }>;
+  /** The last balance you read off the card, and what the app expected then. */
+  checked?: { at: number; balance: number; expected: number; logged?: boolean };
+}
+
+export const IC_GAP = 'ic-gap:';
+const icKey = (tripId: string) => `travel.ic.${tripId}`;
+export const icLog = (os: LifeOSContext, tripId: string): IcCardLog => os.settings.get<IcCardLog>(icKey(tripId), { topUps: [] });
+
+export interface IcCard {
+  /** What should be on the card now. */
+  balance: number;
+  toppedUp: number;
+  /** What you paid with it, in all. */
+  spent: number;
+  /** Read off the card and not explained by logged spends: forgot to log, until you log it or leave it. */
+  gap: number;
+  currency: string;
+  used: boolean;
+}
+
+export function icCard(os: LifeOSContext, trip: ObjectRecord<TripData>): IcCard {
+  const log = icLog(os, trip.id);
+  const currency = trip.data.localCurrency ?? 'JPY';
+  const mine = tripBills(os, trip.id)
+    .filter((b) => b.data.kind === 'spend' && b.data.paidWith === 'ic' && b.data.currency === currency && (b.data.split.payers.me ?? 0) > 0)
+    .map((b) => ({ at: b.createdAt, gap: b.data.sourceKey?.startsWith(IC_GAP) ?? false, amount: b.data.split.payers.me! }));
+  const sum = (xs: Array<{ amount: number }>) => xs.reduce((n, x) => n + x.amount, 0);
+  const c = log.checked;
+  const since = <T extends { at: number }>(xs: T[]) => (c ? xs.filter((x) => x.at > c.at) : xs);
+  // After a check, the card starts again from what it showed; a forgotten spend logged from that check is already in it.
+  const balance = (c ? c.balance : 0) + sum(since(log.topUps)) - sum(since(mine).filter((x) => !c || !x.gap));
+  const gap = c && !c.logged ? Math.max(0, c.expected - c.balance) : 0;
+  return { balance, toppedUp: sum(log.topUps), spent: sum(mine), gap, currency, used: log.topUps.length > 0 || mine.length > 0 };
+}
+
+export function topUpIc(os: LifeOSContext, tripId: string, amount: number, now = Date.now()): () => void {
+  const prev = icLog(os, tripId);
+  os.settings.set(icKey(tripId), { ...prev, topUps: [...prev.topUps, { at: now, date: new Date(now).toISOString().slice(0, 10), amount }] });
+  return () => os.settings.set(icKey(tripId), prev);
+}
+
+/** You read the card: what it shows becomes its balance; returns what your logged spends don't explain. */
+export function checkIc(os: LifeOSContext, trip: ObjectRecord<TripData>, balance: number, now = Date.now()): { gap: number; undo: () => void } {
+  const prev = icLog(os, trip.id);
+  const expected = icCard(os, trip).balance;
+  os.settings.set(icKey(trip.id), { ...prev, checked: { at: now, balance, expected } });
+  return { gap: Math.max(0, expected - balance), undo: () => os.settings.set(icKey(trip.id), prev) };
+}
+
+/** The gap is answered: logged as a spend (its Bill made by the caller, keyed IC_GAP) or left as it is. */
+export function closeIcGap(os: LifeOSContext, tripId: string): void {
+  const prev = icLog(os, tripId);
+  if (prev.checked) os.settings.set(icKey(tripId), { ...prev, checked: { ...prev.checked, logged: true } });
 }
 
 export type Level = 'paid' | 'booked' | 'estimate';

@@ -10,7 +10,7 @@ import { owedOf } from '@core/money/split';
 import { useLive } from '@ui/hooks';
 import { useToast } from '@ui/kit';
 import { BILL_CATEGORIES, makeBill, type BillData } from '@modules/finance';
-import { billInrOf, byCategory, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, daySpend, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
+import { billInrOf, byCategory, checkIc, closeIcGap, IC_GAP, icCard, topUpIc, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, daySpend, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
 import { Anim, bgImage, MONO, TopTabs } from './jp/kit';
 import { arrange, FLOW, flowOf, type SpendSort } from './flow';
 import { C, FACE, money, symOf, TripHeader, TripScreen, tripRoutes, useMoneyUnit, useShow, goTrip } from './jp/shell';
@@ -150,6 +150,60 @@ export function PillButton({ label, icon, onPress, h = 28, a11y }: { label: stri
   );
 }
 
+/**
+ * Your IC card (Suica, Pasmo; 19 Dec): what should be on it, Top up (cash,
+ * never spending), and Check, where you type what the card shows; what your
+ * logged spends don't explain is offered as one spend, or left.
+ */
+function IcCardCard({ trip, ctx, toast }: { trip: ObjectRecord<TripData>; ctx: LifeOSContext; toast: ReturnType<typeof useToast> }) {
+  const ic = useLive((os) => icCard(os, trip), [trip.id]);
+  const [mode, setMode] = useState<'top' | 'check' | null>(null);
+  const [text, setText] = useState('');
+  const cur = ic.currency;
+  const save = () => {
+    const v = Number(text.replace(/[^\d.]/g, ''));
+    if (!(v >= 0) || !text.trim()) return;
+    if (mode === 'top' && v > 0) {
+      const undo = topUpIc(ctx, trip.id, v);
+      toast.show({ message: `Topped up ${money(v, cur)} · not spending`, icon: 'check', undo });
+    } else if (mode === 'check') {
+      const { gap, undo } = checkIc(ctx, trip, v);
+      toast.show({ message: gap > 0.5 ? `${money(gap, cur)} not logged` : 'Matches what you logged', icon: 'check', undo });
+    }
+    setMode(null);
+    setText('');
+  };
+  const logGap = () => {
+    const b = makeBill(ctx, 'IC card, not logged', { amount: ic.gap, currency: cur, rate: rateFor(trip, cur) ?? undefined, date: today(), category: 'transport', split: { payers: { me: ic.gap }, method: 'exact', shares: { me: ic.gap } }, tripId: trip.id, groupId: trip.data.groupId, paidWith: 'ic', sourceKey: `${IC_GAP}${Date.now()}` });
+    closeIcGap(ctx, trip.id);
+    toast.show({ message: `${money(ic.gap, cur)} logged as your spend`, icon: 'check', undo: () => ctx.records.delete(b.id, 'user') });
+  };
+  return (
+    <View style={{ gap: 10, padding: 16, backgroundColor: C.tile, borderRadius: 28 }}>
+      <CardHead title="IC card" sub={ic.used ? `topped up ${money(ic.toppedUp, cur)} · paid ${money(ic.spent, cur)} with it` : 'Suica or Pasmo: top-ups are not spending'} right={ic.used ? <Text style={{ color: C.white, fontSize: 20, lineHeight: 24, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{money(ic.balance, cur)}</Text> : null} />
+      {ic.gap > 0.5 ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Text style={{ flexGrow: 1, flexShrink: 1, color: '#FFB547', fontSize: 13, lineHeight: 17, fontFamily: F.s }}>{`${money(ic.gap, cur)} not logged`}</Text>
+          <PillButton label="Log it" icon="plus" h={32} onPress={logGap} />
+          <PillButton label="Leave it" h={32} onPress={() => closeIcGap(ctx, trip.id)} />
+        </View>
+      ) : null}
+      {mode ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <TextInput autoFocus value={text} onChangeText={setText} keyboardType="numeric" placeholder={mode === 'top' ? `Top-up in ${cur}` : `What the card shows, ${cur}`} placeholderTextColor="rgba(245,245,247,0.42)" accessibilityLabel={mode === 'top' ? 'Top-up amount' : 'Balance on the card'} onSubmitEditing={save} style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, height: 40, paddingHorizontal: 14, color: C.white, fontSize: 15, fontFamily: F.m, backgroundColor: C.raised, borderRadius: 20 }} />
+          <PillButton label="Save" h={36} onPress={save} />
+          <PillButton label="Cancel" h={36} onPress={() => { setMode(null); setText(''); }} />
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <PillButton label="Top up" icon="plus" h={36} onPress={() => setMode('top')} />
+          {ic.used ? <PillButton label="Check balance" h={36} onPress={() => setMode('check')} /> : null}
+        </View>
+      )}
+    </View>
+  );
+}
+
 /** A card's title and its quiet line. */
 export function CardHead({ title, sub, right }: { title: string; sub?: string | null; right?: React.ReactNode }) {
   return (
@@ -270,6 +324,12 @@ function Budget({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
       <Anim k="jr" delay={290}>
         <BudgetEach trip={trip} ctx={ctx} toast={toast} show={show} left={cap ? (cap - full.total) / (who ? 1 : parties.length) : null} refunds={d.refunds} />
       </Anim>
+
+      {trip.data.localCurrency && trip.data.localCurrency !== 'INR' ? (
+        <Anim k="jr" delay={320}>
+          <IcCardCard trip={trip} ctx={ctx} toast={toast} />
+        </Anim>
+      ) : null}
 
       {d.days.length ? (
         <Anim k="jr" delay={350}>

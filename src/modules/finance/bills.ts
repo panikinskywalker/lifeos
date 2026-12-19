@@ -32,9 +32,19 @@ export interface BillData {
   /** link → Transaction, word `same_as`: the bank's record of what you paid. */
   transactionId?: string;
   receipt?: { uri: string; name?: string; mime?: string };
+  /** How the one who paid paid (19 Dec, Rutvij: "everyone would get IC cards"): a label, and what takes a spend off your IC card's balance. */
+  paidWith?: PaidWith;
   notes?: string;
   sourceKey?: string;
 }
+
+export type PaidWith = 'cash' | 'ic' | 'card' | 'forex';
+export const PAID_WITH: Array<{ value: PaidWith; label: string }> = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'ic', label: 'IC card' },
+  { value: 'card', label: 'Card' },
+  { value: 'forex', label: 'Forex card' },
+];
 
 export const BILL_CATEGORIES = [
   { value: 'food', label: 'Food' },
@@ -67,6 +77,7 @@ export const billType: ObjectDef<BillData> = {
     eventId: z.string().optional(),
     transactionId: z.string().optional(),
     receipt: z.object({ uri: z.string(), name: z.string().optional(), mime: z.string().optional() }).optional(),
+    paidWith: z.enum(['cash', 'ic', 'card', 'forex']).optional(),
     notes: z.string().optional(),
     sourceKey: z.string().optional(),
   }),
@@ -82,6 +93,7 @@ export const billType: ObjectDef<BillData> = {
     { key: 'eventId', label: 'Booking', type: 'link', linkTo: 'event', linkWord: 'paid_for' },
     { key: 'transactionId', label: 'Your payment', type: 'link', linkTo: 'transaction', linkWord: 'same_as' },
     { key: 'receipt', label: 'Receipt', type: 'file' },
+    { key: 'paidWith', label: 'Paid with', type: 'select', options: PAID_WITH },
     { key: 'notes', label: 'Notes', type: 'longtext' },
   ],
   hidden: true,
@@ -129,12 +141,14 @@ export interface BillInput {
   eventId?: string;
   notes?: string;
   receipt?: BillData['receipt'];
+  paidWith?: PaidWith;
+  sourceKey?: string;
 }
 
 /** A new Bill; its ₹ value is fixed now. */
 export function makeBill(os: LifeOSContext, title: string, input: BillInput, actor: 'user' | 'assistant' = 'user'): ObjectRecord<BillData> {
   const currency = input.currency ?? 'INR';
-  const data: BillData = { kind: input.kind ?? 'spend', amount: input.amount, currency, date: input.date, split: input.split, ...(input.rate ? { rate: input.rate } : {}), inr: input.inr ?? billInr({ amount: input.amount, currency, rate: input.rate }), ...(input.category ? { category: input.category } : {}), ...(input.tripId ? { tripId: input.tripId } : {}), ...(input.groupId ? { groupId: input.groupId } : {}), ...(input.eventId ? { eventId: input.eventId } : {}), ...(input.notes ? { notes: input.notes } : {}), ...(input.receipt ? { receipt: input.receipt } : {}) };
+  const data: BillData = { kind: input.kind ?? 'spend', amount: input.amount, currency, date: input.date, split: input.split, ...(input.rate ? { rate: input.rate } : {}), inr: input.inr ?? billInr({ amount: input.amount, currency, rate: input.rate }), ...(input.category ? { category: input.category } : {}), ...(input.tripId ? { tripId: input.tripId } : {}), ...(input.groupId ? { groupId: input.groupId } : {}), ...(input.eventId ? { eventId: input.eventId } : {}), ...(input.notes ? { notes: input.notes } : {}), ...(input.receipt ? { receipt: input.receipt } : {}), ...(input.paidWith ? { paidWith: input.paidWith } : {}), ...(input.sourceKey ? { sourceKey: input.sourceKey } : {}) };
   return os.records.create<BillData>({ object: 'bill', title: title.trim(), data }, actor);
 }
 
