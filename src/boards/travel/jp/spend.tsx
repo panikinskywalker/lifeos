@@ -225,13 +225,14 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
             );
           })}
           {parties.length > 1 ? (
-            <Pressable accessibilityRole="button" accessibilityState={{ selected: several }} accessibilityLabel="Several people paid" onPress={() => { setPayer(SEVERAL); setFocus(`$${parties[0]}`); setError(null); }} style={{ justifyContent: 'center', height: 36, paddingHorizontal: 14, backgroundColor: several ? C.white : C.raised, borderRadius: 18 }}>
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: several }} accessibilityLabel="Several people paid" onPress={() => { setPayer(SEVERAL); setFocus(n ? `$${parties[0]}` : 'total'); setError(null); }} style={{ justifyContent: 'center', height: 36, paddingHorizontal: 14, backgroundColor: several ? C.white : C.raised, borderRadius: 18 }}>
               <Text style={{ color: several ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>Several</Text>
             </Pressable>
           ) : null}
         </ScrollView>
         {several ? (
           <View style={{ gap: 6, padding: 10, backgroundColor: C.tile, borderRadius: 18 }}>
+            <Label>WHAT EACH PAID</Label>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {parties.map((p) => {
                 const on = focus === `$${p}`;
@@ -239,14 +240,14 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
                   <Pressable key={p} accessibilityRole="button" accessibilityLabel={`${names[p]} paid ${paid[p] || 'nothing'}; tap to type it`} onPress={() => setFocus(`$${p}`)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, paddingHorizontal: 8, backgroundColor: C.raised, borderRadius: 14, borderWidth: 1.5, borderColor: on ? C.lime : 'transparent', flexGrow: 1, flexShrink: 1, flexBasis: parties.length > 3 ? '30%' : 0, minWidth: 0 }}>
                     <Face name={names[p] ?? '?'} color={faceColor(parties, p)} size={24} font={9} />
                     <View style={{ minWidth: 0, flexShrink: 1 }}>
-                      <Text numberOfLines={1} style={{ color: C.mid, fontSize: 11, fontFamily: F.s }}>{`${names[p] ?? 'Someone'} paid`}</Text>
+                      <Text numberOfLines={1} style={{ color: C.mid, fontSize: 11, fontFamily: F.s }}>{names[p] ?? 'Someone'}</Text>
                       <Text numberOfLines={1} style={{ color: C.white, fontSize: 13, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{paid[p] ? `${symOf(cur).trim()}${grouped(paid[p]!, cur)}` : '–'}</Text>
                     </View>
                   </Pressable>
                 );
               })}
             </View>
-            <Text style={{ color: Math.abs(paidSum - n) < 0.01 && n ? C.lime : C.mid, fontSize: 12, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{!n ? 'Type the total first, then what each paid' : Math.abs(paidSum - n) < 0.01 ? `Adds up to ${money(n, cur)}` : paidSum < n ? `${money(n - paidSum, cur)} still to place` : `${money(paidSum - n, cur)} over the total`}</Text>
+            <Text style={{ color: Math.abs(paidSum - n) < 0.01 && n ? C.lime : C.mid, fontSize: 12, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{!n ? 'Type the total first, then tap each person for what they paid' : Math.abs(paidSum - n) < 0.01 ? `Adds up to ${money(n, cur)}` : paidSum < n ? `${money(n - paidSum, cur)} still to place` : `${money(paidSum - n, cur)} over the total`}</Text>
           </View>
         ) : null}
       </View> : null}

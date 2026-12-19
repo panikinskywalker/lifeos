@@ -71,6 +71,12 @@ function Payback({ ctx, trip, params, back }: { ctx: LifeOSContext; trip: Object
   const settles = owesTotal > 0.5 && inr > 0 && left < 1;
   const meFrom = from === 'me';
   const word = (v: number) => (Math.abs(v) < 1 ? `${show(0)} · settled` : `${v > 0 ? '+' : ''}${show(v)}`);
+  // A new pair starts at what one owes the other (in the currency shown), or empty.
+  const refill = (f: Party, t: Party) => {
+    const owe = d.b.debts.filter((x) => x.from === f && x.to === t).reduce((a, x) => a + x.amount, 0);
+    const v = cur === 'INR' ? owe : rate ? owe / rate : 0;
+    setText(v > 0.5 ? String(Math.round(v)) : '');
+  };
   const record = () => {
     if (from === to) return toast.show({ message: 'Pick two different people', icon: 'info' });
     if (!(amount > 0)) return toast.show({ message: 'Type the amount first', icon: 'info' });
@@ -99,7 +105,7 @@ function Payback({ ctx, trip, params, back }: { ctx: LifeOSContext; trip: Object
 
       <Anim k="jr" delay={80}>
         <View style={{ gap: 8, paddingVertical: 12, paddingHorizontal: 14, backgroundColor: C.tile, borderRadius: 22 }}>
-          {([['FROM', from, (p: Party) => { setFrom(p); if (p === to) setTo(parties.find((x) => x !== p) ?? to); }], ['TO', to, (p: Party) => setTo(p)]] as const).map(([label, on, set]) => (
+          {([['FROM', from, (p: Party) => { const t = p === to ? parties.find((x) => x !== p) ?? to : to; setFrom(p); setTo(t); refill(p, t); }], ['TO', to, (p: Party) => { setTo(p); refill(from, p); }]] as const).map(([label, on, set]) => (
             <View key={label} style={{ gap: 6 }}>
               <Label>{label}</Label>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>

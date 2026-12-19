@@ -819,6 +819,10 @@ forms first, to test before Udhari and Money get the same):
 - *Pay back* picks From and To in plain view, anyone to anyone, any amount, with
   what they owe in all (All, Half).
 
+**A scanned receipt's name and category** (20 Dec, Rutvij): Split a receipt
+starts the name from the shop it read and the category at Food; both are
+yours to change before saving.
+
 **Your IC card on a trip** (Suica, Pasmo; 19 Dec, Rutvij): on the Budget page
 of a trip abroad. A top-up (cash at a machine) is moving money, never spending,
 so nothing counts twice; a spend you paid with the IC card comes off its

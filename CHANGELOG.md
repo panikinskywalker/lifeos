@@ -7,6 +7,12 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.192 · 20 Dec 2026
+
+**Name and category on a scanned receipt.** Split a receipt now shows the shop it read as the name, yours to change, and the categories to pick from (Food unless you pick another).
+
+**Fixes from checking on the phone.** Pay back fills in what the new pair owes when you change From or To. Several paid: the total stays first to type, and the tiles show just names under "What each paid".
+
 ## v0.0.191 · 19 Dec 2026
 
 **Several paid.** Logging a trip spend, Paid by has Several: type what each person paid; it tells you what's still to place.
