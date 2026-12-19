@@ -7,6 +7,16 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.191 · 19 Dec 2026
+
+**Several paid.** Logging a trip spend, Paid by has Several: type what each person paid; it tells you what's still to place.
+
+**Paid over time.** On a spend's page, "paying it in parts?" asks how much is paid so far; then Paid so far, what's still to pay, and Add a payment. Splits count the whole bill now; your Money counts your share as each payment is made.
+
+**Part paybacks.** On a spend's page, each person who owes shows Paid back: all of what's left, or any amount, and how (UPI, Cash, Bank transfer, Card). It shows "Paid back ₹500 · ₹100 left" and counts in Settle up.
+
+**Pay back, anyone to anyone.** Record a payback now has From and To rows, what they owe in all, and All or Half.
+
 ## v0.0.190 · 19 Dec 2026
 
 **Paid with.** Logging a spend now asks how it was paid: Cash, IC card, Card or Forex card, for whoever paid.

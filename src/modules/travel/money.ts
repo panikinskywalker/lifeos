@@ -35,6 +35,35 @@ export interface BillLike {
   /** How the one who paid paid: cash, IC card, card or forex card. */
   paidWith?: 'cash' | 'ic' | 'card' | 'forex';
   sourceKey?: string;
+  instalments?: Array<{ date: string; amount: number }>;
+  forBill?: string;
+}
+
+/** What the one who paid has paid so far: all of it, unless it is being paid over time. */
+export const paidSoFar = (b: Pick<BillLike, 'amount' | 'instalments'>) => (b.instalments ? b.instalments.reduce((n, x) => n + x.amount, 0) : b.amount);
+
+/**
+ * A payment toward a spend paid over time (19 Dec). The first says how much
+ * was paid already (on the spend's day); the bill counts in full for who owes
+ * whom from the start. Returns an undo.
+ */
+export function addInstalment(os: LifeOSContext, billId: string, amount: number, date: string): () => void {
+  const b = os.records.get<BillLike>(billId)!;
+  const prev = b.data.instalments;
+  const next = prev ? [...prev, { date, amount }] : [{ date: b.data.date, amount }];
+  os.records.update<BillLike>(billId, { data: { instalments: next } }, 'user');
+  return () => void os.records.update<BillLike>(billId, { data: { instalments: prev } }, 'user');
+}
+
+/** Paybacks recorded toward one spend, by who paid them back, in the spend's currency. */
+export function paidBackOn(os: LifeOSContext, bill: ObjectRecord<BillLike>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const p of os.records.query<BillLike>('bill', { filter: { and: [{ field: 'data.forBill', op: 'eq', value: bill.id }] } }, { limit: 500 })) {
+    if (p.data.kind !== 'payment') continue;
+    const v = p.data.currency === bill.data.currency ? p.data.amount : bill.data.amount ? (billInrOf(p.data) * bill.data.amount) / (billInrOf(bill.data) || 1) : 0;
+    for (const who of Object.keys(p.data.split.payers)) out[who] = (out[who] ?? 0) + v;
+  }
+  return out;
 }
 
 /**

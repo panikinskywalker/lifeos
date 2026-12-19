@@ -97,6 +97,24 @@ function Payback({ ctx, trip, params, back }: { ctx: LifeOSContext; trip: Object
         </Pressable>
       </Anim>
 
+      <Anim k="jr" delay={80}>
+        <View style={{ gap: 8, paddingVertical: 12, paddingHorizontal: 14, backgroundColor: C.tile, borderRadius: 22 }}>
+          {([['FROM', from, (p: Party) => { setFrom(p); if (p === to) setTo(parties.find((x) => x !== p) ?? to); }], ['TO', to, (p: Party) => setTo(p)]] as const).map(([label, on, set]) => (
+            <View key={label} style={{ gap: 6 }}>
+              <Label>{label}</Label>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {parties.filter((p) => label === 'FROM' || p !== from).map((p) => (
+                  <Pressable key={p} accessibilityRole="button" accessibilityState={{ selected: p === on }} accessibilityLabel={`${label === 'FROM' ? 'From' : 'To'} ${n(p)}`} onPress={() => set(p)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingLeft: 4, paddingRight: 12, backgroundColor: p === on ? C.white : C.raised, borderRadius: 17 }}>
+                    <Face name={n(p)} color={faceColor(parties, p)} size={26} font={9} />
+                    <Text style={{ color: p === on ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>{n(p)}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ))}
+        </View>
+      </Anim>
+
       <Anim k="jr" delay={110}>
         <View style={[bgImage('linear-gradient(135deg,#3D5218 0%,#26330F 55%,#151A0B 100%)'), { gap: 22, padding: 16, borderRadius: 26, overflow: 'hidden' }]}>
           <View style={{ bottom: -26, left: -6, position: 'absolute' }}>
@@ -127,6 +145,16 @@ function Payback({ ctx, trip, params, back }: { ctx: LifeOSContext; trip: Object
               <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.s }}>{cur}</Text>
             </Pressable>
           </View>
+          {debtTo > 0.5 ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+              <Text style={{ flexGrow: 1, color: C.mid, fontSize: 12, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{`${n(from)} ${meFrom ? 'owe' : 'owes'} ${to === 'me' ? 'you' : n(to)} ${show(debtTo)} in all`}</Text>
+              {[['All', 1], ['Half', 0.5]].map(([l, k]) => (
+                <Pressable key={l} accessibilityRole="button" onPress={() => setText(String(Math.round(((cur === 'INR' ? debtTo : rate ? debtTo / rate : 0) * Number(k)) * 100) / 100))} style={{ justifyContent: 'center', height: 28, paddingHorizontal: 11, backgroundColor: C.tile, borderRadius: 14 }}>
+                  <Text style={{ color: C.white, fontSize: 12, fontFamily: F.s }}>{l === 'All' ? `All ${show(debtTo)}` : 'Half'}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
         </View>
       </Anim>
 

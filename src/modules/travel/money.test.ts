@@ -11,7 +11,7 @@ import { balanceWith, settleUp, undoSettle } from '../finance/split';
 import { spendInRange } from '../finance/lib';
 import { projectsModule } from '../projects';
 import { placesModule } from '../places';
-import { byCategory, categoryLines, checklistOf, costByDay, daySpend, tripParties, JR_PASS_7, moneyInsights, markRefunded, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, chargesFor, tieCharge, icCard, topUpIc, checkIc, closeIcGap, IC_GAP, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
+import { byCategory, categoryLines, checklistOf, costByDay, daySpend, tripParties, JR_PASS_7, moneyInsights, markRefunded, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, chargesFor, tieCharge, addInstalment, paidBackOn, paidSoFar, icCard, topUpIc, checkIc, closeIcGap, IC_GAP, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
 
 /**
  * The trip template, slices 4 and 5: money shared Splitwise's way (core's
@@ -177,6 +177,30 @@ describe('money on a trip', () => {
     undo();
     expect(os.records.get<{ share?: number }>(air.id)!.data.share).toBeUndefined();
     expect(os.links.forEntity(nara.id, 'pays')).toEqual([]);
+  });
+
+  it('several paid, paid over time and a part payback toward one spend (19 Dec)', () => {
+    const r = importTripApp(os, snap, { me: 'Asha' });
+    const t = os.records.get<TripData>(r.tripId)!;
+    const ben = t.data.personIds![0]!;
+    // ₹1,600 dinner: you paid 1,000 and Ben 600; you owe 1,000, Ben 600, so nobody owes anyone.
+    const both = makeBill(os, 'Dinner', { amount: 1600, date: '2026-12-19', tripId: t.id, split: { payers: { me: 1000, [ben]: 600 }, method: 'exact', shares: { me: 1000, [ben]: 600 } } });
+    expect(splitProblem(1600, both.data.split)).toBeNull();
+    // You paid ₹1,600; Ben owes 600 and paid 500 back on the spot.
+    const net0 = tripBalances(os, t).net[ben] ?? 0;
+    const din = makeBill(os, 'Ramen', { amount: 1600, date: '2026-12-19', tripId: t.id, split: { payers: { me: 1600 }, method: 'exact', shares: { me: 1000, [ben]: 600 } } });
+    makePayment(os, ben, 'me', 500, { date: '2026-12-19', tripId: t.id, forBill: din.id });
+    expect(paidBackOn(os, os.records.get(din.id)!)).toEqual({ [ben]: 500 });
+    expect((tripBalances(os, t).net[ben] ?? 0) - net0).toBeCloseTo(-100);
+    // A ₹15,000 stay you pay over time: ₹5,000 now, the rest later. Money counts your share as you pay.
+    const stay = makeBill(os, 'Machiya', { amount: 15000, date: '2026-12-20', tripId: t.id, category: 'stay', split: { payers: { me: 15000 }, method: 'equal', shares: { me: 1, [ben]: 1 } } });
+    const before = spendInRange(os, '2026-12-20', '2027-01-31');
+    addInstalment(os, stay.id, 5000, '2026-12-20');
+    expect(paidSoFar(os.records.get(stay.id)!.data as never)).toBe(5000);
+    expect(before - spendInRange(os, '2026-12-20', '2027-01-31')).toBeCloseTo(5000); // 7,500 share, 2,500 of it paid
+    addInstalment(os, stay.id, 10000, '2027-01-05');
+    expect(spendInRange(os, '2027-01-01', '2027-01-31')).toBeCloseTo(5000);
+    expect(spendInRange(os, '2026-12-20', '2027-01-31')).toBeCloseTo(before);
   });
 
   it('an IC card: cash top-ups are never spending, your spends with it come off, a reading shows what you forgot to log (19 Dec)', () => {

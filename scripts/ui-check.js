@@ -72,6 +72,13 @@ const LINT = () => {
   await go('/module/travel/copilot?trip=new', 'CopilotNew');
   await go(`/module/travel/search?trip=${trip}`, 'Search');
   await go(`/module/travel/spend?trip=${trip}`, 'AddExpense');
+  // Several paid, typed on the keypad.
+  try {
+    for (const k of ['1', '6', '0', '0']) await pg.getByRole('button', { name: k, exact: true }).first().click();
+    await pg.getByLabel('Several people paid').click(); for (const k of ['1', '0', '0', '0']) await pg.getByRole('button', { name: k, exact: true }).first().click();
+    await shot('AddExpenseSeveral');
+  } catch (e) { console.log('no several', e.message.split('\n')[0]); }
+  await go(`/module/travel/payback?trip=${trip}`, 'Payback');
   await go(`/module/travel/viewonly?trip=${trip}`, 'ViewOnly');
   await go(`/module/travel/index`, 'Travel');
   fs.writeFileSync(path.join(out, 'lint.json'), JSON.stringify({ errs, report }, null, 1));

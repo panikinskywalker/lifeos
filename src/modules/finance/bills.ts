@@ -34,6 +34,10 @@ export interface BillData {
   receipt?: { uri: string; name?: string; mime?: string };
   /** How the one who paid paid (19 Dec, Rutvij: "everyone would get IC cards"): a label, and what takes a spend off your IC card's balance. */
   paidWith?: PaidWith;
+  /** Paid over time (19 Dec): each payment the one who paid made so far; none means paid in full. */
+  instalments?: Array<{ date: string; amount: number }>;
+  /** A payback toward this expense (19 Dec): Rushikesh paying back ₹500 of his ₹600 on the dinner. */
+  forBill?: string;
   notes?: string;
   sourceKey?: string;
 }
@@ -78,6 +82,8 @@ export const billType: ObjectDef<BillData> = {
     transactionId: z.string().optional(),
     receipt: z.object({ uri: z.string(), name: z.string().optional(), mime: z.string().optional() }).optional(),
     paidWith: z.enum(['cash', 'ic', 'card', 'forex']).optional(),
+    instalments: z.array(z.object({ date: z.string(), amount: z.number() })).optional(),
+    forBill: z.string().optional(),
     notes: z.string().optional(),
     sourceKey: z.string().optional(),
   }),
@@ -143,19 +149,20 @@ export interface BillInput {
   receipt?: BillData['receipt'];
   paidWith?: PaidWith;
   sourceKey?: string;
+  forBill?: string;
 }
 
 /** A new Bill; its ₹ value is fixed now. */
 export function makeBill(os: LifeOSContext, title: string, input: BillInput, actor: 'user' | 'assistant' = 'user'): ObjectRecord<BillData> {
   const currency = input.currency ?? 'INR';
-  const data: BillData = { kind: input.kind ?? 'spend', amount: input.amount, currency, date: input.date, split: input.split, ...(input.rate ? { rate: input.rate } : {}), inr: input.inr ?? billInr({ amount: input.amount, currency, rate: input.rate }), ...(input.category ? { category: input.category } : {}), ...(input.tripId ? { tripId: input.tripId } : {}), ...(input.groupId ? { groupId: input.groupId } : {}), ...(input.eventId ? { eventId: input.eventId } : {}), ...(input.notes ? { notes: input.notes } : {}), ...(input.receipt ? { receipt: input.receipt } : {}), ...(input.paidWith ? { paidWith: input.paidWith } : {}), ...(input.sourceKey ? { sourceKey: input.sourceKey } : {}) };
+  const data: BillData = { kind: input.kind ?? 'spend', amount: input.amount, currency, date: input.date, split: input.split, ...(input.rate ? { rate: input.rate } : {}), inr: input.inr ?? billInr({ amount: input.amount, currency, rate: input.rate }), ...(input.category ? { category: input.category } : {}), ...(input.tripId ? { tripId: input.tripId } : {}), ...(input.groupId ? { groupId: input.groupId } : {}), ...(input.eventId ? { eventId: input.eventId } : {}), ...(input.notes ? { notes: input.notes } : {}), ...(input.receipt ? { receipt: input.receipt } : {}), ...(input.paidWith ? { paidWith: input.paidWith } : {}), ...(input.sourceKey ? { sourceKey: input.sourceKey } : {}), ...(input.forBill ? { forBill: input.forBill } : {}) };
   return os.records.create<BillData>({ object: 'bill', title: title.trim(), data }, actor);
 }
 
 /** A payback from one party to another, in ₹ unless said. */
-export function makePayment(os: LifeOSContext, from: Party, to: Party, amount: number, opts: { date: string; tripId?: string; groupId?: string; name?: (p: Party) => string; currency?: string; rate?: number; notes?: string }): ObjectRecord<BillData> {
+export function makePayment(os: LifeOSContext, from: Party, to: Party, amount: number, opts: { date: string; tripId?: string; groupId?: string; name?: (p: Party) => string; currency?: string; rate?: number; notes?: string; forBill?: string }): ObjectRecord<BillData> {
   const name = opts.name ?? ((p: Party) => (p === 'me' ? 'You' : os.records.get(p)?.title ?? 'Someone'));
-  return makeBill(os, `${name(from)} paid ${name(to)}`, { kind: 'payment', amount, currency: opts.currency ?? 'INR', rate: opts.rate, date: opts.date, split: { payers: { [from]: amount }, method: 'exact', shares: { [to]: amount } }, tripId: opts.tripId, groupId: opts.groupId, notes: opts.notes });
+  return makeBill(os, `${name(from)} paid ${name(to)}`, { kind: 'payment', amount, currency: opts.currency ?? 'INR', rate: opts.rate, date: opts.date, split: { payers: { [from]: amount }, method: 'exact', shares: { [to]: amount } }, tripId: opts.tripId, groupId: opts.groupId, notes: opts.notes, forBill: opts.forBill });
 }
 
 /* ------------------------------------------------------------------ */

@@ -806,6 +806,19 @@ share), opening the expense, so the list adds up to Money's figure.
 **Paid with** (19 Dec, Rutvij: "everyone would get IC cards"): a Bill Field,
 select from Cash, IC card, Card, Forex card, for how the one who paid paid.
 
+**Several paid, paid over time, part paybacks** (19 Dec, Rutvij; the trip's
+forms first, to test before Udhari and Money get the same):
+- *Several paid*: one Bill, more than one payer, each their part (the split's
+  payers); the parts must add up to the amount.
+- *Paid over time*: a Bill's `instalments`, each payment the one who paid made
+  so far. Who owes whom counts the whole bill from the start; Money counts your
+  share a part on each payment's day, and what isn't paid yet once it is.
+- *A payback toward a spend*: a payback Bill with `forBill`. On the spend's page
+  each person shows what they paid back and what is left; it counts in Settle up
+  like any payback.
+- *Pay back* picks From and To in plain view, anyone to anyone, any amount, with
+  what they owe in all (All, Half).
+
 **Your IC card on a trip** (Suica, Pasmo; 19 Dec, Rutvij): on the Budget page
 of a trip abroad. A top-up (cash at a machine) is moving money, never spending,
 so nothing counts twice; a spend you paid with the IC card comes off its

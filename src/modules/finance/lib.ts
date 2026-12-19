@@ -186,15 +186,17 @@ export function tripShares(os: LifeOSContext, start: string, end: string): Array
   if (!os.registry.objects.has('bill')) return [];
   const rows = os.db.all<{ id: string; data: string }>(
     `SELECT b.id, b.data FROM records b WHERE b.object='bill' AND b.deleted_at IS NULL AND json_extract(b.data,'$.kind')='spend' AND json_extract(b.data,'$.tripId') IS NOT NULL
-       AND json_extract(b.data,'$.transactionId') IS NULL AND json_extract(b.data,'$.date') BETWEEN ? AND ?
+       AND json_extract(b.data,'$.transactionId') IS NULL AND (json_extract(b.data,'$.date') BETWEEN ? AND ? OR json_extract(b.data,'$.instalments') IS NOT NULL)
        AND NOT EXISTS (SELECT 1 FROM links l JOIN records t ON t.id = l.from_id AND t.object='transaction' AND t.deleted_at IS NULL WHERE l.to_id = b.id AND l.kind='pays' AND l.deleted_at IS NULL)`,
     [start, end],
   );
   const out: Array<{ id: string; date: string; category: string; amount: number }> = [];
   for (const r of rows) {
-    const d = JSON.parse(r.data) as { amount: number; inr?: number; date: string; category?: string; split: SplitSpec };
+    const d = JSON.parse(r.data) as { amount: number; inr?: number; date: string; category?: string; split: SplitSpec; instalments?: Array<{ date: string; amount: number }> };
     const mine = d.amount ? (owedOf(d.amount, d.split).me ?? 0) * ((d.inr ?? d.amount) / d.amount) : 0;
-    if (mine > 0.005) out.push({ id: r.id, date: d.date, category: TRIP_CAT[d.category ?? ''] ?? 'travel', amount: Math.round(mine * 100) / 100 });
+    // Paid over time: your share counts a part on each payment's day; what isn't paid yet, once it is.
+    const parts = d.instalments ? d.instalments.map((x) => ({ date: x.date, amount: (mine * x.amount) / d.amount })) : [{ date: d.date, amount: mine }];
+    for (const x of parts) if (x.amount > 0.005 && x.date >= start && x.date <= end) out.push({ id: r.id, date: x.date, category: TRIP_CAT[d.category ?? ''] ?? 'travel', amount: Math.round(x.amount * 100) / 100 });
   }
   return out;
 }

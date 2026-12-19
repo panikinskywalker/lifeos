@@ -97,6 +97,9 @@ export function SpendScreen({ ctx, params }: { ctx: LifeOSContext; params: Recor
   return <SpendForm key={edit?.id ?? 'new'} ctx={ctx} trip={trip} edit={edit} params={params} close={close} />;
 }
 
+/** Paid by: several people, each their part. */
+const SEVERAL = '+several';
+
 function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; trip: ObjectRecord<TripData>; edit: ObjectRecord<BillData> | null; params: Record<string, string>; close: () => void }) {
   const toast = useToast();
   const names = useNames(trip);
@@ -113,16 +116,21 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
     return 'exact';
   };
   const editOwed = edit ? owedOf(edit.data.amount, edit.data.split) : {};
-  const editOwn = edit ? Object.keys(edit.data.split.payers).length > 1 : false;
+  const editOwn = edit ? startMethod() === 'own' : false;
+  const editSeveral = !!edit && !editOwn && Object.keys(edit.data.split.payers).length > 1;
   const [amt, setAmt] = useState(edit ? String(editOwn ? Object.values(edit.data.split.payers)[0] : edit.data.amount) : params.amount && Number(params.amount) > 0 ? String(Number(params.amount)) : '');
   const [cur, setCur] = useState(edit?.data.currency ?? local);
   const [cat, setCat] = useState(edit?.data.category ?? 'food');
-  const [payer, setPayer] = useState<Party>(edit ? Object.keys(edit.data.split.payers)[0] ?? 'me' : 'me');
+  // Several paid (19 Dec): one bill, paid by more than one person, each their part, typed on the keypad.
+  const [payer, setPayer] = useState<Party>(editSeveral ? SEVERAL : edit ? Object.keys(edit.data.split.payers)[0] ?? 'me' : 'me');
+  const [paid, setPaid] = useState<Record<Party, string>>(() => (editSeveral ? Object.fromEntries(Object.entries(edit!.data.split.payers).map(([p, v]) => [p, String(v)])) : {}));
   const [method, setMethod] = useState<Method>(startMethod);
   const [inc, setInc] = useState<Record<Party, boolean>>(() => Object.fromEntries(parties.map((p) => [p, edit ? Number(edit.data.split.shares[p] ?? 0) > 0 : true])));
   const [counts, setCounts] = useState<Record<Party, number>>(() => Object.fromEntries(parties.map((p) => [p, edit?.data.split.method === 'shares' ? Number(edit.data.split.shares[p] ?? 0) : 1])));
   const [exact, setExact] = useState<Record<Party, string>>(() => Object.fromEntries(parties.map((p) => [p, edit && editOwed[p] ? String(editOwed[p]) : ''])));
+  /** The total, a person's exact share, or (`$` + who) what they paid. */
   const [focus, setFocus] = useState<'total' | Party>('total');
+  const several = payer === SEVERAL;
   const [what, setWhat] = useState(edit?.title ?? '');
   const [paidWith, setPaidWith] = useState<PaidWith | undefined>(edit?.data.paidWith);
   const [error, setError] = useState<string | null>(null);
@@ -136,16 +144,18 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
       const each = Object.fromEntries(ownIn.map((p) => [p, per]));
       return { payers: each, method: 'exact', shares: each };
     }
-    const payers = { [payer]: n };
-    if (method === 'me') return { payers, method: 'equal', shares: { [payer]: 1 } };
+    const payers = several ? Object.fromEntries(parties.filter((p) => Number(paid[p]) > 0).map((p) => [p, Number(paid[p])])) : { [payer]: n };
+    if (method === 'me') return { payers, method: 'equal', shares: { [several ? 'me' : payer]: 1 } };
     if (method === 'shares') return { payers, method: 'shares', shares: Object.fromEntries(parties.map((p) => [p, counts[p] ?? 0])) };
     if (method === 'exact') return { payers, method: 'exact', shares: Object.fromEntries(parties.map((p) => [p, Number(exact[p]) || 0])) };
     return { payers, method: 'equal', shares: Object.fromEntries(parties.map((p) => [p, inc[p] ? 1 : 0])) };
-  }, [payer, n, per, method, parties, counts, exact, inc]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [payer, paid, n, per, method, parties, counts, exact, inc]); // eslint-disable-line react-hooks/exhaustive-deps
   const owed = n ? owedOf(n, spec) : {};
+  const paidSum = parties.reduce((a, p) => a + (Number(paid[p]) || 0), 0);
   const press = (k: string) => {
     setError(null);
-    if (focus === 'total' || method !== 'exact') setAmt((s) => typed(s, k));
+    if (focus.startsWith('$')) setPaid((x) => ({ ...x, [focus.slice(1)]: typed(x[focus.slice(1)] ?? '', k) }));
+    else if (focus === 'total' || method !== 'exact') setAmt((s) => typed(s, k));
     else setExact((x) => ({ ...x, [focus]: typed(x[focus] ?? '', k) }));
   };
   const inrOf = (v: number) => (cur === 'INR' ? v : rate ? v * rate : null);
@@ -177,7 +187,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
     close();
   };
   const cats = BILL_CATEGORIES.filter((c) => c.value !== 'flights' || cat === 'flights');
-  const tiles = method === 'me' ? [payer] : parties;
+  const tiles = method === 'me' ? [several ? 'me' : payer] : parties;
   return (
     <SheetFrame trip={trip} title={edit ? 'Edit the spend' : 'Log a spend'} onClose={close} right={local !== 'INR' ? <CurSwitch local={local} value={cur} onChange={setCur} more={Object.keys(trip.data.rates ?? {})} /> : undefined}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Amount ${money(n, cur)}`} onPress={() => setFocus('total')} style={{ alignItems: 'center', gap: 2, paddingVertical: 6 }}>
@@ -208,13 +218,37 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
           {parties.map((p) => {
             const on = p === payer;
             return (
-              <Pressable key={p} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Paid by ${names[p]}`} onPress={() => setPayer(p)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingLeft: 4, paddingRight: 12, backgroundColor: on ? C.white : C.raised, borderRadius: 18 }}>
+              <Pressable key={p} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Paid by ${names[p]}`} onPress={() => { setPayer(p); setFocus('total'); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingLeft: 4, paddingRight: 12, backgroundColor: on ? C.white : C.raised, borderRadius: 18 }}>
                 <Face name={names[p] ?? '?'} color={faceColor(parties, p)} size={28} font={10} />
                 <Text style={{ color: on ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>{names[p] ?? 'Someone'}</Text>
               </Pressable>
             );
           })}
+          {parties.length > 1 ? (
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: several }} accessibilityLabel="Several people paid" onPress={() => { setPayer(SEVERAL); setFocus(`$${parties[0]}`); setError(null); }} style={{ justifyContent: 'center', height: 36, paddingHorizontal: 14, backgroundColor: several ? C.white : C.raised, borderRadius: 18 }}>
+              <Text style={{ color: several ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>Several</Text>
+            </Pressable>
+          ) : null}
         </ScrollView>
+        {several ? (
+          <View style={{ gap: 6, padding: 10, backgroundColor: C.tile, borderRadius: 18 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {parties.map((p) => {
+                const on = focus === `$${p}`;
+                return (
+                  <Pressable key={p} accessibilityRole="button" accessibilityLabel={`${names[p]} paid ${paid[p] || 'nothing'}; tap to type it`} onPress={() => setFocus(`$${p}`)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, paddingHorizontal: 8, backgroundColor: C.raised, borderRadius: 14, borderWidth: 1.5, borderColor: on ? C.lime : 'transparent', flexGrow: 1, flexShrink: 1, flexBasis: parties.length > 3 ? '30%' : 0, minWidth: 0 }}>
+                    <Face name={names[p] ?? '?'} color={faceColor(parties, p)} size={24} font={9} />
+                    <View style={{ minWidth: 0, flexShrink: 1 }}>
+                      <Text numberOfLines={1} style={{ color: C.mid, fontSize: 11, fontFamily: F.s }}>{`${names[p] ?? 'Someone'} paid`}</Text>
+                      <Text numberOfLines={1} style={{ color: C.white, fontSize: 13, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{paid[p] ? `${symOf(cur).trim()}${grouped(paid[p]!, cur)}` : '–'}</Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text style={{ color: Math.abs(paidSum - n) < 0.01 && n ? C.lime : C.mid, fontSize: 12, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{!n ? 'Type the total first, then what each paid' : Math.abs(paidSum - n) < 0.01 ? `Adds up to ${money(n, cur)}` : paidSum < n ? `${money(n - paidSum, cur)} still to place` : `${money(paidSum - n, cur)} over the total`}</Text>
+          </View>
+        ) : null}
       </View> : null}
 
       <View style={{ gap: 6 }}>
@@ -232,7 +266,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
       </View>
 
       {parties.length > 1 ? (
-        <Seg options={[{ value: 'equal', label: 'Equal' }, { value: 'shares', label: 'Shares' }, { value: 'exact', label: 'Exact' }, { value: 'me', label: payer === 'me' ? 'Just me' : `Just ${(names[payer] ?? 'them').split(' ')[0]}` }, { value: 'own', label: 'Each own' }]} value={method} onChange={(m) => { setMethod(m); setFocus('total'); setError(null); }} bg={C.raised} />
+        <Seg options={[{ value: 'equal', label: 'Equal' }, { value: 'shares', label: 'Shares' }, { value: 'exact', label: 'Exact' }, { value: 'me', label: payer === 'me' || several ? 'Just me' : `Just ${(names[payer] ?? 'them').split(' ')[0]}` }, { value: 'own', label: 'Each own' }]} value={method} onChange={(m) => { setMethod(m); setFocus('total'); setError(null); }} bg={C.raised} />
       ) : null}
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -261,7 +295,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
         {[0, 1, 2, 3].map((r) => (
           <View key={r} style={{ flexDirection: 'row', gap: 6 }}>
             {KEYS.slice(r * 3, r * 3 + 3).map((k) => (
-              <Pressable key={k} accessibilityRole="button" accessibilityLabel={k === 'del' ? 'Delete a digit' : k === '.' ? 'Point' : k} onPress={() => press(k)} onLongPress={k === 'del' ? () => (focus === 'total' || method !== 'exact' ? setAmt('') : setExact((x) => ({ ...x, [focus]: '' }))) : undefined} style={({ pressed }) => ({ justifyContent: 'center', alignItems: 'center', height: 44, backgroundColor: k === 'del' ? (pressed ? C.raised : 'transparent') : pressed ? '#33333A' : C.raised, borderRadius: 14, flexGrow: 1, flexShrink: 1, flexBasis: 0 })}>
+              <Pressable key={k} accessibilityRole="button" accessibilityLabel={k === 'del' ? 'Delete a digit' : k === '.' ? 'Point' : k} onPress={() => press(k)} onLongPress={k === 'del' ? () => (focus.startsWith('$') ? setPaid((x) => ({ ...x, [focus.slice(1)]: '' })) : focus === 'total' || method !== 'exact' ? setAmt('') : setExact((x) => ({ ...x, [focus]: '' }))) : undefined} style={({ pressed }) => ({ justifyContent: 'center', alignItems: 'center', height: 44, backgroundColor: k === 'del' ? (pressed ? C.raised : 'transparent') : pressed ? '#33333A' : C.raised, borderRadius: 14, flexGrow: 1, flexShrink: 1, flexBasis: 0 })}>
                 {k === 'del' ? (
                   <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={C.white} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
                     <Path d="M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z" />

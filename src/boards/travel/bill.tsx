@@ -9,8 +9,8 @@ import type { LifeOSContext } from '@core/registry/context';
 import { owedOf, type Party } from '@core/money/split';
 import { useLive } from '@ui/hooks';
 import { useToast } from '@ui/kit';
-import { billInr, type BillData } from '@modules/finance';
-import { chargesFor, nightsOf, stopMark, tieCharge, tripParties, type StopData, type TripData } from '@modules/travel';
+import { billInr, makePayment, type BillData } from '@modules/finance';
+import { addInstalment, chargesFor, nightsOf, paidBackOn, paidSoFar, stopMark, tieCharge, tripParties, type StopData, type TripData } from '@modules/travel';
 import { Anim, JP_SERIF, MONO } from './jp/kit';
 import { openFileOnPhone } from './jp/files';
 import { C, isJapan, money, symOf, TripScreen, tripRoutes, useShow, goTrip } from './jp/shell';
@@ -87,7 +87,12 @@ function Bill({ ctx, d, tripNames, back }: { ctx: LifeOSContext; d: { b: ObjectR
   const show = useShow(d.trip);
   const [inrText, setInrText] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  /** Typing a payment toward the bill (paid over time), or a payback from one person toward it. */
+  const [typing, setTyping] = useState<{ k: 'inst' } | { k: 'back'; p: Party } | null>(null);
+  const [typed, setTyped] = useState('');
+  const [via, setVia] = useState(1);
   const { b, trip } = d;
+  const backs = useLive((os) => paidBackOn(os, d.b), [d.b.id, d.b.version]);
   const charges = useLive((os) => (picking ? chargesFor(os, d.b.id) : []), [picking, d.b.id]);
   const pick = (txId: string, title: string) => {
     const undo = tieCharge(ctx, txId, b.id);
@@ -148,6 +153,52 @@ function Bill({ ctx, d, tripNames, back }: { ctx: LifeOSContext; d: { b: ObjectR
     return [];
   };
   const head = payment ? 'A PAYBACK' : 'A SPEND';
+  const soFar = paidSoFar(b.data);
+  const toPay = Math.max(0, b.data.amount - soFar);
+  const left = (p: Party) => Math.max(0, (owed[p] ?? 0) - (backs[p] ?? 0));
+  const VIA = ['UPI', 'Cash', 'Bank transfer', 'Card'];
+  const close = () => { setTyping(null); setTyped(''); };
+  const saveTyped = (value?: number) => {
+    const v = value ?? Number(typed.replace(/[^\d.]/g, ''));
+    if (!typing || !(v > 0)) return toast.show({ message: 'Type the amount first', icon: 'info' });
+    if (typing.k === 'inst') {
+      const undo = addInstalment(ctx, b.id, v, b.data.instalments ? today() : b.data.date);
+      const after = (b.data.instalments ? toPay : b.data.amount) - v;
+      toast.show({ message: after > 0.005 ? `${money(v, cur)} paid · ${money(after, cur)} still to pay` : 'Paid in full', icon: 'check', undo });
+    } else {
+      const p = typing.p;
+      const r = makePayment(ctx, p, payer, v, { date: today(), tripId: trip?.id, groupId: trip?.data.groupId, name: n, currency: cur, rate: cur === 'INR' ? undefined : b.data.rate ?? (f || undefined), notes: `Paid by ${VIA[via]}, outside the app`, forBill: b.id });
+      toast.show({ message: `${n(p)} paid back ${money(v, cur)} · ${left(p) - v > 0.5 ? `${money(left(p) - v, cur)} left` : 'settled for this'}`, icon: 'check', undo: () => ctx.records.delete(r.id, 'user') });
+    }
+    close();
+  };
+  const typeRow = (allLabel: string | null, all: number) => (
+    <View style={{ gap: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        {allLabel ? (
+          <Pressable accessibilityRole="button" onPress={() => saveTyped(all)} style={{ justifyContent: 'center', height: 34, paddingHorizontal: 12, backgroundColor: C.lime, borderRadius: 17 }}>
+            <Text style={{ color: C.ink, fontSize: 13, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{allLabel}</Text>
+          </Pressable>
+        ) : null}
+        <TextInput value={typed} onChangeText={setTyped} onSubmitEditing={() => saveTyped()} keyboardType="decimal-pad" placeholder={allLabel ? 'Other amount' : `Amount, ${cur}`} placeholderTextColor="rgba(245,245,247,0.42)" accessibilityLabel="Amount" style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, height: 34, paddingHorizontal: 12, color: C.white, fontSize: 14, fontFamily: F.m, backgroundColor: C.ink, borderRadius: 17 }} />
+        <Pressable accessibilityRole="button" onPress={() => saveTyped()} hitSlop={6}>
+          <Text style={{ color: C.lime, fontSize: 13, fontFamily: F.s }}>Save</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={close} hitSlop={6}>
+          <Ic n="x" size={14} color={C.mid} />
+        </Pressable>
+      </View>
+      {typing?.k === 'back' ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {VIA.map((m, i) => (
+            <Pressable key={m} accessibilityRole="button" accessibilityState={{ selected: i === via }} onPress={() => setVia(i)} style={{ justifyContent: 'center', height: 30, paddingHorizontal: 11, backgroundColor: i === via ? C.white : C.ink, borderRadius: 15 }}>
+              <Text style={{ color: i === via ? C.ink : C.white, fontSize: 12, fontFamily: F.s }}>{m}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
   const mark = d.stop ? stopMark(d.stop, trip?.data.look) : null;
   const card = { gap: 10, padding: 16, backgroundColor: C.tile, borderRadius: 28 };
   const body = (
@@ -227,6 +278,45 @@ function Bill({ ctx, d, tripNames, back }: { ctx: LifeOSContext; d: { b: ObjectR
                   <Text style={{ color: C.white, fontSize: 16, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{money(v, cur)}</Text>
                 </View>
               ))}
+              {payers.length === 1 ? (
+                b.data.instalments ? (
+                  <View style={{ gap: 8, paddingTop: 4 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                      <Text style={{ color: C.white, fontSize: 14, fontFamily: F.s }}>Paid so far</Text>
+                      <Text style={{ color: C.white, fontSize: 14, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{`${money(soFar, cur)} `}<Text style={{ color: C.mid, fontFamily: F.r }}>{`of ${money(b.data.amount, cur)}`}</Text></Text>
+                    </View>
+                    <View style={{ height: 6, borderRadius: 3, backgroundColor: C.raised, overflow: 'hidden' }}>
+                      <View style={{ width: `${Math.min(100, (soFar / (b.data.amount || 1)) * 100)}%`, height: 6, backgroundColor: C.lime }} />
+                    </View>
+                    {b.data.instalments.map((x, i) => (
+                      <View key={i} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                        <Text style={{ color: C.mid, fontSize: 12, fontFamily: F.r }}>{`${dayMonth(x.date)}${i === 0 ? ' · first payment' : ''}`}</Text>
+                        <Text style={{ color: C.mid, fontSize: 12, fontVariant: ['tabular-nums'], fontFamily: F.r }}>{money(x.amount, cur)}</Text>
+                      </View>
+                    ))}
+                    {typing?.k === 'inst' ? typeRow(toPay > 0 ? `All ${money(toPay, cur)}` : null, toPay) : (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Text style={{ flexGrow: 1, flexShrink: 1, color: toPay > 0.005 ? '#FFB547' : C.lime, fontSize: 13, fontFamily: F.s }}>{toPay > 0.005 ? `${money(toPay, cur)} still to pay` : 'Paid in full'}</Text>
+                        {toPay > 0.005 ? (
+                          <Pressable accessibilityRole="button" onPress={() => setTyping({ k: 'inst' })}>
+                            <LimePill h={28}>+ Add a payment</LimePill>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    )}
+                    <Text style={{ color: C.mid, fontSize: 11, lineHeight: 15, fontFamily: F.r }}>Who owes whom counts the whole bill now. Your Money counts your share as each payment is made.</Text>
+                  </View>
+                ) : typing?.k === 'inst' ? (
+                  <View style={{ gap: 6 }}>
+                    <Text style={{ color: C.mid, fontSize: 12, fontFamily: F.r }}>{`How much has ${n(payer) === 'You' ? 'you' : n(payer)} paid so far?`.replace('has you', 'have you')}</Text>
+                    {typeRow(null, 0)}
+                  </View>
+                ) : (
+                  <Pressable accessibilityRole="button" accessibilityLabel="Paid in parts: say how much is paid so far" onPress={() => setTyping({ k: 'inst' })} style={{ alignSelf: 'flex-start' }}>
+                    <Text style={{ color: C.mid, fontSize: 12, fontFamily: F.r }}>Paid in full · <Text style={{ color: C.lime, fontFamily: F.s }}>paying it in parts?</Text></Text>
+                  </Pressable>
+                )
+              ) : null}
             </View>
           </Anim>
 
@@ -258,6 +348,18 @@ function Bill({ ctx, d, tripNames, back }: { ctx: LifeOSContext; d: { b: ObjectR
                       {cur !== 'INR' ? <Text style={{ color: C.mid, fontSize: 11, fontVariant: ['tabular-nums'], fontFamily: F.r }}>{money((owed[p] ?? 0) * f)}</Text> : null}
                     </View>
                   </View>
+                  {payers.length === 1 && p !== payer ? (
+                    typing?.k === 'back' && typing.p === p ? typeRow(left(p) > 0.005 ? `${money(left(p), cur)} · all of it` : null, left(p)) : (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 38 }}>
+                        <Text style={{ flexGrow: 1, flexShrink: 1, color: left(p) > 0.005 ? (backs[p] ? '#FFB547' : C.mid) : C.lime, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{backs[p] ? `Paid back ${money(backs[p]!, cur)} · ${left(p) > 0.005 ? `${money(left(p), cur)} left` : 'settled'}` : left(p) > 0.005 ? `owes ${n(payer) === 'You' ? 'you' : n(payer)}` : ''}</Text>
+                        {left(p) > 0.005 ? (
+                          <Pressable accessibilityRole="button" accessibilityLabel={`${n(p)} paid back`} onPress={() => { setTyping({ k: 'back', p }); setTyped(''); }}>
+                            <LimePill h={26}>Paid back</LimePill>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    )
+                  ) : null}
                   {detail(p).map(([l, v], i) => (
                     <View key={i} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
                       <Text numberOfLines={1} style={{ flexShrink: 1, color: C.mid, fontSize: 12, lineHeight: 18, fontFamily: F.r }}>{l}</Text>
