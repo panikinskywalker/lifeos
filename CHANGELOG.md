@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.189 · 19 Dec 2026
+
+**Home tiles match their boards.** The Money tile now counts the way Money home does, trip spends included. The Travel tile shows what the trip's board shows: your projected cost against your budget. Both move on to a new day without waiting for a new payment.
+
 ## v0.0.188 · 19 Dec 2026
 
 **Tie a card payment to a trip spend yourself.** On a spend you paid, "Your payment" has Pick: it lists card payments near that day and amount, and "This one" ties it, so only your share counts on Money. Undo puts it back.

@@ -5,7 +5,7 @@ import { useLive, useOS } from '@ui/hooks';
 import { useTheme } from '@ui/theme/ThemeProvider';
 import { gradients } from '@ui/theme/tokens';
 import { Icon, ProgressBar, Text } from '@ui/kit';
-import { hasPacked, nextTrip, tripBookings, trips, tripSpend } from '@modules/travel';
+import { hasPacked, nextTrip, nextTripCard, tripBookings, trips } from '@modules/travel';
 import { companions, datesLabel, FaceStack, plural, routes, timeOf, weekdayShort, whenShort } from './parts';
 
 /**
@@ -19,6 +19,8 @@ export function TravelTodayTile({ wide }: { wide?: boolean } = {}) {
   const os = useOS();
   const t = useTheme();
   const router = useRouter();
+  // Today's date as a dependency, so "in 3 days" moves on with no other change.
+  const day = new Date().toDateString();
   const d = useLive((o) => {
     if (!o.registry.objects.has('trip')) return null;
     const now = Date.now();
@@ -27,8 +29,8 @@ export function TravelTodayTile({ wide }: { wide?: boolean } = {}) {
     const next = nextTrip(o, now);
     if (!next) return { count, next: null };
     const flight = tripBookings(o, next.id).find((b) => b.kind === 'flight' && b.startAt > now) ?? null;
-    return { count, next: { trip: next, when: whenShort(next.data, now), flight, spend: tripSpend(o, next, now), packed: hasPacked(o, next), people: companions(o, next) } };
-  }, []);
+    return { count, next: { trip: next, when: whenShort(next.data, now), flight, spend: nextTripCard(o, next, now), packed: hasPacked(o, next), people: companions(o, next) } };
+  }, [day]);
   if (!d) return null;
   const n = d.next;
   const money = (v: number) => os.format.currency(Math.round(v));
@@ -56,9 +58,9 @@ export function TravelTodayTile({ wide }: { wide?: boolean } = {}) {
             {n?.people.length ? <FaceStack people={n.people} size={32} /> : null}
           </View>
           <View style={{ gap: 8 }}>
-            {n?.spend.budget ? <ProgressBar value={n.spend.spent / n.spend.budget} height={6} color={n.spend.over ? t.c.alert.coralText : t.c.accent.mustard} /> : null}
+            {n?.spend.budget ? <ProgressBar value={Math.min(1, n.spend.projectedEach / n.spend.budget)} height={6} color={n.spend.projectedEach > n.spend.budget ? t.c.alert.coralText : t.c.accent.mustard} /> : null}
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <Text numberOfLines={1} style={{ flex: 1, fontSize: 13, lineHeight: 17, fontWeight: '600', color: t.c.fg.secondary, fontVariant: ['tabular-nums'] }}>{n?.spend.budget ? `${money(n.spend.spent)} of ${money(n.spend.budget)}` : line}</Text>
+              <Text numberOfLines={1} style={{ flex: 1, fontSize: 13, lineHeight: 17, fontWeight: '600', color: t.c.fg.secondary, fontVariant: ['tabular-nums'] }}>{n?.spend.budget ? `${money(n.spend.projectedEach)} projected of ${money(n.spend.budget)}` : line}</Text>
               {n ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <Icon name="bag" size={14} color={t.tints.travel.ink} />

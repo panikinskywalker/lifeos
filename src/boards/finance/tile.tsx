@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, View, type TextStyle } from 'react-native';
 import { useRouter } from 'expo-router';
 import { format, subDays } from 'date-fns';
-import { daily, spendPace } from '@core/dashboard/metrics';
+import { dailySpend, monthRange, spendInRange } from '@modules/finance/lib';
 import { sourceState } from '@core/sources/deviceData';
 import type { TileDef } from '@core/registry/types';
 import { useLive, useOS } from '@ui/hooks';
@@ -40,13 +40,18 @@ function MoneyTile({ wide, look }: { wide: boolean; look?: string }) {
   const router = useRouter();
   const t = useTheme();
   const os = useOS();
+  // Today's date as a dependency, so a new day redraws the week even with no new payment.
+  const day = new Date().toDateString();
   const v = useLive((o) => {
     if (!o.registry.objects.has('transaction')) return null;
-    const now = new Date();
-    const byDay = daily(o, 'spend', iso(subDays(now, 13)), iso(now));
+    const now = new Date(day);
+    // Counted as Money home counts (19 Dec): your share, trip spends included.
+    const byDay = new Map(dailySpend(o, iso(subDays(now, 13)), iso(now)).map((x) => [x.date, x.total]));
     const lastWeek = Array.from({ length: 7 }, (_, i) => byDay.get(iso(subDays(now, 13 - i))) ?? 0).reduce((a, b) => a + b, 0);
-    return { pace: spendPace(o), lastWeek, week: Array.from({ length: 7 }, (_, i) => { const d = subDays(now, 6 - i); return { day: d, total: byDay.get(iso(d)) ?? 0 }; }), sms: sourceState(o, 'sms').enabled };
-  }, []);
+    const months = [1, 2, 3].map((k) => monthRange(-k, now)).map((r) => spendInRange(o, r.start, r.end)).filter((x) => x > 0);
+    const pace = { spent: spendInRange(o, monthRange(0, now).start, iso(now)), usual: months, usualMonth: months.length ? months.reduce((a, b) => a + b, 0) / months.length : null };
+    return { pace, lastWeek, week: Array.from({ length: 7 }, (_, i) => { const d = subDays(now, 6 - i); return { day: d, total: byDay.get(iso(d)) ?? 0 }; }), sms: sourceState(o, 'sms').enabled };
+  }, [day]);
   if (!v) return null;
   const { pace: p, week, sms, lastWeek } = v;
   const money = os.format.currency;
