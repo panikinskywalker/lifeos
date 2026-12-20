@@ -2,7 +2,8 @@ import { createLifeOS } from '@core/lifeos';
 import type { LifeOSContext } from '@core/registry/context';
 import { bus } from '@core/events/bus';
 import { Platform } from 'react-native';
-import { swConfig, syncSplitwise, SplitwiseClient } from '@modules/finance/splitwise';
+import { setSwFileReader, swConfig, syncSplitwise, SplitwiseClient } from '@modules/finance/splitwise';
+import { File } from 'expo-file-system';
 import { sortBillCategories } from '@modules/finance/bills';
 import { installedModules } from '@modules/index';
 import { installedBoards } from '@boards/index';
@@ -100,7 +101,9 @@ export async function bootLifeOS(): Promise<LifeOSContext> {
     useSettings.getState().set('aiFastModel', 'claude-haiku-5-5');
     os.settings.set('allHaiku', true);
   }
-  // Every spend sorted by its name once (21 Dec, Rutvij); the next Splitwise sync sets the categories there too.
+  // Receipt photos to Splitwise: their bytes, read here (modules do not touch Expo).
+  setSwFileReader(async (uri) => new Uint8Array(await new File(uri).arrayBuffer()));
+    // Every spend sorted by its name once (21 Dec, Rutvij); the next Splitwise sync sets the categories there too.
   if (!stored.billCategoriesV1 && os.registry.objects.has('bill')) {
     sortBillCategories(os);
     os.settings.set('billCategoriesV1', true);

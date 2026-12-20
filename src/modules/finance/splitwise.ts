@@ -128,6 +128,17 @@ const enc = (o: Record<string, string | number | boolean | undefined>) =>
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
     .join('&');
 
+/**
+ * How a photo's bytes are read for a multipart form: Expo's fetch takes a part
+ * with a name, a type and bytes() (21 Dec: a React Native { uri } part was
+ * refused, "Unsupported FormDataPart implementation", so no photo ever went).
+ * The app shell sets it; without one (tests, web) the { uri } part is sent.
+ */
+let readBytes: ((uri: string) => Promise<Uint8Array>) | null = null;
+export const setSwFileReader = (fn: (uri: string) => Promise<Uint8Array>) => {
+  readBytes = fn;
+};
+
 /** A file sent with an expense: its receipt photo, on the phone. */
 export interface SwFile {
   uri: string;
@@ -193,7 +204,8 @@ export class SplitwiseClient {
         // A receipt photo goes as a file in a multipart form; fetch sets its Content-Type with the boundary.
         const form = new FormData();
         for (const [k, v] of Object.entries(params)) if (v !== undefined) form.append(k, String(v));
-        form.append('receipt', { uri: file.uri, name: file.name, type: file.mime } as unknown as Blob);
+        const read = readBytes;
+        form.append('receipt', (read ? { name: file.name, type: file.mime, bytes: () => read(file.uri) } : { uri: file.uri, name: file.name, type: file.mime }) as unknown as Blob);
         body = form;
       } else {
         headers['Content-Type'] = 'application/x-www-form-urlencoded';

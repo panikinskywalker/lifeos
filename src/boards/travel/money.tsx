@@ -767,7 +767,7 @@ function DaySpends({ trip, day, names, show }: { trip: ObjectRecord<TripData>; d
                 <Face name={n(x.party)} color={faceColor(parties, x.party)} size={26} font={9} />
                 <View style={{ flexShrink: 1, minWidth: 0 }}>
                   <Text numberOfLines={1} style={{ color: C.white, fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{`${show(x.part)} share`}</Text>
-                  <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{x.paid > 0.005 ? `paid ${show(x.paid)} at the till` : 'paid nothing'}</Text>
+                  <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{x.paid > 0.005 ? `paid ${show(x.paid)}` : 'paid nothing'}</Text>
                 </View>
               </View>
             ))}

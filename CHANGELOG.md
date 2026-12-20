@@ -7,6 +7,12 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.196 · 21 Dec 2026
+
+**Receipt photos really reach Splitwise.** No photo had ever gone: the phone's network layer turned down the way the photo was packed. Photos now go as the file's bytes, and the ones waiting under Not sent go at the next sync.
+
+**Cost by day cards fit.** Each person's card reads "₹3,486 share · paid ₹9,443" again, with no cut-off.
+
 ## v0.0.195 · 21 Dec 2026
 
 **Categories on every spend, and on Splitwise.** Each spend's name now sets its category (Lawson is Food, Gucci is Shopping, a Stay is Stay), once for every spend and then for each new one from Splitwise. Spends go to Splitwise with their category, and the ones already there get theirs on the next sync.
