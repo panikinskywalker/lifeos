@@ -2,7 +2,7 @@ import type { LifeOSContext } from '@core/registry/context';
 import type { ObjectRecord } from '@core/domain/types';
 import { owedOf } from '@core/money/split';
 import { bus } from '@core/events/bus';
-import { billInr, billsOf, type BillData } from './bills';
+import { billInr, billsOf, guessBillCategory, type BillData } from './bills';
 import { applyPayment, type DebtData } from './split';
 
 /**
@@ -80,7 +80,7 @@ export interface SwConfig {
   /** Expenses LifeOS made, so a sync never reads its own payments back. */
   ours: number[];
   /** Bill → the Splitwise expense it is kept in step with, and what it looked like when sent (a trip's or a group's Bills, in a group mapped to a Splitwise group). */
-  bills?: Record<string, { id: number; sig: string; /** One of several Bills here that are one expense there (the visa fees, as one Visa): it stays as it is on both sides. */ part?: boolean }>;
+  bills?: Record<string, { id: number; sig: string; /** One of several Bills here that are one expense there (the visa fees, as one Visa): it stays as it is on both sides. */ part?: boolean; /** Its category and photo as last sent (billLook): a change is set on the same expense there. */ look?: string }>;
   /** What Splitwise refused (a Bill or share by its id, a payment, a group): kept with its reason, not tried again until it changes or you tap Try again. */
   failed?: Record<string, { what: string; error: string; sig: string; at: number }>;
   /** Mapped groups whose Splitwise expenses were already matched once (so the first sync never doubles what both have). */
@@ -140,6 +140,27 @@ export function receiptNote(b: ObjectRecord<BillData>, myName?: string): { detai
   if (!b.data.receipt || !b.data.notes) return {};
   const me = myName?.split(' ')[0] || 'Me';
   return { details: b.data.notes.replace(/\bYou\b/g, me).slice(0, 2000) };
+}
+
+/** Splitwise's categories (get_categories): a parent and its subcategories; an expense takes a subcategory. */
+export interface SwCategory {
+  id: number;
+  name: string;
+  subcategories?: Array<{ id: number; name: string }>;
+}
+/** A spend's category in Splitwise's words: [parent, subcategory]. */
+const SW_CATEGORY: Record<string, [string, string]> = { food: ['Food and drink', 'Dining out'], transport: ['Transportation', 'Bus/train'], stays: ['Transportation', 'Hotel'], flights: ['Transportation', 'Plane'], fun: ['Entertainment', 'Other'], shopping: ['Life', 'Other'], other: ['Uncategorized', 'General'] };
+/** Our categories → Splitwise subcategory ids, by name; one Splitwise does not have is left out (the expense goes without). */
+export function swCategoryIds(list: SwCategory[]): Record<string, number> {
+  const low = (x: string) => x.trim().toLowerCase();
+  const out: Record<string, number> = {};
+  for (const [ours, [parent, sub]] of Object.entries(SW_CATEGORY)) {
+    const inParent = list.find((p) => low(p.name) === low(parent))?.subcategories?.find((x) => low(x.name) === low(sub));
+    const anywhere = sub === 'Other' ? undefined : list.flatMap((p) => p.subcategories ?? []).find((x) => low(x.name) === low(sub));
+    const id = (inParent ?? anywhere)?.id;
+    if (id) out[ours] = id;
+  }
+  return out;
 }
 
 const receiptFileName = (b: ObjectRecord<BillData>) => `${b.title.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '') || 'receipt'}.${b.data.receipt?.mime === 'image/png' ? 'png' : 'jpg'}`;
@@ -229,6 +250,13 @@ export class SplitwiseClient {
     if (!id) throw new SplitwiseError('Splitwise did not make the expense');
     return id;
   }
+  /** An expense's fields changed in place (its category, its photo); the shares are left as they are. */
+  async updateExpense(id: number, p: Record<string, string | number | boolean | undefined>, receipt?: SwFile): Promise<void> {
+    await this.api(`update_expense/${id}`, p, true, false, receipt);
+  }
+  categories() {
+    return this.api<{ categories: SwCategory[] }>('get_categories').then((r) => r.categories ?? []);
+  }
   deleteExpense(id: number) {
     return this.api(`delete_expense/${id}`, {}, true);
   }
@@ -313,6 +341,8 @@ function shareParams(me: number, friend: number, amount: number, theyOwe: boolea
 const r2 = (n: number) => Math.round(n * 100) / 100;
 /** What a Bill looks like to Splitwise: when it changes, the expense is made again. */
 export const billSig = (b: ObjectRecord<BillData>) => JSON.stringify([b.title, b.data.kind, r2(b.data.amount), b.data.currency, b.data.date, b.data.split]);
+/** A Bill's category and photo: when only these change, the expense there is changed in place (21 Dec), not made again. */
+export const billLook = (b: ObjectRecord<BillData>) => JSON.stringify([b.data.kind === 'payment' ? null : (b.data.category ?? 'other'), b.data.receipt?.uri ?? null]);
 
 /** A Bill's people in Splitwise's shape (each one's paid and owed share, to the paisa), or null when someone in it is not linked. */
 export function billUsers(b: ObjectRecord<BillData>, meId: number, people: SwConfig['people']): Record<string, string> | null {
@@ -563,6 +593,44 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
   result.billsMatched = 0;
   result.billsIn = 0;
   result.billsHeld = 0;
+  // Splitwise's category ids, read once a sync when a Bill needs one; a Splitwise that will not list them sends no category.
+  let catIds: Record<string, number> | null | undefined;
+  const categoryOf = async (b: ObjectRecord<BillData>): Promise<{ category_id?: number }> => {
+    if (b.data.kind === 'payment') return {};
+    if (catIds === undefined) catIds = await Promise.resolve().then(() => sw.categories()).then(swCategoryIds, () => null);
+    const id = catIds?.[b.data.category ?? 'other'];
+    return id ? { category_id: id } : {};
+  };
+  const photoOf = (b: ObjectRecord<BillData>): SwFile | undefined => (b.data.receipt ? { uri: b.data.receipt.uri, name: receiptFileName(b), mime: b.data.receipt.mime ?? 'image/jpeg' } : undefined);
+  /** A photo Splitwise would not take: shown in Not sent, and tried again next sync (its look kept without it). */
+  const photoRefused = (b: ObjectRecord<BillData>, e: unknown): string => {
+    failed[`photo:${b.id}`] = { what: `${b.title.slice(0, 80)}: photo`, error: (e as Error).message.replace(/^Splitwise: /, '').slice(0, 200), sig: '', at: now };
+    return JSON.stringify([JSON.parse(billLook(b))[0], null]);
+  };
+  /** Only the category or photo changed: set on the same expense there (its shares and comments stay). */
+  const touch = async (b: ObjectRecord<BillData>, swGroup: number) => {
+    const prev = bills[b.id]!;
+    let look = billLook(b);
+    const sentPhoto = prev.look ? (JSON.parse(prev.look) as [unknown, string | null])[1] : null;
+    const photo = b.data.receipt && b.data.receipt.uri !== sentPhoto ? photoOf(b) : undefined;
+    const p = { cost: money(r2(b.data.amount)), description: b.title.slice(0, 100), group_id: swGroup, ...(await categoryOf(b)), ...receiptNote(b, c.me?.name) };
+    try {
+      if (photo)
+        await sw.updateExpense(prev.id, p, photo).catch((e: unknown) => {
+          if (e instanceof SplitwiseError && e.signedOut) throw e;
+          look = photoRefused(b, e);
+          return sw.updateExpense(prev.id, p);
+        });
+      else await sw.updateExpense(prev.id, p);
+    } catch (e) {
+      // Not changed there this time: tried again next sync.
+      if (e instanceof SplitwiseError && e.signedOut) throw e;
+      return;
+    }
+    if (look === billLook(b)) delete failed[`photo:${b.id}`];
+    bills[b.id] = { ...prev, look };
+    result.billsUpdated = (result.billsUpdated ?? 0) + 1;
+  };
   const send = async (b: ObjectRecord<BillData>, swGroup: number) => {
     const users = billUsers(b, me.id, c.people);
     if (!users) {
@@ -574,11 +642,18 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
     if (failed[b.id]?.sig === sig) return;
     const prev = bills[b.id];
     let id: number;
-    const p = { cost: money(r2(b.data.amount)), description: b.title.slice(0, 100), currency_code: (b.data.currency || 'INR').toUpperCase(), date: new Date(`${b.data.date}T12:00:00`).toISOString(), group_id: swGroup, payment: b.data.kind === 'payment', ...receiptNote(b, c.me?.name), ...users };
-    const photo = b.data.receipt ? { uri: b.data.receipt.uri, name: receiptFileName(b), mime: b.data.receipt.mime ?? 'image/jpeg' } : undefined;
+    let look = billLook(b);
+    const p = { cost: money(r2(b.data.amount)), description: b.title.slice(0, 100), currency_code: (b.data.currency || 'INR').toUpperCase(), date: new Date(`${b.data.date}T12:00:00`).toISOString(), group_id: swGroup, payment: b.data.kind === 'payment', ...(await categoryOf(b)), ...receiptNote(b, c.me?.name), ...users };
+    const photo = photoOf(b);
     try {
-      // A photo Splitwise or the phone will not take (gone from the phone, too big) never holds the share up: it goes without.
-      id = photo ? await sw.createExpense(p, photo).catch((e: unknown) => (e instanceof SplitwiseError && e.signedOut ? Promise.reject(e) : sw.createExpense(p))) : await sw.createExpense(p);
+      // A photo Splitwise or the phone will not take (gone from the phone, too big) never holds the share up: it goes without, and says so.
+      id = photo
+        ? await sw.createExpense(p, photo).catch((e: unknown) => {
+            if (e instanceof SplitwiseError && e.signedOut) throw e;
+            look = photoRefused(b, e);
+            return sw.createExpense(p);
+          })
+        : await sw.createExpense(p);
     } catch (e) {
       refused(e, failed, b.id, b.title, sig, now);
       result.billsFailed = (result.billsFailed ?? 0) + 1;
@@ -587,7 +662,8 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
     // The new one is made first, so a refusal never leaves Splitwise without either.
     if (prev) await sw.deleteExpense(prev.id).catch(() => {});
     delete failed[b.id];
-    bills[b.id] = { id, sig };
+    if (look === billLook(b)) delete failed[`photo:${b.id}`];
+    bills[b.id] = { id, sig, look };
     tracked.add(id);
     ours.add(id);
     result.billsSent!++;
@@ -626,10 +702,11 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
     }
     const used = new Set<number>();
     const toSend: Array<ObjectRecord<BillData>> = [];
+    const toTouch: Array<ObjectRecord<BillData>> = [];
     // Out: new and changed Bills.
     for (const b of local) {
       const sig = billSig(b);
-      let prev: { id: number; sig: string; part?: boolean } | undefined = bills[b.id];
+      let prev: (typeof bills)[string] | undefined = bills[b.id];
       // The first sync after the group is mapped: a Bill sent between you before (outside the group) moves into it, never doubled.
       if (prev && first && !theirs.some((e) => e.id === prev!.id)) {
         await sw.deleteExpense(prev.id).catch(() => {});
@@ -637,12 +714,17 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
         delete bills[b.id];
         prev = undefined;
       }
-      if (prev && (prev.sig === sig || prev.part)) continue;
+      if (prev && prev.part) continue;
+      if (prev && prev.sig === sig) {
+        // A Bill that came in from Splitwise is a friend's entry there: never touched.
+        if (prev.look !== billLook(b) && !b.data.sourceKey?.startsWith('splitwise:')) toTouch.push(b);
+        continue;
+      }
       if (!prev && first) {
         const twin = twinOf(b, theirs.filter((e) => !e.deleted_at && !used.has(e.id) && !tracked.has(e.id)), me.id, c.people, groupId);
         if (twin) {
           used.add(twin.id);
-          bills[b.id] = { id: twin.id, sig };
+          bills[b.id] = { id: twin.id, sig, look: billLook(b) };
           tracked.add(twin.id);
           ours.add(twin.id);
           result.billsMatched!++;
@@ -666,6 +748,7 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
     }
     // What is missing there goes there.
     for (const b of toSend) if (!bills[b.id]?.part) await send(b, swGroup);
+    for (const b of toTouch) await touch(b, swGroup);
     // In: expenses added (or deleted) on Splitwise.
     const trip = os.registry.objects.has('trip') ? os.records.query<{ localCurrency?: string; fxRate?: number }>('trip', { filter: { and: [{ field: 'data.groupId', op: 'eq', value: groupId }] } }, { limit: 1 })[0] : undefined;
     for (const e of theirs) {
@@ -683,8 +766,8 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
       if (ours.has(e.id) && (!e.payment || settledBack(os, e, me.id))) continue;
       const data = billFromExpense(e, me.id, c.people, groupId, trip ? { id: trip.id, localCurrency: trip.data.localCurrency, fxRate: trip.data.fxRate } : null);
       if (!data) continue;
-      const b = os.records.create<BillData>({ object: 'bill', title: e.description || 'A Splitwise expense', data: { ...data, sourceKey: `splitwise:${e.id}` } as BillData }, 'system');
-      bills[b.id] = { id: e.id, sig: billSig(b) };
+      const b = os.records.create<BillData>({ object: 'bill', title: e.description || 'A Splitwise expense', data: { ...data, ...(e.payment ? {} : { category: guessBillCategory(e.description ?? '') ?? undefined }), sourceKey: `splitwise:${e.id}` } as BillData }, 'system');
+      bills[b.id] = { id: e.id, sig: billSig(b), look: billLook(b) };
       ours.add(e.id);
       result.billsIn!++;
     }
@@ -758,6 +841,8 @@ export interface SyncResult {
   billsMatched?: number;
   billsIn?: number;
   billsHeld?: number;
+  /** Bills whose category or photo was set on their expense there. */
+  billsUpdated?: number;
   /** Refused by Splitwise this time (the reasons are in the config's `failed`). */
   billsFailed?: number;
   sharesFailed?: number;
@@ -938,7 +1023,7 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
         const data = linked && others.length < (e.users ?? []).length ? looseBill(e, me.id, c.people, rates) : null;
         if (!data) continue;
         ours.add(e.id);
-        const b = os.records.create<BillData>({ object: 'bill', title: e.description || 'A Splitwise expense', data: { ...data, sourceKey: `splitwise:${e.id}` } as BillData }, 'system');
+        const b = os.records.create<BillData>({ object: 'bill', title: e.description || 'A Splitwise expense', data: { ...data, ...(e.payment ? {} : { category: guessBillCategory(e.description ?? '') ?? undefined }), sourceKey: `splitwise:${e.id}` } as BillData }, 'system');
         billState.bills[b.id] = { id: e.id, sig: billSig(b) };
         result.billsIn = (result.billsIn ?? 0) + 1;
         continue;

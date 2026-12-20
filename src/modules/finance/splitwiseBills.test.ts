@@ -45,6 +45,15 @@ class FakeSw {
     this.list.push({ id, group_id: Number(p.group_id) || null, payment: !!p.payment, cost: String(p.cost), currency_code: String(p.currency_code), description: String(p.description), date: String(p.date), users });
     return id;
   }
+  /** Fields set on an expense in place, by its id; and Splitwise's category list. */
+  updated: Array<{ id: number; p: Record<string, string | number | boolean | undefined>; photo?: string }> = [];
+  async updateExpense(id: number, p: Record<string, string | number | boolean | undefined>, receipt?: { uri: string; name: string; mime: string }) {
+    if (receipt && this.refusePhotos) throw new Error('Splitwise: Receipt is invalid');
+    this.updated.push({ id, p, photo: receipt?.name });
+  }
+  async categories() {
+    return [{ id: 25, name: 'Food and drink', subcategories: [{ id: 13, name: 'Dining out' }] }, { id: 31, name: 'Transportation', subcategories: [{ id: 32, name: 'Bus/train' }, { id: 27, name: 'Hotel' }] }];
+  }
   async deleteExpense(id: number) {
     const e = this.list.find((x) => x.id === id);
     if (e) e.deleted_at = '2026-11-18T12:00:00Z';
@@ -105,6 +114,30 @@ describe('a trip’s Bills, kept in step with a Splitwise group', () => {
     expect(r.billsFailed ?? 0).toBe(0);
     expect(sw.made.find((p) => p.description === 'Lawson')).toBeTruthy();
     expect(sw.photos.Lawson).toBeUndefined();
+  });
+
+  it('sends a spend’s category; a new category or photo is set on the same expense there, not made again (21 Dec)', async () => {
+    const b = makeBill(os, 'Ramen', { amount: 1200, currency: 'JPY', date: '2026-12-20', category: 'food', split: { payers: { me: 1200 }, method: 'equal', shares: { me: 1, [ana]: 1 } }, groupId: group });
+    await run();
+    expect(sw.made.find((p) => p.description === 'Ramen')).toMatchObject({ category_id: 13 });
+    const id = swConfig(os).bills![b.id]!.id;
+    os.records.update<BillData>(b.id, { data: { category: 'stays', receipt: { uri: 'file:///attachments/ramen.jpg', name: 'Ramen', mime: 'image/jpeg' } } }, 'user');
+    const r = await run();
+    expect(r.billsSent).toBe(0);
+    expect(sw.updated).toEqual([{ id, p: expect.objectContaining({ category_id: 27 }), photo: 'Ramen.jpg' }]);
+    expect(swConfig(os).bills![b.id]!.id).toBe(id);
+    // Nothing more to set: left alone.
+    await run();
+    expect(sw.updated).toHaveLength(1);
+    // A photo Splitwise will not take: the category still goes, the photo shows in Not sent and is tried again.
+    sw.refusePhotos = true;
+    os.records.update<BillData>(b.id, { data: { receipt: { uri: 'file:///attachments/ramen2.jpg', name: 'Ramen', mime: 'image/jpeg' } } }, 'user');
+    await run();
+    expect(swConfig(os).failed?.[`photo:${b.id}`]?.what).toBe('Ramen: photo');
+    sw.refusePhotos = false;
+    await run();
+    expect(sw.updated.at(-1)!.photo).toBe('Ramen.jpg');
+    expect(swConfig(os).failed?.[`photo:${b.id}`]).toBeUndefined();
   });
 
   it('the first sync matches what Splitwise already has instead of doubling it', async () => {

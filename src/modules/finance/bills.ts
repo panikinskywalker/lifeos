@@ -60,6 +60,34 @@ export const BILL_CATEGORIES = [
   { value: 'other', label: 'Other' },
 ];
 
+/** A spend's category from its name (21 Dec): the shop or the thing, in English or Japanese; null when nothing in it says. */
+const BILL_CATEGORY_WORDS: Array<[RegExp, string]> = [
+  [/flight|airline|airways|\bindigo\b|air india/i, 'flights'],
+  [/\b(stay|hotel|hostel|airbnb|retreat|ryokan|inn|agoda|lodge|guest ?house)\b|ホテル|旅館/i, 'stays'],
+  [/\b(trains?|bus|taxi|cab|uber|metro|subway|shinkansen|jr|suica|pasmo|ferry|ropeway|rail)\b|電車|バス|タクシー/i, 'transport'],
+  [/\b(lawson|family ?mart|7-?eleven|seven|mcdonald'?s|starbucks|coffee|caf[eé]|ramen|sushi|burrito|restaurant|breakfast|lunch|dinner|food|snacks?|vending|chocolates?|choco|biscuits?|biski|beer|drinks?|bar|izakaya|udon|soba|curry|pizza|burger|kfc|bakery|matcha|tea)\b|ローソン|ファミリーマート|セブン|ラーメン|食堂|壱番屋|カフェ/i, 'food'],
+  [/\b(gucci|seiko|fossil|gloves|airpods|perfume|pokemon|bookoff|uniqlo|donki|don quijote|daiso|souvenirs?|shop|store|mall|clothes|shoes|watch|cards|jacket)\b|ドラッグ|キタムラ|ドン・キホーテ/i, 'shopping'],
+  [/\b(tickets?|shrine|temple|museum|park|onsen|tour|entry|admission|teamlab|disney|karaoke|castle|observatory|skytree|show)\b|神社|寺/i, 'fun'],
+];
+export const guessBillCategory = (title: string): string | null => BILL_CATEGORY_WORDS.find(([re]) => re.test(title))?.[1] ?? null;
+
+/**
+ * Every spend sorted by its name once (21 Dec, Rutvij: "set category for all
+ * spends"): a name that says what it is sets the category; the rest keep theirs.
+ * How many changed.
+ */
+export function sortBillCategories(os: LifeOSContext): number {
+  let n = 0;
+  for (const b of os.records.query<BillData>('bill', {}, { limit: 5000 })) {
+    if (b.data.kind !== 'spend') continue;
+    const c = guessBillCategory(b.title);
+    if (!c || c === b.data.category) continue;
+    os.records.update<BillData>(b.id, { data: { category: c } }, 'system');
+    n++;
+  }
+  return n;
+}
+
 const party = z.string();
 export const billType: ObjectDef<BillData> = {
   id: 'bill',

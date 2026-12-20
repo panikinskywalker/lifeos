@@ -2,7 +2,7 @@
   "expo": {
     "name": "LifeOS",
     "slug": "lifeos",
-    "version": "0.0.194",
+    "version": "0.0.195",
     "scheme": "lifeos",
     "orientation": "default",
     "icon": "./assets/icon.png",

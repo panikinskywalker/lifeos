@@ -824,6 +824,15 @@ kit's ring): the trip's spends by category, one person's share, or each
 person's share. Cost by day shows one category at a time (stays, on the road,
 food...), projected or spent.
 
+**Categories and photos on Splitwise** (21 Dec, Rutvij): a spend's name sets
+its category (the shop or the thing, English or Japanese; once for every spend,
+then for each that comes in from Splitwise). Each spend goes to Splitwise with
+its category; a new category or photo is set on the same expense there, never
+made again, and a photo Splitwise will not take shows in Not sent. Splitwise
+keeps each currency's totals apart (rupee spends, yen spends); LifeOS adds
+them in rupees. Cost by day says each one's share and what they paid at the
+till, and has the Every day calendar under it.
+
 **Splitwise's ways on a trip spend** (20 Dec, Rutvij): Paid by is one person,
 Several (each their part) or Each their own (the same each, nobody owes);
 splits are Equal, Shares, Exact, %, ± (equal parts plus or minus) or Just me;

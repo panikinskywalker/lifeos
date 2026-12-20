@@ -667,7 +667,72 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
           })}
         </Bleed>
       ) : null}
+      <EveryDay days={days} val={val} at={at} onDay={setSel} mode={mode} show={show} />
       <DaySpends trip={trip} day={day.day} names={names} show={show} />
+    </View>
+  );
+}
+
+/**
+ * Every day of the trip as a month calendar (21 Dec, the Money board's Every
+ * day): weeks from Monday, each day as deep as its cost (what Cost by day shows:
+ * projected or spent, one category or all), the most in lime; tap a day to see it.
+ */
+function EveryDay({ days, val, at, onDay, mode, show }: { days: DayCost[]; val: (x: DayCost) => number; at: number; onDay: (i: number) => void; mode: 'projected' | 'spent'; show: (n: number, c?: boolean) => string }) {
+  const t0 = today();
+  const max = Math.max(1, ...days.map(val));
+  const top = days.findIndex((x) => val(x) === max && max > 0.5);
+  const counted = mode === 'spent' ? days.filter((x) => x.day <= t0) : days;
+  const avg = counted.length ? counted.reduce((n, x) => n + val(x), 0) / counted.length : 0;
+  const lead = (dt(days[0]!.day).getDay() + 6) % 7;
+  const cells: Array<number | null> = [...Array<null>(lead).fill(null), ...days.map((_, i) => i)];
+  while (cells.length % 7) cells.push(null);
+  const fill = (v: number) => `rgba(215,245,92,${(0.08 + 0.4 * (v / max)).toFixed(2)})`;
+  // A day's amount in a cell: ₹16k, ₹4.6k, ₹480 (the ₹/¥ switch's sign).
+  const cellAmount = (v: number) => {
+    const full = show(v);
+    const n = Number(full.replace(/[^\d.]/g, ''));
+    const sym = full.replace(/[\d.,\s-]/g, '');
+    return n < 1000 ? full : `${sym}${n < 10000 ? Math.round(n / 100) / 10 : Math.round(n / 1000)}k`;
+  };
+  return (
+    <View style={{ gap: 10, paddingTop: 14, borderTopWidth: 1, borderTopColor: C.line }}>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
+        <Text style={{ flex: 1, color: C.white, fontSize: 16, lineHeight: 21, fontFamily: F.s }}>Every day</Text>
+        <Text style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${show(avg, true)} a day${mode === 'spent' ? ' so far' : ''}`}</Text>
+      </View>
+      <View style={{ flexDirection: 'row' }}>
+        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((w, i) => (
+          <Text key={i} style={{ flex: 1, textAlign: 'center', color: C.mid, fontSize: 11, lineHeight: 14, fontFamily: F.b }}>{w}</Text>
+        ))}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -2 }}>
+        {cells.map((i, k) => {
+          if (i == null) return <View key={`e${k}`} style={{ width: `${100 / 7}%`, height: 56 }} />;
+          const x = days[i]!;
+          const v = val(x);
+          const ahead = mode === 'spent' && x.day > t0;
+          const isTop = i === top;
+          return (
+            <View key={x.day} style={{ width: `${100 / 7}%`, height: 56, padding: 2 }}>
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: i === at }} accessibilityLabel={`${weekdayDay(x.day)}, ${show(v)}`} onPress={() => onDay(i)} style={{ flex: 1, justifyContent: 'space-between', paddingVertical: 5, paddingHorizontal: 4, borderRadius: 12, backgroundColor: ahead || v < 0.5 ? 'rgba(255,255,255,0.04)' : isTop ? C.lime : fill(v), borderWidth: i === at ? 2 : 0, borderColor: C.white }}>
+                <Text style={{ color: isTop ? INK62 : ahead ? MUTED : C.mid, fontSize: 11, lineHeight: 13, fontFamily: F.s }}>{String(dt(x.day).getDate())}</Text>
+                {!ahead && v >= 0.5 ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={{ color: isTop ? C.ink : C.white, fontSize: 11, lineHeight: 13, letterSpacing: -0.3, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{cellAmount(v)}</Text> : null}
+              </Pressable>
+            </View>
+          );
+        })}
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        {(['less', 'more', 'most'] as const).map((l) => (
+          <React.Fragment key={l}>
+            <View style={{ width: 12, height: 12, borderRadius: 4, backgroundColor: l === 'less' ? fill(0) : l === 'more' ? fill(max * 0.6) : C.lime }} />
+            <Text numberOfLines={1} style={{ flexShrink: l === 'most' ? 1 : 0, color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>{l === 'most' && top >= 0 ? `most · ${dayMonth(days[top]!.day)}, ${show(max, true)}` : l}</Text>
+          </React.Fragment>
+        ))}
+        <View style={{ flexGrow: 1 }} />
+        <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>Tap a day</Text>
+      </View>
     </View>
   );
 }
@@ -695,13 +760,14 @@ function DaySpends({ trip, day, names, show }: { trip: ObjectRecord<TripData>; d
         <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.r }}>Nothing logged that day. Spends and receipts you save show here, with who paid.</Text>
       ) : (
         <>
+          <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>Share: each one’s part of the day. Paid: what they paid at the till, for everyone.</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {d.people.map((x) => (
               <View key={x.party} style={{ flexDirection: 'row', alignItems: 'center', flexGrow: 1, flexBasis: '45%', gap: 8, minWidth: 0, paddingVertical: 8, paddingHorizontal: 10, backgroundColor: C.raised, borderRadius: 16 }}>
                 <Face name={n(x.party)} color={faceColor(parties, x.party)} size={26} font={9} />
                 <View style={{ flexShrink: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ color: C.white, fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{`${show(x.part)} ${x.party === 'me' ? 'yours' : 'theirs'}`}</Text>
-                  <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{x.paid > 0.005 ? `paid ${show(x.paid)}` : 'paid nothing'}</Text>
+                  <Text numberOfLines={1} style={{ color: C.white, fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{`${show(x.part)} share`}</Text>
+                  <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{x.paid > 0.005 ? `paid ${show(x.paid)} at the till` : 'paid nothing'}</Text>
                 </View>
               </View>
             ))}

@@ -17,7 +17,7 @@ export async function runSplitwiseSync(os: LifeOSContext): Promise<string> {
   try {
     const r = await syncSplitwise(os, new SplitwiseClient());
     const notSent = (r.billsFailed ?? 0) + (r.sharesFailed ?? 0);
-    const bits = [r.groupsMade && `${r.groupsMade} trip group${r.groupsMade === 1 ? '' : 's'} made`, r.addedToGroups && `${r.addedToGroups} added to groups`, r.pushed && `${r.pushed} sent`, r.billsSent && `${r.billsSent} trip expense${r.billsSent === 1 ? '' : 's'} sent`, notSent && `${notSent} not sent, see why in Splitwise`, r.removed && `${r.removed} removed`, r.paidThere && `${r.paidThere} payment${r.paidThere === 1 ? '' : 's'} recorded`, r.settledHere && `${r.settledHere} settled here`].filter(Boolean);
+    const bits = [r.groupsMade && `${r.groupsMade} trip group${r.groupsMade === 1 ? '' : 's'} made`, r.addedToGroups && `${r.addedToGroups} added to groups`, r.pushed && `${r.pushed} sent`, r.billsSent && `${r.billsSent} trip expense${r.billsSent === 1 ? '' : 's'} sent`, r.billsUpdated && `${r.billsUpdated} given a category or photo`, notSent && `${notSent} not sent, see why in Splitwise`, r.removed && `${r.removed} removed`, r.paidThere && `${r.paidThere} payment${r.paidThere === 1 ? '' : 's'} recorded`, r.settledHere && `${r.settledHere} settled here`].filter(Boolean);
     return bits.length ? `Splitwise: ${bits.join(' · ')}` : 'Splitwise is in step';
   } catch (e) {
     return e instanceof SplitwiseError && e.signedOut ? 'Splitwise signed you out. Sign in again.' : `Splitwise: ${(e as Error).message.slice(0, 80)}`;

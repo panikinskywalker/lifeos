@@ -7,6 +7,14 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.195 · 21 Dec 2026
+
+**Categories on every spend, and on Splitwise.** Each spend's name now sets its category (Lawson is Food, Gucci is Shopping, a Stay is Stay), once for every spend and then for each new one from Splitwise. Spends go to Splitwise with their category, and the ones already there get theirs on the next sync.
+
+**Photos reach Splitwise.** A photo added to a spend after it was sent now goes onto the same Splitwise expense. It's changed in place, never deleted and made again. A photo Splitwise won't take shows under Not sent and is tried again.
+
+**Cost by day says what it means.** Each person shows their share of the day and what they paid at the till, with one line saying which is which. Under it, the Every day calendar: each trip day as deep as its cost, the most in lime. Tap a day to see it.
+
 ## v0.0.194 · 20 Dec 2026
 
 **The spending wheel on Settle up.** What the trip spent on the kit's ring, by category, with a breakdown. Tap a person for their share and what they paid, or By person for everyone's share.

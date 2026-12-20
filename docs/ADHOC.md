@@ -5,6 +5,58 @@ through the list together and pick what to push at once (one build where a
 build is needed). Newest discussion first within each group. Keep this file
 current: add as we talk, move items out when they ship.
 
+## Plotline on the Travel board (asked 20 Dec, preparing)
+
+Rutvij asked for everything Plotline (iPhone, "Plot trips & places from posts", v1.3.5) does, on
+the Travel board, for one person. We build its features in the Noir kit, not its look, name or
+copy. Read from its App Store listing and screensdesign's screen library on 20 Dec.
+
+**What Plotline does, and where it lands here**
+
+| Plotline | LifeOS (personal) | Have now |
+|---|---|---|
+| Save from anywhere: share a Reel, TikTok, YouTube Short, Google Maps link or blog to the app; it pulls place, photos, details | Share → LifeOS on a link, screenshot or note files every place in it as a **saved place** (a Place, plus a Thing to do when a trip covers that city). Only the shared post goes to Claude, because Rutvij pressed share | Share sheet opens Dump (`app/_layout.tsx`); no place reading |
+| Each place keeps the creator's tip: what to order, why it matters, a link back to the video | Fields on the saved place: tip, what to order, source link, the post's photo | Place has name, pin, about |
+| Screenshot or pasted note: finds every place in it | Same, through the same reader | Receipt photo reader is the pattern |
+| Pending imports, "unplotted" spots | **To check**: places it could not pin wait there to fix | To check exists |
+| Fix any place's name, category or pin | Edit form on the place | Place edit exists |
+| Your map: saved spots by city, filter eat · brew · sip · vibe · explore · go, visited vs to-do | Saved places map and list by city, those six kinds as a closed list, Been / Want | Trip Map screen; Thing status idea · want · planned · done |
+| Collections by trip, city or theme; favourites; personal notes | Collections (a list Object or a tag; to decide), a favourite flag, notes | Notes on records |
+| Trips: new trip by destination and days, day cards, add day, move to day, unplotted tab, open route in Maps, weather per day | Drop a saved place on a trip day; the rest is Plan, Day and Map already | Plan, Day, stops, weather |
+| Save an itinerary seen in a post as a day-by-day plan | Share it; the reader makes the days with their places, offered, never added on its own | Copilot plans |
+| Auto plan from saves (where, how long, vibe) | Copilot builds days from saved places in that city | Copilot |
+| Sidequests: pick a city, swipe spots yes/no, get a route for a day or an evening | Swipe through a city's saved places, then a walking order on the map | none |
+| Ask Plotline: search by vibe ("cozy cafe to work from"), pinned with why it matched | Search saved places by vibe, from your saves only, with the reason | Trip search |
+| Filter by popularity and opening hours; Google ratings | Opening hours and rating on a place when read from Maps | none |
+| Wrapped: your travel year | A year card on Travel, kept on the phone | Travel home has year totals |
+
+**How Plotline does it** (from its privacy policy, terms, FAQ and blog, 20 Dec; its own words,
+not checked): the share sheet sends only the link to its servers; an unnamed scraping service
+fetches the post's caption, thumbnail and video data; Google Gemini (Claude as the fallback) names
+every place in it (3.85 a post on average), with the creator's tip; an unnamed maps service pins
+each one and adds hours, price, photos and rating; nine kinds (eat, brew, sip, explore, vibe, stay,
+shop, go, party). An Instagram account (@plotline.app) takes Reels by DM, because carousels carry no
+link. Places found also go into its shared database for everyone.
+
+**How LifeOS would do it, with no server:** Share → LifeOS gives the link; the phone fetches the
+post's public page for its caption (and the thumbnail); Claude names the places and the tip; the
+places module pins them; anything unsure goes to To check. Only that one post goes to Claude, on
+Rutvij's share. Still to test on a real Reel link: whether Instagram's public page or its embed
+page gives the caption without a login. If not, a screenshot of the Reel does the same job.
+
+**Left out because the app is personal:** trending and community tips (other people's saves),
+followers, public profiles, Plot Cred and Taste cards, collaborative live editing, the Instagram DM
+bot, onboarding quizzes and the paywall.
+
+**To decide before building**
+1. ~~Where saved places live~~ Rutvij, 20 Dec: every LifeOS trip is a Plotline trip, and a shared
+   Reel saves its place to Travel. So: a Place, filed into the trip whose city it is in (a Thing to
+   do there), else kept by city for a later trip.
+2. Collections: their own Object, or a tag on Places?
+3. Which comes first: share-to-save and the saved places map, then sidequests and vibe search?
+4. Reading a TikTok or Reel needs the post's caption and frames; the share sheet gives only the
+   link. Check what the link alone yields before promising "every place in the video".
+
 ## To fix on Wednesday 18 Nov
 
 - **Split a receipt reads nothing.** Every receipt photo is refused by the Claude API: the receipt
