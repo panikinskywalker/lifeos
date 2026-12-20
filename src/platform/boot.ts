@@ -1,7 +1,7 @@
 import { createLifeOS } from '@core/lifeos';
 import type { LifeOSContext } from '@core/registry/context';
 import { bus } from '@core/events/bus';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { setSwFileReader, swConfig, syncSplitwise, SplitwiseClient } from '@modules/finance/splitwise';
 import { File } from 'expo-file-system';
 import { sortBillCategories } from '@modules/finance/bills';
@@ -138,6 +138,12 @@ export async function bootLifeOS(): Promise<LifeOSContext> {
   bus.on('app.foreground', () => void syncSources(os));
   // A share or a Bill with a linked person made, changed, settled or deleted: Splitwise hears within seconds (docs/MODEL.md, Splitwise and settling up).
   let swTimer: ReturnType<typeof setTimeout> | null = null;
+  // Offline (21 Dec, Rutvij): while the last sync could not reach Splitwise, it is tried again every minute the app is
+  // open (and on every return to it), so what you added with no signal goes once you are back online.
+  const swRun = () => syncSplitwise(os, new SplitwiseClient()).catch(() => {});
+  setInterval(() => {
+    if (AppState.currentState === 'active' && swConfig(os).offline && !swConfig(os).signedOut) void swRun();
+  }, 60_000);
   // So does a trip's group: someone added to it, or a trip given one, makes or fills its Splitwise group.
   const swSoon = ({ entity }: { entity: { object: string; data: unknown } }) => {
     if (!['debt', 'bill', 'group', 'trip'].includes(entity.object) || Platform.OS === 'web') return;
@@ -148,7 +154,7 @@ export async function bootLifeOS(): Promise<LifeOSContext> {
     const tripish = entity.object === 'group' || entity.object === 'trip' || (entity.object === 'bill' && !!d.groupId);
     if (!tripish && !who.some((p) => c.people[p])) return;
     if (swTimer) clearTimeout(swTimer);
-    swTimer = setTimeout(() => void syncSplitwise(os, new SplitwiseClient()).catch(() => {}), 4000);
+    swTimer = setTimeout(() => void swRun(), 4000);
   };
   bus.on('entity.created', swSoon);
   bus.on('entity.updated', swSoon);

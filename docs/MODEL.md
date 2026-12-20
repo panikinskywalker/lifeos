@@ -824,6 +824,12 @@ kit's ring): the trip's spends by category, one person's share, or each
 person's share. Cost by day shows one category at a time (stays, on the road,
 food...), projected or spent.
 
+**Offline** (21 Dec, Rutvij): everything is saved on the phone first; what
+goes out waits for a signal. No internet is never a refusal: the Splitwise
+sync stops, keeps what it already sent, says offline in Udhari, and tries
+again every minute while the app is open and on every return to it. Dumps
+and questions wait the same way (filing retries; the outbox shows sending).
+
 **Categories and photos on Splitwise** (21 Dec, Rutvij): a spend's name sets
 its category (the shop or the thing, English or Japanese; once for every spend,
 then for each that comes in from Splitwise). Each spend goes to Splitwise with

@@ -6,7 +6,7 @@ import type { LifeOSContext } from '@core/registry/context';
 import { bus } from '@core/events/bus';
 import { crmModule } from '../crm';
 import { billBalanceWith, financeModule, makeBill, makePayment, type BillData } from '.';
-import { billSig, linkPerson, setSwConfig, swConfig, syncSplitwise, type SplitwiseClient, type SwExpense } from './splitwise';
+import { billSig, linkPerson, setSwConfig, SplitwiseError, swConfig, syncSplitwise, type SplitwiseClient, type SwExpense } from './splitwise';
 import type { DebtData } from './split';
 
 /**
@@ -25,6 +25,8 @@ class FakeSw {
   made: Array<Record<string, string | number | boolean | undefined>> = [];
   /** Descriptions Splitwise will refuse, as the real one does a bad expense. */
   refuse = new Set<string>();
+  /** The signal goes after this many expenses are made (no internet). */
+  downAfter = Infinity;
   async me() { return { id: ME, first_name: 'Sam' }; }
   async friends() { return [{ id: ANA, first_name: 'Ana', balance: [] }, { id: BEN, first_name: 'Ben', balance: [] }]; }
   async groups() { return [{ id: GROUP, name: 'Lisbon' }]; }
@@ -35,6 +37,7 @@ class FakeSw {
   photos: Record<string, string> = {};
   refusePhotos = false;
   async createExpense(p: Record<string, string | number | boolean | undefined>, receipt?: { uri: string; name: string; mime: string }) {
+    if (this.made.length >= this.downAfter) throw new SplitwiseError('You are offline', false, true);
     if (this.refuse.has(String(p.description))) throw new Error('Splitwise: Cost must be a positive number');
     if (receipt && this.refusePhotos) throw new Error('Splitwise: Receipt is invalid');
     if (receipt) this.photos[String(p.description)] = receipt.name;
@@ -138,6 +141,20 @@ describe('a trip’s Bills, kept in step with a Splitwise group', () => {
     await run();
     expect(sw.updated.at(-1)!.photo).toBe('Ramen.jpg');
     expect(swConfig(os).failed?.[`photo:${b.id}`]).toBeUndefined();
+  });
+
+  it('offline midway: what went is kept, nothing is marked refused, and the rest goes once back online, never twice (21 Dec)', async () => {
+    makeBill(os, 'Ramen', { amount: 1200, currency: 'JPY', date: '2026-12-20', split: { payers: { me: 1200 }, method: 'equal', shares: { me: 1, [ana]: 1 } }, groupId: group });
+    makeBill(os, 'Taxi', { amount: 800, currency: 'JPY', date: '2026-12-20', split: { payers: { me: 800 }, method: 'equal', shares: { me: 1, [ana]: 1 } }, groupId: group });
+    sw.downAfter = 1;
+    await expect(run()).rejects.toMatchObject({ offline: true });
+    expect(swConfig(os)).toMatchObject({ offline: true });
+    expect(Object.keys(swConfig(os).failed ?? {})).toHaveLength(0);
+    expect(Object.keys(swConfig(os).bills ?? {})).toHaveLength(1);
+    sw.downAfter = Infinity;
+    expect(await run()).toMatchObject({ billsSent: 1 });
+    expect(sw.made.map((p) => p.description).sort()).toEqual(['Ramen', 'Taxi']);
+    expect(swConfig(os).offline).toBe(false);
   });
 
   it('the first sync matches what Splitwise already has instead of doubling it', async () => {

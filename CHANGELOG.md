@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.197 · 21 Dec 2026
+
+**Works offline, syncs when you're back.** Everything you add is saved on the phone first, signal or not. Splitwise used to take no signal as Splitwise saying no, and those spends then waited for Try again. Now it waits. While you're offline, Udhari says so, and the app tries again every minute while it's open, and each time you come back to it. What went before the signal dropped is never sent twice.
+
 ## v0.0.196 · 21 Dec 2026
 
 **Receipt photos really reach Splitwise.** No photo had ever gone: the phone's network layer turned down the way the photo was packed. Photos now go as the file's bytes, and the ones waiting under Not sent go at the next sync.

@@ -90,7 +90,7 @@ export function UdhariHome(_: { ctx: LifeOSContext; params: Record<string, strin
   return (
     <View style={{ flex: 1, backgroundColor: t.c.bg.ground }}>
       <ScrollView contentContainerStyle={style}>
-        <ScreenHeader title="Udhari" subtitle={connected ? `In step with Splitwise${synced ? ` · ${synced}` : ''}` : 'From your shares in LifeOS'} onBack={back(router)} right={connected ? <IconButton icon="repeat" filled accessibilityLabel="Sync with Splitwise now" onPress={() => void sync()} /> : undefined} />
+        <ScreenHeader title="Udhari" subtitle={connected ? (c.offline ? 'Offline · syncs when you’re back online' : `In step with Splitwise${synced ? ` · ${synced}` : ''}`) : 'From your shares in LifeOS'} onBack={back(router)} right={connected ? <IconButton icon="repeat" filled accessibilityLabel="Sync with Splitwise now" onPress={() => void sync()} /> : undefined} />
 
         {/* Overall */}
         <View style={{ padding: 20, borderRadius: 32, backgroundColor: t.c.bg.tile, gap: 16 }}>

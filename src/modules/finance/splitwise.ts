@@ -56,6 +56,8 @@ export interface SwConfig {
   me?: { id: number; name: string };
   /** Splitwise said the session is gone: shares wait until you sign in again. */
   signedOut?: boolean;
+  /** The last sync could not reach Splitwise (no internet): everything waits and goes once you are back online. */
+  offline?: boolean;
   /** Person → their Splitwise friend, and when you linked them (only Debts made after go there). */
   people: Record<string, { sw: number; name: string; at: number }>;
   /** A LifeOS group (Turf Saturdays, a trip) → the Splitwise group its shares go to. */
@@ -117,7 +119,7 @@ export function forgetSplitwise(os: LifeOSContext): void {
 }
 
 export class SplitwiseError extends Error {
-  constructor(message: string, readonly signedOut = false) {
+  constructor(message: string, readonly signedOut = false, readonly offline = false) {
     super(message);
   }
 }
@@ -182,10 +184,19 @@ export class SplitwiseClient {
   // Called unbound, a browser's fetch throws "Illegal invocation": wrap it.
   constructor(private readonly fetchImpl: typeof fetch = (input, init) => fetch(input, init)) {}
 
+  /** A request that never got an answer (no internet, no signal) is offline, not a refusal: the sync stops and tries again later. */
+  private async go(url: string, init: RequestInit): Promise<Response> {
+    try {
+      return await this.fetchImpl(url, init);
+    } catch {
+      throw new SplitwiseError('You are offline', false, true);
+    }
+  }
+
   /** The page's CSRF token, which Splitwise wants on every write made with a session. */
   private async token(): Promise<string> {
     if (this.csrf) return this.csrf;
-    const r = await this.fetchImpl(SPLITWISE, { headers: { Accept: 'text/html' } });
+    const r = await this.go(SPLITWISE, { headers: { Accept: 'text/html' } });
     const html = await r.text();
     const m = /name=["']csrf-token["'][^>]*content=["']([^"']+)["']/.exec(html) ?? /content=["']([^"']+)["'][^>]*name=["']csrf-token["']/.exec(html);
     if (!m) throw new SplitwiseError('Splitwise signed you out', true);
@@ -204,15 +215,15 @@ export class SplitwiseClient {
         // A receipt photo goes as a file in a multipart form; fetch sets its Content-Type with the boundary.
         const form = new FormData();
         for (const [k, v] of Object.entries(params)) if (v !== undefined) form.append(k, String(v));
-        const read = readBytes;
-        form.append('receipt', (read ? { name: file.name, type: file.mime, bytes: () => read(file.uri) } : { uri: file.uri, name: file.name, type: file.mime }) as unknown as Blob);
+        const bytes = readBytes ? await readBytes(file.uri) : null;
+        form.append('receipt', (bytes ? { name: file.name, type: file.mime, bytes: async () => bytes } : { uri: file.uri, name: file.name, type: file.mime }) as unknown as Blob);
         body = form;
       } else {
         headers['Content-Type'] = 'application/x-www-form-urlencoded';
         body = enc(params);
       }
     } else if (Object.keys(params).length) url += `?${enc(params)}`;
-    const r = await this.fetchImpl(url, { method: post ? 'POST' : 'GET', headers, body });
+    const r = await this.go(url, { method: post ? 'POST' : 'GET', headers, body });
     // A stale token: read it again once.
     if (post && !retried && (r.status === 403 || r.status === 422)) {
       this.csrf = null;
@@ -478,9 +489,15 @@ function looseBill(e: SwExpense, meId: number, people: SwConfig['people'], rates
  * both already have is matched, never doubled; expenses added on Splitwise
  * come in as Bills. A Bill with someone not linked waits until they are.
  */
+/** Signed out or offline: the sync stops (what it did so far is kept) and nothing is marked refused. */
+const stops = (e: unknown) => e instanceof SplitwiseError && (e.signedOut || e.offline);
+/** For calls whose refusal does not matter (a delete of what is already gone): a sign-out or no internet still stops the sync. */
+const quiet = (e: unknown) => {
+  if (stops(e)) throw e;
+};
 /** Splitwise refused this one (not a sign-out): note it and carry on with the rest. A sign-out still stops the sync. */
 function refused(e: unknown, failed: NonNullable<SwConfig['failed']>, key: string, what: string, sig: string, now: number): void {
-  if (e instanceof SplitwiseError && e.signedOut) throw e;
+  if (stops(e)) throw e;
   failed[key] = { what: what.slice(0, 100), error: (e as Error).message.replace(/^Splitwise: /, '').slice(0, 200), sig, at: now };
 }
 /** Try again everything Splitwise refused (Udhari's Try again). */
@@ -629,14 +646,14 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
     try {
       if (photo)
         await sw.updateExpense(prev.id, p, photo).catch((e: unknown) => {
-          if (e instanceof SplitwiseError && e.signedOut) throw e;
+          if (stops(e)) throw e;
           look = photoRefused(b, e);
           return sw.updateExpense(prev.id, p);
         });
       else await sw.updateExpense(prev.id, p);
     } catch (e) {
       // Not changed there this time: tried again next sync.
-      if (e instanceof SplitwiseError && e.signedOut) throw e;
+      if (stops(e)) throw e;
       return;
     }
     if (look === billLook(b)) delete failed[`photo:${b.id}`];
@@ -661,7 +678,7 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
       // A photo Splitwise or the phone will not take (gone from the phone, too big) never holds the share up: it goes without, and says so.
       id = photo
         ? await sw.createExpense(p, photo).catch((e: unknown) => {
-            if (e instanceof SplitwiseError && e.signedOut) throw e;
+            if (stops(e)) throw e;
             look = photoRefused(b, e);
             return sw.createExpense(p);
           })
@@ -672,7 +689,7 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
       return;
     }
     // The new one is made first, so a refusal never leaves Splitwise without either.
-    if (prev) await sw.deleteExpense(prev.id).catch(() => {});
+    if (prev) await sw.deleteExpense(prev.id).catch(quiet);
     delete failed[b.id];
     if (look === billLook(b)) delete failed[`photo:${b.id}`];
     bills[b.id] = { id, sig, look };
@@ -690,7 +707,7 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
       for (const [b, v] of sentLoose) {
         for (const e of loose) {
           if (e.id === v.id || tracked.has(e.id) || e.description !== b.title.slice(0, 100) || !sameExpense(b, e)) continue;
-          await sw.deleteExpense(e.id).catch(() => {});
+          await sw.deleteExpense(e.id).catch(quiet);
           e.deleted_at = new Date(now).toISOString();
           result.removed++;
         }
@@ -698,117 +715,123 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
     }
     dupesCleaned = true;
   }
-  for (const [groupId, swGroup] of Object.entries(c.groups)) {
-    if (!swGroup) continue;
-    const local = billsOf(os, { groupId });
-    const first = !seen.has(groupId);
-    let theirs: SwExpense[];
-    try {
-      // A whole read the first time, and once more for groups linked before payments read earlier came in (27 Nov).
-      theirs = await sw.groupExpenses(swGroup, first || !preLink.has(groupId) ? undefined : c.billsReadAt ? c.billsReadAt - 60_000 : undefined);
-      delete failed[`group:${groupId}`];
-    } catch (e) {
-      // A group Splitwise will not read (deleted there, or you left it): the other groups still sync.
-      refused(e, failed, `group:${groupId}`, os.records.get(groupId)?.title ?? 'A group', '', now);
-      continue;
-    }
-    const used = new Set<number>();
-    const toSend: Array<ObjectRecord<BillData>> = [];
-    const toTouch: Array<ObjectRecord<BillData>> = [];
-    // Out: new and changed Bills.
-    for (const b of local) {
-      const sig = billSig(b);
-      let prev: (typeof bills)[string] | undefined = bills[b.id];
-      // The first sync after the group is mapped: a Bill sent between you before (outside the group) moves into it, never doubled.
-      if (prev && first && !theirs.some((e) => e.id === prev!.id)) {
-        await sw.deleteExpense(prev.id).catch(() => {});
-        tracked.delete(prev.id);
-        delete bills[b.id];
-        prev = undefined;
-      }
-      if (prev && prev.part) continue;
-      if (prev && prev.sig === sig) {
-        // A Bill that came in from Splitwise is a friend's entry there: never touched.
-        if (prev.look !== billLook(b) && !b.data.sourceKey?.startsWith('splitwise:')) toTouch.push(b);
+  try {
+    for (const [groupId, swGroup] of Object.entries(c.groups)) {
+      if (!swGroup) continue;
+      const local = billsOf(os, { groupId });
+      const first = !seen.has(groupId);
+      let theirs: SwExpense[];
+      try {
+        // A whole read the first time, and once more for groups linked before payments read earlier came in (27 Nov).
+        theirs = await sw.groupExpenses(swGroup, first || !preLink.has(groupId) ? undefined : c.billsReadAt ? c.billsReadAt - 60_000 : undefined);
+        delete failed[`group:${groupId}`];
+      } catch (e) {
+        // A group Splitwise will not read (deleted there, or you left it): the other groups still sync.
+        refused(e, failed, `group:${groupId}`, os.records.get(groupId)?.title ?? 'A group', '', now);
         continue;
       }
-      if (!prev && first) {
-        const twin = twinOf(b, theirs.filter((e) => !e.deleted_at && !used.has(e.id) && !tracked.has(e.id)), me.id, c.people, groupId);
-        if (twin) {
-          used.add(twin.id);
-          bills[b.id] = { id: twin.id, sig, look: billLook(b) };
-          tracked.add(twin.id);
-          ours.add(twin.id);
-          result.billsMatched!++;
+      const used = new Set<number>();
+      const toSend: Array<ObjectRecord<BillData>> = [];
+      const toTouch: Array<ObjectRecord<BillData>> = [];
+      // Out: new and changed Bills.
+      for (const b of local) {
+        const sig = billSig(b);
+        let prev: (typeof bills)[string] | undefined = bills[b.id];
+        // The first sync after the group is mapped: a Bill sent between you before (outside the group) moves into it, never doubled.
+        if (prev && first && !theirs.some((e) => e.id === prev!.id)) {
+          await sw.deleteExpense(prev.id).catch(quiet);
+          tracked.delete(prev.id);
+          delete bills[b.id];
+          prev = undefined;
+        }
+        if (prev && prev.part) continue;
+        if (prev && prev.sig === sig) {
+          // A Bill that came in from Splitwise is a friend's entry there: never touched.
+          if (prev.look !== billLook(b) && !b.data.sourceKey?.startsWith('splitwise:')) toTouch.push(b);
           continue;
         }
-      }
-      toSend.push(b);
-    }
-    // The first time: one expense there that is several Bills here (the same days, adding up to it) is the same money, not missing.
-    if (first) {
-      for (const e of theirs) {
-        if (e.deleted_at || used.has(e.id) || tracked.has(e.id)) continue;
-        const parts = partsOf(e, toSend.filter((b) => !bills[b.id]));
-        if (!parts) continue;
-        used.add(e.id);
-        tracked.add(e.id);
-        ours.add(e.id);
-        for (const b of parts) bills[b.id] = { id: e.id, sig: billSig(b), part: true };
-        result.billsMatched! += parts.length;
-      }
-    }
-    // What is missing there goes there.
-    for (const b of toSend) if (!bills[b.id]?.part) await send(b, swGroup);
-    for (const b of toTouch) await touch(b, swGroup);
-    // In: expenses added (or deleted) on Splitwise.
-    const trip = os.registry.objects.has('trip') ? os.records.query<{ localCurrency?: string; fxRate?: number }>('trip', { filter: { and: [{ field: 'data.groupId', op: 'eq', value: groupId }] } }, { limit: 1 })[0] : undefined;
-    for (const e of theirs) {
-      const mineAll = Object.entries(bills).filter(([, v]) => v.id === e.id).map(([id]) => id);
-      const mine = mineAll[0];
-      if (e.deleted_at) {
-        for (const id of mineAll) {
-          os.records.delete(id, 'system');
-          delete bills[id];
+        if (!prev && first) {
+          const twin = twinOf(b, theirs.filter((e) => !e.deleted_at && !used.has(e.id) && !tracked.has(e.id)), me.id, c.people, groupId);
+          if (twin) {
+            used.add(twin.id);
+            bills[b.id] = { id: twin.id, sig, look: billLook(b) };
+            tracked.add(twin.id);
+            ours.add(twin.id);
+            result.billsMatched!++;
+            continue;
+          }
         }
-        continue;
+        toSend.push(b);
       }
-      if (mine || used.has(e.id)) continue;
-      // Seen before the group was linked: only a payment comes in, and only if it did not settle shares here back then.
-      if (ours.has(e.id) && (!e.payment || settledBack(os, e, me.id))) continue;
-      const data = billFromExpense(e, me.id, c.people, groupId, trip ? { id: trip.id, localCurrency: trip.data.localCurrency, fxRate: trip.data.fxRate } : null);
-      if (!data) continue;
-      const b = os.records.create<BillData>({ object: 'bill', title: e.description || 'A Splitwise expense', data: { ...data, ...(e.payment ? {} : { category: guessBillCategory(e.description ?? '') ?? undefined }), sourceKey: `splitwise:${e.id}` } as BillData }, 'system');
-      bills[b.id] = { id: e.id, sig: billSig(b), look: billLook(b) };
-      ours.add(e.id);
-      result.billsIn!++;
-    }
-    // Once (27 Nov): the first link paired only within three days, so a Bill here and its twin there (Parth's flight, 8 Nov and 23 Aug) were each added to the other side. Pair them now.
-    preLink.add(groupId);
-    if (first) paired.add(groupId);
-    else if (!paired.has(groupId)) {
-      const all = await sw.groupExpenses(swGroup).catch(() => theirs);
-      const here = billsOf(os, { groupId });
-      // Bills that came in from Splitwise (marked since 27 Nov; before, the ones without a trip's key).
-      const cameIn = here.filter((x) => bills[x.id] && (!x.data.sourceKey || x.data.sourceKey.startsWith('splitwise:')));
-      for (const a of here) {
-        if (!bills[a.id] || !a.data.sourceKey || a.data.sourceKey.startsWith('splitwise:') || bills[a.id]!.part) continue;
-        const sentId = bills[a.id]!.id;
-        const sent = all.find((e) => e.id === sentId);
-        // Only a copy LifeOS made (its own name) is deleted; a friend's entry is never touched.
-        if (!sent || sent.description !== a.title.slice(0, 100)) continue;
-        const twinBill = cameIn.filter((x) => bills[x.id] && bills[x.id]!.id !== sentId).map((x) => ({ x, e: all.find((e) => e.id === bills[x.id]!.id) })).find(({ x, e }) => e && !e.deleted_at && x.id !== a.id && twinOf(a, [e], me.id, c.people, groupId))?.x;
-        if (!twinBill) continue;
-        await sw.deleteExpense(sentId).catch(() => {});
-        bills[a.id] = { id: bills[twinBill.id]!.id, sig: billSig(a) };
-        delete bills[twinBill.id];
-        os.records.delete(twinBill.id, 'system');
-        cameIn.splice(cameIn.indexOf(twinBill), 1);
-        result.removed++;
+      // The first time: one expense there that is several Bills here (the same days, adding up to it) is the same money, not missing.
+      if (first) {
+        for (const e of theirs) {
+          if (e.deleted_at || used.has(e.id) || tracked.has(e.id)) continue;
+          const parts = partsOf(e, toSend.filter((b) => !bills[b.id]));
+          if (!parts) continue;
+          used.add(e.id);
+          tracked.add(e.id);
+          ours.add(e.id);
+          for (const b of parts) bills[b.id] = { id: e.id, sig: billSig(b), part: true };
+          result.billsMatched! += parts.length;
+        }
       }
-      paired.add(groupId);
+      // What is missing there goes there.
+      for (const b of toSend) if (!bills[b.id]?.part) await send(b, swGroup);
+      for (const b of toTouch) await touch(b, swGroup);
+      // In: expenses added (or deleted) on Splitwise.
+      const trip = os.registry.objects.has('trip') ? os.records.query<{ localCurrency?: string; fxRate?: number }>('trip', { filter: { and: [{ field: 'data.groupId', op: 'eq', value: groupId }] } }, { limit: 1 })[0] : undefined;
+      for (const e of theirs) {
+        const mineAll = Object.entries(bills).filter(([, v]) => v.id === e.id).map(([id]) => id);
+        const mine = mineAll[0];
+        if (e.deleted_at) {
+          for (const id of mineAll) {
+            os.records.delete(id, 'system');
+            delete bills[id];
+          }
+          continue;
+        }
+        if (mine || used.has(e.id)) continue;
+        // Seen before the group was linked: only a payment comes in, and only if it did not settle shares here back then.
+        if (ours.has(e.id) && (!e.payment || settledBack(os, e, me.id))) continue;
+        const data = billFromExpense(e, me.id, c.people, groupId, trip ? { id: trip.id, localCurrency: trip.data.localCurrency, fxRate: trip.data.fxRate } : null);
+        if (!data) continue;
+        const b = os.records.create<BillData>({ object: 'bill', title: e.description || 'A Splitwise expense', data: { ...data, ...(e.payment ? {} : { category: guessBillCategory(e.description ?? '') ?? undefined }), sourceKey: `splitwise:${e.id}` } as BillData }, 'system');
+        bills[b.id] = { id: e.id, sig: billSig(b), look: billLook(b) };
+        ours.add(e.id);
+        result.billsIn!++;
+      }
+      // Once (27 Nov): the first link paired only within three days, so a Bill here and its twin there (Parth's flight, 8 Nov and 23 Aug) were each added to the other side. Pair them now.
+      preLink.add(groupId);
+      if (first) paired.add(groupId);
+      else if (!paired.has(groupId)) {
+        const all = await sw.groupExpenses(swGroup).catch((e: unknown) => (quiet(e), theirs));
+        const here = billsOf(os, { groupId });
+        // Bills that came in from Splitwise (marked since 27 Nov; before, the ones without a trip's key).
+        const cameIn = here.filter((x) => bills[x.id] && (!x.data.sourceKey || x.data.sourceKey.startsWith('splitwise:')));
+        for (const a of here) {
+          if (!bills[a.id] || !a.data.sourceKey || a.data.sourceKey.startsWith('splitwise:') || bills[a.id]!.part) continue;
+          const sentId = bills[a.id]!.id;
+          const sent = all.find((e) => e.id === sentId);
+          // Only a copy LifeOS made (its own name) is deleted; a friend's entry is never touched.
+          if (!sent || sent.description !== a.title.slice(0, 100)) continue;
+          const twinBill = cameIn.filter((x) => bills[x.id] && bills[x.id]!.id !== sentId).map((x) => ({ x, e: all.find((e) => e.id === bills[x.id]!.id) })).find(({ x, e }) => e && !e.deleted_at && x.id !== a.id && twinOf(a, [e], me.id, c.people, groupId))?.x;
+          if (!twinBill) continue;
+          await sw.deleteExpense(sentId).catch(quiet);
+          bills[a.id] = { id: bills[twinBill.id]!.id, sig: billSig(a) };
+          delete bills[twinBill.id];
+          os.records.delete(twinBill.id, 'system');
+          cameIn.splice(cameIn.indexOf(twinBill), 1);
+          result.removed++;
+        }
+        paired.add(groupId);
+      }
+      seen.add(groupId);
     }
-    seen.add(groupId);
+  } catch (e) {
+    // Stopped midway (offline, signed out): what went there already is kept, so the next sync never sends it twice.
+    setSwConfig(os, { bills });
+    throw e;
   }
   // Any other Bill you are in (a trip or a group not mapped, a payback) with only linked people, made after the last of them was linked: an expense between you.
   // One between two others is not yours to send outside a group (Splitwise refuses it): it waits for its group to be mapped.
@@ -833,7 +856,7 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
       delete bills[billId];
       continue;
     }
-    await sw.deleteExpense(v.id).catch(() => {});
+    await sw.deleteExpense(v.id).catch(quiet);
     delete bills[billId];
     result.removed++;
   }
@@ -878,6 +901,7 @@ export function syncSplitwise(os: LifeOSContext, sw: SplitwiseClient, now = Date
 async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Promise<SyncResult> {
   const result: SyncResult = { pushed: 0, removed: 0, paidThere: 0, settledHere: 0 };
   let c = swConfig(os);
+  let keepSoFar: (() => void) | null = null;
   try {
     const user = await sw.me();
     const me = { id: user.id, name: friendName(user) };
@@ -887,12 +911,13 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
       const f = friends.find((x) => x.id === link.sw);
       if (f) balances[personId] = Math.round(inr(f.balance) * 100) / 100;
     }
-    c = setSwConfig(os, { me, signedOut: false, balances, friends: friends.map(friendRow), swGroups: groups });
+    c = setSwConfig(os, { me, signedOut: false, offline: false, balances, friends: friends.map(friendRow), swGroups: groups });
     const pushed = { ...c.pushed };
     const amounts = { ...(c.amounts ?? {}) };
     const sent = new Set(c.sent);
     const ours = new Set(c.ours);
     const failed = { ...(c.failed ?? {}) };
+    keepSoFar = () => setSwConfig(os, { pushed, amounts, sent: [...sent], ours: [...ours].slice(-2000), failed });
 
     // 0. A trip's people: those on Splitwise linked, the trip's group made there, everyone in it.
     const tg = await syncTripGroups(os, sw, c, me, friends, groups, failed, result, now);
@@ -922,7 +947,7 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
         }
         delete failed[d.id];
         // The new one is made first, so a refusal never leaves Splitwise without either.
-        if (pushed[d.id]) await sw.deleteExpense(pushed[d.id]!).catch(() => {});
+        if (pushed[d.id]) await sw.deleteExpense(pushed[d.id]!).catch(quiet);
         pushed[d.id] = id;
         amounts[d.id] = d.data.amount;
         ours.add(id);
@@ -933,7 +958,7 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
     // 2. A share deleted here (or undone) goes there too.
     for (const [debtId, expenseId] of Object.entries(pushed)) {
       if (os.records.get(debtId)) continue;
-      await sw.deleteExpense(expenseId).catch(() => {});
+      await sw.deleteExpense(expenseId).catch(quiet);
       delete pushed[debtId];
       delete amounts[debtId];
       result.removed++;
@@ -943,7 +968,7 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
     const paidFor = { ...(c.paidFor ?? {}) };
     for (const [expenseId, ids] of Object.entries(paidFor)) {
       if (ids.every((id) => os.records.get<DebtData>(id)?.status === 'settled')) continue;
-      await sw.deleteExpense(Number(expenseId)).catch(() => {});
+      await sw.deleteExpense(Number(expenseId)).catch(quiet);
       for (const id of ids) sent.delete(id);
       delete paidFor[expenseId];
       result.removed++;
@@ -1069,7 +1094,7 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
     for (const key of Object.keys(failed)) if (!key.includes(':') && !os.records.get(key)) delete failed[key];
     // What moved changes what Splitwise says: read the balances again.
     if (result.pushed || result.removed || result.paidThere || result.billsSent || result.billsIn) {
-      const after = await sw.friends().catch(() => null);
+      const after = await sw.friends().catch((e: unknown) => (quiet(e), null));
       if (after) {
         const balances: Record<string, number> = {};
         for (const [personId, link] of Object.entries(c.people)) {
@@ -1083,7 +1108,9 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
     setSwConfig(os, { pushed, amounts, sent: [...sent], ours: [...ours].slice(-2000), lastSync: now, ...billState, failed, paidFor, toSend: (swConfig(os).toSend ?? []).filter((q) => !sentQueue.has(q.debtId)) });
     return result;
   } catch (e) {
+    keepSoFar?.();
     if (e instanceof SplitwiseError && e.signedOut) setSwConfig(os, { signedOut: true });
+    if (e instanceof SplitwiseError && e.offline) setSwConfig(os, { offline: true });
     throw e;
   }
 }

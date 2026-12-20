@@ -20,6 +20,7 @@ export async function runSplitwiseSync(os: LifeOSContext): Promise<string> {
     const bits = [r.groupsMade && `${r.groupsMade} trip group${r.groupsMade === 1 ? '' : 's'} made`, r.addedToGroups && `${r.addedToGroups} added to groups`, r.pushed && `${r.pushed} sent`, r.billsSent && `${r.billsSent} trip expense${r.billsSent === 1 ? '' : 's'} sent`, r.billsUpdated && `${r.billsUpdated} given a category or photo`, notSent && `${notSent} not sent, see why in Splitwise`, r.removed && `${r.removed} removed`, r.paidThere && `${r.paidThere} payment${r.paidThere === 1 ? '' : 's'} recorded`, r.settledHere && `${r.settledHere} settled here`].filter(Boolean);
     return bits.length ? `Splitwise: ${bits.join(' · ')}` : 'Splitwise is in step';
   } catch (e) {
+    if (e instanceof SplitwiseError && e.offline) return "You're offline. It all goes to Splitwise once you're back online.";
     return e instanceof SplitwiseError && e.signedOut ? 'Splitwise signed you out. Sign in again.' : `Splitwise: ${(e as Error).message.slice(0, 80)}`;
   }
 }
@@ -107,7 +108,7 @@ export function SplitwiseScreen(_: { ctx: LifeOSContext; params: Record<string, 
           </View>
         ) : (
           <>
-            <InstrumentCard title="SPLITWISE · LIVE" value={money(owedToYou)} caption="to you" status={busy ? 'syncing' : 'live'} footer={{ label: c.lastSync ? `you owe ${money(youOwe)} · synced ${new Date(c.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : `you owe ${money(youOwe)}`, value: c.me!.name, good: true }} />
+            <InstrumentCard title="SPLITWISE · LIVE" value={money(owedToYou)} caption="to you" status={busy ? 'syncing' : 'live'} footer={{ label: c.offline ? `you owe ${money(youOwe)} · offline, syncs when you're back online` : c.lastSync ? `you owe ${money(youOwe)} · synced ${new Date(c.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : `you owe ${money(youOwe)}`, value: c.me!.name, good: true }} />
             {owedToYou + youOwe > 0 ? <StackedBar parts={[{ value: owedToYou, color: blocks.lime, label: 'owed to you' }, { value: youOwe, color: t.c.alert.coralText, label: 'you owe' }]} /> : null}
             {c.friends.length ? <ArcTicks share={Object.keys(c.people).length / c.friends.length} value={`${Object.keys(c.people).length} of ${c.friends.length}`} label="People linked" period="only linked people sync" color={blocks.lime} /> : null}
 
