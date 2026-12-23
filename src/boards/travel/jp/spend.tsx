@@ -10,7 +10,7 @@ import type { LifeOSContext } from '@core/registry/context';
 import { owedOf, splitProblem, type Party, type SplitSpec } from '@core/money/split';
 import { useLive } from '@ui/hooks';
 import { useToast } from '@ui/kit';
-import { BILL_CATEGORIES, makeBill, PAID_WITH, type BillData, type PaidWith } from '@modules/finance';
+import { BILL_CATEGORIES, makeBill, PAID_WITH, startCategory, type BillData, type PaidWith } from '@modules/finance';
 import { rateFor, tripParties, type TripData } from '@modules/travel';
 import { Anim } from './kit';
 import { C, money, symOf, TripHeader, tripRoutes, goTrip } from './shell';
@@ -125,7 +125,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
   const editSeveral = !!edit && !editOwn && Object.keys(edit.data.split.payers).length > 1;
   const [amt, setAmt] = useState(edit ? String(editOwn ? Object.values(edit.data.split.payers)[0] : edit.data.amount) : params.amount && Number(params.amount) > 0 ? String(Number(params.amount)) : '');
   const [cur, setCur] = useState(edit?.data.currency ?? local);
-  const [cat, setCat] = useState(edit?.data.category ?? 'food');
+  const [picked, setCat] = useState<string | null>(edit ? edit.data.category ?? 'other' : null);
   // Several paid (19 Dec): one bill, paid by more than one person, each their part, typed on the keypad.
   const [payer, setPayer] = useState<Party>(editSeveral ? SEVERAL : edit ? Object.keys(edit.data.split.payers)[0] ?? 'me' : 'me');
   const [paid, setPaid] = useState<Record<Party, string>>(() => (editSeveral ? Object.fromEntries(Object.entries(edit!.data.split.payers).map(([p, v]) => [p, String(v)])) : {}));
@@ -141,6 +141,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
   const [focus, setFocus] = useState<'total' | Party>('total');
   const several = payer === SEVERAL;
   const [what, setWhat] = useState(edit?.title ?? '');
+  const cat = picked ?? startCategory(what);
   const [paidWith, setPaidWith] = useState<PaidWith | undefined>(edit?.data.paidWith);
   const [error, setError] = useState<string | null>(null);
   // Each their own: the amount is each person's; the Bill is all of them together.

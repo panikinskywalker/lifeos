@@ -13,7 +13,7 @@ import { useLive } from '@ui/hooks';
 import { RingBadges, useToast } from '@ui/kit';
 import { blocks } from '@ui/theme/tokens';
 import { BILL_CATEGORIES, makeBill, type BillData } from '@modules/finance';
-import { billInrOf, spendTotals, tripCsv, byCategory, checkIc, closeIcGap, IC_GAP, icCard, topUpIc, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, dayBudgetOf, dayMoney, daySpend, dayStands, lookThrough, spendRows, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
+import { billInrOf, spendTotals, tripCsv, byCategory, checkIc, closeIcGap, IC_GAP, icCard, topUpIc, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, dayBudgetOf, dayMoney, daySpend, dayStands, lookThrough, paidBackBy, spendRows, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
 import { Anim, bgImage, MONO, TopTabs } from './jp/kit';
 import { arrange, FLOW, flowOf, type SpendSort } from './flow';
 import { PeopleTable } from './jp/spends';
@@ -573,7 +573,8 @@ function DayCard({ trip, ctx, toast, who, whoName, show }: { trip: ObjectRecord<
         ) : (
           <Text style={{ color: C.white, fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'], fontFamily: F.s }}><Text style={{ color: PINK, fontFamily: F.b }}>{`${show(cap.before + cap.toPay - cap.cap)} over`}</Text>{` the ${show(cap.cap, true)} cap already, before ${d.started ? 'today' : 'you leave'}`}</Text>
         )}
-        {cap ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${show(cap.before, true)} spent before ${d.started ? 'today' : 'the trip'}${cap.toPay > 0.5 ? `, ${show(cap.toPay, true)} still to pay on bookings` : ''}. Stays and flights are not in the day.`}</Text> : null}
+        {cap ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${show(cap.before, true)} spent before ${d.started ? 'today' : 'the trip'}${cap.toPay > 0.5 ? `, ${show(cap.toPay, true)} still to pay on bookings` : ''}. Food, trains and tickets come out of the day; stays and flights don’t.`}</Text> : null}
+        {cap && cap.perDay > 0 && cap.plans > 0.5 ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{(() => { const rest = cap.perDay - cap.plans / d.daysLeft; return `Trains and plans ahead need about ${show(cap.plans, true)} of it${rest > 0 ? `, so ${show(rest)} a day for everything else` : ', more than the days can take'}.`; })()}</Text> : null}
       </View>
     </View>
   );
@@ -587,7 +588,7 @@ function WhoSpent({ trip, names, show }: { trip: ObjectRecord<TripData>; names: 
   const [span, setSpan] = useState<'trip' | 'day'>('trip');
   const d = useLive((os) => {
     const t = os.records.get<TripData>(trip.id) ?? trip;
-    return { rows: spendRows(os, t), net: tripBalances(os, t).net };
+    return { rows: spendRows(os, t), net: tripBalances(os, t).net, back: paidBackBy(os, t) };
   }, [trip.id, trip.version]);
   if (!d.rows.length) return null;
   const day = away && span === 'day' ? t0 : undefined;
@@ -596,7 +597,7 @@ function WhoSpent({ trip, names, show }: { trip: ObjectRecord<TripData>; names: 
     <View style={card}>
       <CardHead title="Who spent, who paid" sub="Tap a name for their spends" right={<PillButton label="All spends" h={34} onPress={() => router.push(tripRoutes.spends(trip.id, { day }))} />} />
       {away ? <Seg options={[{ value: 'trip', label: 'Whole trip' }, { value: 'day', label: 'Today' }]} value={span} onChange={setSpan} bg={C.raised} /> : null}
-      <PeopleTable people={lookThrough(d.rows, { day }).people} parties={parties} faces={parties} n={(p) => names[p] ?? 'Someone'} show={show} onPick={(p) => router.push(tripRoutes.spends(trip.id, { who: p, day }))} net={day ? null : d.net} />
+      <PeopleTable people={lookThrough(d.rows, { day }).people} parties={parties} faces={parties} n={(p) => names[p] ?? 'Someone'} show={show} onPick={(p) => router.push(tripRoutes.spends(trip.id, { who: p, day }))} net={day ? null : d.net} back={d.back} />
     </View>
   );
 }

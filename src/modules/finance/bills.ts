@@ -62,6 +62,8 @@ export const BILL_CATEGORIES = [
 
 /** A spend's category from its name (21 Dec): the shop or the thing, in English or Japanese; null when nothing in it says. */
 const BILL_CATEGORY_WORDS: Array<[RegExp, string]> = [
+  [/\b(lockers?|luggage)\b/i, 'other'],
+  [/\bcharms?\b/i, 'shopping'],
   [/flight|airline|airways|\bindigo\b|air india/i, 'flights'],
   [/\b(stay|hotel|hostel|airbnb|retreat|ryokan|inn|agoda|lodge|guest ?house)\b|ホテル|旅館/i, 'stays'],
   [/\b(trains?|bus|taxi|cab|uber|metro|subway|shinkansen|jr|suica|pasmo|ferry|ropeway|rail)\b|電車|バス|タクシー/i, 'transport'],
@@ -71,17 +73,21 @@ const BILL_CATEGORY_WORDS: Array<[RegExp, string]> = [
 ];
 export const guessBillCategory = (title: string): string | null => BILL_CATEGORY_WORDS.find(([re]) => re.test(title))?.[1] ?? null;
 
+/** What a new spend is filed under until you pick: what its name says, else Other; Food only while it has no name. */
+export const startCategory = (title: string): string => (title.trim() ? guessBillCategory(title) ?? 'other' : 'food');
+
 /**
  * Every spend sorted by its name once (21 Dec, Rutvij: "set category for all
  * spends"): a name that says what it is sets the category; the rest keep theirs.
- * How many changed.
+ * How many changed. With `from`, only the spends filed under that (24 Dec: Add
+ * expense used to start on Food whatever the name said).
  */
-export function sortBillCategories(os: LifeOSContext): number {
+export function sortBillCategories(os: LifeOSContext, from?: string): number {
   let n = 0;
   for (const b of os.records.query<BillData>('bill', {}, { limit: 5000 })) {
     if (b.data.kind !== 'spend') continue;
     const c = guessBillCategory(b.title);
-    if (!c || c === b.data.category) continue;
+    if (!c || c === b.data.category || (from && b.data.category !== from)) continue;
     os.records.update<BillData>(b.id, { data: { category: c } }, 'system');
     n++;
   }

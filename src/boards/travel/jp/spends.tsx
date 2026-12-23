@@ -5,7 +5,7 @@ import type { ObjectRecord } from '@core/domain/types';
 import type { LifeOSContext } from '@core/registry/context';
 import type { Party } from '@core/money/split';
 import { useLive } from '@ui/hooks';
-import { lookThrough, spendRows, tripBalances, tripParties, type SpendRow, type TripData } from '@modules/travel';
+import { lookThrough, paidBackBy, spendRows, tripBalances, tripParties, type SpendRow, type TripData } from '@modules/travel';
 import { Anim } from './kit';
 import { C, TripHeader, TripScreen, tripRoutes, useShow } from './shell';
 import { Bleed, card, CardHead, CAT_COLOR, CAT_ICON, catLabel, dayMonth, F, Face, faceColor, Ic, Label, PillButton, Seg, today, useNames, useTrip, weekdayDay } from '../money';
@@ -54,7 +54,7 @@ function Spends({ trip, params }: { ctx: LifeOSContext; trip: ObjectRecord<TripD
   const [many, setMany] = useState(false);
   const d = useLive((os) => {
     const t = os.records.get<TripData>(trip.id) ?? trip;
-    return { rows: spendRows(os, t), net: tripBalances(os, t).net };
+    return { rows: spendRows(os, t), net: tripBalances(os, t).net, back: paidBackBy(os, t) };
   }, [trip.id, trip.version]);
   const n = (p: Party) => names[p] ?? 'Someone';
   const whose = (p: Party) => (p === 'me' ? 'Your' : `${n(p)}’s`);
@@ -72,7 +72,7 @@ function Spends({ trip, params }: { ctx: LifeOSContext; trip: ObjectRecord<TripD
     const paid = Object.keys(x.paid).map(n);
     const on = Object.keys({ ...x.share, ...x.owe });
     const f = on.length === parties.length && on.length > 1 ? 'everyone' : on.map((p) => (p === 'me' ? 'you' : n(p))).join(', ');
-    return [paid.length ? `${paid.join(' and ')} paid` : x.inr > 0.5 ? 'paid, not said by whom' : 'booked', f ? `for ${f}` : null].filter(Boolean).join(' · ');
+    return [paid.length ? `${paid.length > 1 && paid.length === parties.length ? 'Everyone' : paid.join(' and ')} paid` : x.inr > 0.5 ? 'paid, not said by whom' : 'booked', f ? `for ${f}` : null].filter(Boolean).join(' · ');
   };
   return (
     <TripScreen tripId={trip.id} active="money">
@@ -110,7 +110,7 @@ function Spends({ trip, params }: { ctx: LifeOSContext; trip: ObjectRecord<TripD
       <Anim k="jr" delay={230}>
         <View style={{ ...card, gap: 4 }}>
           <CardHead title="By person" sub={[cat ? catLabel(cat) : 'Everything', day ? (day === t0 ? 'today' : dayMonth(day)) : 'whole trip'].join(' · ')} />
-          <PeopleTable people={r.people} parties={everyone} faces={parties} n={n} show={show} on={who} onPick={(p) => setWho(who === p ? null : p)} net={cat || day ? null : d.net} />
+          <PeopleTable people={r.people} parties={everyone} faces={parties} n={n} show={show} on={who} onPick={(p) => setWho(who === p ? null : p)} net={cat || day ? null : d.net} back={d.back} />
         </View>
       </Anim>
 
@@ -178,8 +178,9 @@ function Spends({ trip, params }: { ctx: LifeOSContext; trip: ObjectRecord<TripD
  * whole trip, what they owe or get back now (paybacks counted); over a part of
  * it, how much more or less than their share they paid.
  */
-export function PeopleTable({ people, parties, faces, n, show, on, onPick, net }: { people: Record<Party, { share: number; paid: number }>; parties: Party[]; faces: Party[]; n: (p: Party) => string; show: (inr: number, compact?: boolean) => string; on?: Party | null; onPick: (p: Party) => void; net: Record<Party, number> | null }) {
+export function PeopleTable({ people, parties, faces, n, show, on, onPick, net, back }: { back?: Record<Party, number>; people: Record<Party, { share: number; paid: number }>; parties: Party[]; faces: Party[]; n: (p: Party) => string; show: (inr: number, compact?: boolean) => string; on?: Party | null; onPick: (p: Party) => void; net: Record<Party, number> | null }) {
   const cell = (v: string, dim?: boolean) => <Text numberOfLines={1} adjustsFontSizeToFit style={{ width: 76, textAlign: 'right', color: dim ? C.mid : C.white, fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{v}</Text>;
+  const backs = Object.entries(back ?? {}).filter(([, v]) => v > 0.5);
   const all = parties.reduce((a, p) => ({ share: a.share + (people[p]?.share ?? 0), paid: a.paid + (people[p]?.paid ?? 0) }), { share: 0, paid: 0 });
   return (
     <View>
@@ -208,6 +209,7 @@ export function PeopleTable({ people, parties, faces, n, show, on, onPick, net }
         {cell(show(all.share))}
         {cell(show(all.paid))}
       </View>
+      {net && backs.length ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 17, paddingBottom: 4, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`Already paid back: ${backs.map(([p, v]) => `${n(p)} ${show(v)}`).join(', ')}. That is counted in who owes, not in Paid.`}</Text> : null}
       {all.share - all.paid > 1 ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>{`${show(all.share - all.paid)} of bookings don’t say who paid, so it is in nobody’s Paid.`}</Text> : null}
     </View>
   );

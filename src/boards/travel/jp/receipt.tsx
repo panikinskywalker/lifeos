@@ -10,7 +10,7 @@ import { PHOTO_MODEL } from '@core/ai/brainModel';
 import type { Party } from '@core/money/split';
 import { useToast } from '@ui/kit';
 import { persistAttachment } from '@ui/lib/files';
-import { BILL_CATEGORIES, makeBill, parseReceipt, receiptQuestion, receiptShares, type ReceiptRead } from '@modules/finance';
+import { BILL_CATEGORIES, makeBill, parseReceipt, receiptQuestion, receiptShares, startCategory, type ReceiptRead } from '@modules/finance';
 import { rateFor, tripParties } from '@modules/travel';
 import { Anim, JP_SANS } from './kit';
 import { C, isJapan, money, tripRoutes, goTrip } from './shell';
@@ -43,7 +43,8 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
   const [saving, setSaving] = useState(false);
   // Its name (the shop as read, yours to change) and category (20 Dec, Rutvij).
   const [name, setName] = useState('');
-  const [cat, setCat] = useState('food');
+  const [picked, setCat] = useState<string | null>(null);
+  const cat = picked ?? startCategory(name || read?.shop || '');
   const close = () => (router.canGoBack() ? router.back() : trip ? goTrip(router, tripRoutes.money(trip.id, 'settle')) : router.replace(tripRoutes.travel));
   if (!trip) {
     return (

@@ -108,6 +108,11 @@ export async function bootLifeOS(): Promise<LifeOSContext> {
     sortBillCategories(os);
     os.settings.set('billCategoriesV1', true);
   }
+  // Those Add expense left on Food whatever their name said, once (24 Dec).
+  if (!stored.billCategoriesV2 && os.registry.objects.has('bill')) {
+    sortBillCategories(os, 'food');
+    os.settings.set('billCategoriesV2', true);
+  }
 
   // The demo stops here: no notifications, no phone data, no background work.
   if (demo) {

@@ -63,7 +63,7 @@ export function SpendScreen() {
     const to = range ? range.to ?? p.to : p.to;
     const inv = o.db.get<{ s: number | null; n: number }>(`SELECT SUM(json_extract(data,'$.amount')) AS s, COUNT(*) AS n FROM records WHERE object='transaction' AND deleted_at IS NULL AND json_extract(data,'$.kind')='investment' AND json_extract(data,'$.date') BETWEEN ? AND ?`, [from, to]);
     const count = o.records.count('transaction', { filter: { and: [{ field: 'data.date', op: 'gte', value: from }, { field: 'data.date', op: 'lte', value: to }] } });
-    return { spending: spendInRange(o, from, to), income: incomeInRange(o, from, to), investments: inv?.s ?? 0, count } as Record<string, number>;
+    return { spending: spendInRange(o, from, to), income: incomeInRange(o, from, to), investments: inv?.s ?? 0, count: count + tripSpendRows(o, from, to).length } as Record<string, number>;
   }, [period, range?.from, range?.to]);
   const [picking, setPicking] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -116,6 +116,10 @@ export function SpendScreen() {
         </View>
         {showFilters ? (
           <View style={{ gap: 10, padding: 14, borderRadius: 24, backgroundColor: t.c.bg.tile }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Text style={{ flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{`${os.format.currency(Math.round(r.total))} · ${r.count} payment${r.count === 1 ? '' : 's'}`}</Text>
+              <FilterChip label="Done" onPress={() => setShowFilters(false)} />
+            </View>
             {r.trips.length ? (
               <>
                 <Caps>WHERE</Caps>

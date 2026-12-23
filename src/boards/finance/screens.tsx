@@ -11,7 +11,7 @@ import { Icon, IconButton, ProgressBar, RingBadges, ScreenHeader, Sheet, Text, T
 import { blocks } from '@ui/theme/tokens';
 import { sortWithAI, undoSort } from '@modules/finance/aiSort';
 import { suggestBudget, undoBudget, adoptBudget } from '@modules/finance/budget';
-import { dailySpend, incomeInRange, monthRange, netWorth, spendByCategory, spendInRange, targetStatuses } from '@modules/finance/lib';
+import { dailySpend, incomeInRange, monthRange, netWorth, spendByCategory, spendInRange, targetStatuses, tripShares } from '@modules/finance/lib';
 import { subscriptionRunRate } from '@modules/finance/reports';
 import { comingUp, monthClose, pace, type MonthClose, type Pace } from '@modules/finance/home';
 import { balances } from '@modules/finance/split';
@@ -54,7 +54,7 @@ export function FinanceHome(_: { ctx: LifeOSContext; params: Record<string, stri
       return {
         spent: spendInRange(o, m.start, m.end),
         byCat: spendByCategory(o, m.start, m.end).sort((a, b) => b.total - a.total),
-        monthCount: o.records.count('transaction', inMonth),
+        monthCount: o.records.count('transaction', inMonth) + tripShares(o, m.start, m.end).length,
         count: o.records.count('transaction'),
         recent: o.records.query<TransactionData>('transaction', { sort: [{ field: 'data.date', dir: 'desc' }, { field: 'createdAt', dir: 'desc' }] }, { limit: 5 }),
         nw: netWorth(o),

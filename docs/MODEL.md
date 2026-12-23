@@ -899,7 +899,8 @@ for Overview, Money and Recap):
 - **Today**: the day's budget (Day budgets, else Daily allowance) less the day's
   spends; stays and flights are not in the day. **What a day can take**: the
   Budget less what was spent before today, what bookings still need and planned
-  bookings, over the days left, today in. No estimates in it.
+  bookings, over the days left, today in. No estimates in it; fares and things
+  still ahead are named beside it, since they come out of the days too.
 - **Looking through the spends** (the Spends screen): any mix of a person (what
   they paid, or their share), a category and a day, with the total, what is
   still to pay, share and paid per person, and the spends. A person, a category

@@ -7,6 +7,16 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.199 · 24 Dec 2026
+
+**Spends land in the right category.** Add expense always started on Food, whatever you typed, so "Fuji Train" and "Coin locker" were counted as food. It now follows the name as you type, and so does Receipt, until you pick one yourself. The ones left on Food are put right once, and Splitwise gets the change on its next sync.
+
+**Paid and paid back make sense together.** Under who spent and who paid, a line says what each person has already paid back.
+
+**What a day can take, in full.** It now says how much of it trains and plans still ahead will need, and what that leaves for everything else.
+
+**Money's filters.** The total stays in view while you pick, and payment counts include your trip spends everywhere.
+
 ## v0.0.198 · 23 Dec 2026
 
 **Estimates stop piling up.** An estimate is now only what's still ahead. When a day is done it counts what you spent on it, and today's spends come off today's estimate. Fares you've logged and things you've done no longer count twice.

@@ -345,6 +345,16 @@ export function tripBalances(os: LifeOSContext, trip: ObjectRecord<TripData>): B
   );
 }
 
+/** What each person has paid back so far, in ₹: in who owes whom, never in Paid. */
+export function paidBackBy(os: LifeOSContext, trip: ObjectRecord<TripData>): Record<Party, number> {
+  const out: Record<Party, number> = {};
+  for (const b of tripBills(os, trip.id)) {
+    if (b.data.kind !== 'payment' || !b.data.amount) continue;
+    for (const [p, v] of Object.entries(b.data.split.payers)) out[p] = (out[p] ?? 0) + (v * billInrOf(b.data, trip)) / b.data.amount;
+  }
+  return out;
+}
+
 /** Bookings with a paid part no Bill covers yet: offered to add to Settle up, or to tie to the spend already there for about the same money (`same`). */
 export function notInSettleUp(os: LifeOSContext, trip: ObjectRecord<TripData>): Array<{ e: ObjectRecord<TravelEvent>; amount: number; currency: string; same?: { id: string; title: string } }> {
   const bills = tripBills(os, trip.id);
@@ -504,7 +514,7 @@ export interface DayMoney {
   spent: number;
   budget: number | null;
   daysLeft: number;
-  ceiling: { cap: number; perDay: number; before: number; toPay: number } | null;
+  ceiling: { cap: number; perDay: number; before: number; toPay: number; /** Fares and things still ahead: they come out of the days too. */ plans: number } | null;
 }
 
 export function dayMoney(os: LifeOSContext, trip: ObjectRecord<TripData>, party?: Party, now = Date.now()): DayMoney | null {
@@ -523,8 +533,9 @@ export function dayMoney(os: LifeOSContext, trip: ObjectRecord<TripData>, party?
   const p = projectedOf(items, party);
   const before = p.paid - spent;
   const toPay = p.booked + projectedOf(items.filter((i) => i.cat === 'planned'), party).total;
+  const plans = projectedOf(items.filter((i) => i.level === 'estimate' && i.cat !== 'daily' && i.cat !== 'planned'), party).total;
   const cap = (trip.data.budget ?? 0) * heads;
-  return { day, started, spent, budget: budget && lr != null ? budget * lr * heads : null, daysLeft, ceiling: cap ? { cap, perDay: (cap - before - toPay) / daysLeft, before, toPay } : null };
+  return { day, started, spent, budget: budget && lr != null ? budget * lr * heads : null, daysLeft, ceiling: cap ? { cap, perDay: (cap - before - toPay) / daysLeft, before, toPay, plans } : null };
 }
 
 /**

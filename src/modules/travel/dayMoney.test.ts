@@ -56,7 +56,7 @@ describe('the day’s budget and the ceiling', () => {
     spend('Dinner', '2026-12-10', 4000, 'me');
     spend('Lunch', '2026-12-12', 600, ben);
     expect(dayMoney(os, t(), 'me', NOW)).toMatchObject({ day: '2026-12-12', started: true, spent: 300, budget: 1000, daysLeft: 3 });
-    expect(dayMoney(os, t(), 'me', NOW)!.ceiling).toMatchObject({ cap: 10000, before: 2000, toPay: 0 });
+    expect(dayMoney(os, t(), 'me', NOW)!.ceiling).toMatchObject({ cap: 10000, before: 2000, toPay: 0, plans: 0 });
     expect(dayMoney(os, t(), 'me', NOW)!.ceiling!.perDay).toBeCloseTo(8000 / 3);
     expect(dayMoney(os, t(), undefined, NOW)).toMatchObject({ spent: 600, budget: 2000 });
     os.records.update<TripData>(trip, { data: { dayBudgets: { '2026-12-12': 1500 } } }, 'user');

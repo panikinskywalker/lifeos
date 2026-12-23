@@ -4,7 +4,7 @@ import { createLifeOS } from '@core/lifeos';
 import { Registry } from '@core/registry/registry';
 import type { LifeOSContext } from '@core/registry/context';
 import { bus } from '@core/events/bus';
-import { financeModule, guessBillCategory, makeBill, sortBillCategories, type BillData } from '.';
+import { financeModule, guessBillCategory, makeBill, sortBillCategories, startCategory, type BillData } from '.';
 
 /** A spend's category from its name (21 Dec): the Japan trip's own names, in English and Japanese. */
 describe('a spend’s category from its name', () => {
@@ -39,5 +39,13 @@ describe('sorting every spend once', () => {
     expect(os.records.get<BillData>(gucci.id)!.data.category).toBe('shopping');
     expect(os.records.get<BillData>(esim.id)!.data.category).toBe('other');
     expect(os.records.get<BillData>(pay.id)!.data.category).toBeUndefined();
+  });
+
+  it('a new spend starts on what its name says; ones left on Food by default are put right (24 Dec)', () => {
+    expect(['', 'Fuji Train', 'Coin locker', 'Mandir charms', 'Lawson', 'Zorp'].map(startCategory)).toEqual(['food', 'transport', 'other', 'shopping', 'food', 'other']);
+    const mk = (title: string, category: string) => makeBill(os, title, { amount: 100, date: '2026-12-23', category, split: { payers: { me: 100 }, method: 'equal', shares: { me: 1 } } }).id;
+    const [train, own] = [mk('Fuji Train', 'food'), mk('Museum shop', 'other')];
+    expect(sortBillCategories(os, 'food')).toBe(1);
+    expect([train, own].map((id) => os.records.get<BillData>(id!)!.data.category)).toEqual(['transport', 'other']);
   });
 });
