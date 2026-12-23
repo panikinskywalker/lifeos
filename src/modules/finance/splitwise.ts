@@ -371,6 +371,9 @@ export const billSig = (b: ObjectRecord<BillData>) => JSON.stringify([b.title, b
 /** A Bill's category and photo: when only these change, the expense there is changed in place (21 Dec), not made again. */
 export const billLook = (b: ObjectRecord<BillData>) => JSON.stringify([b.data.kind === 'payment' ? null : (b.data.category ?? 'other'), b.data.receipt?.uri ?? null]);
 
+/** Whether a Bill's category or photo is to be set on its expense there: not on a friend's own entry, nor on a payback with no photo (it has neither). */
+const lookDue = (there: { part?: boolean; look?: string }, b: ObjectRecord<BillData>) => !there.part && !b.data.sourceKey?.startsWith('splitwise:') && there.look !== billLook(b) && (b.data.kind !== 'payment' || !!b.data.receipt || !!there.look);
+
 /** A Bill's people in Splitwise's shape (each one's paid and owed share, to the paisa), or null when someone in it is not linked. */
 export function billUsers(b: ObjectRecord<BillData>, meId: number, people: SwConfig['people']): Record<string, string> | null {
   const amount = r2(b.data.amount);
@@ -418,7 +421,7 @@ export function swStates(os: LifeOSContext, bills: Array<ObjectRecord<BillData>>
     const failed = c.failed?.[b.id];
     if (there && (there.part || there.sig === billSig(b))) {
       // Its category or photo changed since: those go too. A photo Splitwise refused does not hold the spend up.
-      const changed = mapped && !there.part && !b.data.sourceKey?.startsWith('splitwise:') && there.look !== billLook(b) && !c.failed?.[`photo:${b.id}`];
+      const changed = mapped && lookDue(there, b) && !c.failed?.[`photo:${b.id}`];
       out[b.id] = { k: changed ? 'waiting' : 'sent' };
     } else if (failed?.sig === billSig(b)) out[b.id] = { k: 'refused', error: failed.error };
     else if (mapped) out[b.id] = { k: billUsers(b, c.me.id, c.people) ? 'waiting' : 'held' };
@@ -802,7 +805,7 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
         if (prev && prev.part) continue;
         if (prev && prev.sig === sig) {
           // A Bill that came in from Splitwise is a friend's entry there: never touched.
-          if (prev.look !== billLook(b) && !b.data.sourceKey?.startsWith('splitwise:')) toTouch.push(b);
+          if (lookDue(prev, b)) toTouch.push(b);
           continue;
         }
         if (!prev && first) {

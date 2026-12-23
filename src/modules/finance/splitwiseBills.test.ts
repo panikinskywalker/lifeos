@@ -184,6 +184,17 @@ describe('a trip’s Bills, kept in step with a Splitwise group', () => {
     expect(at()).toMatchObject({ Taxi: 'waiting' });
   });
 
+  it('a payback already there has no category to set: it is sent, and left alone', async () => {
+    const p = makePayment(os, ana, 'me', 500, { date: '2026-11-12', groupId: group, name: () => 'x' });
+    await run();
+    const bills = swConfig(os).bills!;
+    setSwConfig(os, { bills: { ...bills, [p.id]: { id: bills[p.id]!.id, sig: bills[p.id]!.sig } } });
+    expect(swStates(os, [p])[p.id]).toEqual({ k: 'sent' });
+    const before = sw.updated.length;
+    await run();
+    expect(sw.updated).toHaveLength(before);
+  });
+
   it('the signal goes after Splitwise got it but before it said so: found there, not sent twice (24 Dec)', async () => {
     await run();
     const b = makeBill(os, 'Udon', { amount: 950, currency: 'JPY', date: '2026-12-20', split: { payers: { me: 950 }, method: 'equal', shares: { me: 1, [ana]: 1 } }, groupId: group });

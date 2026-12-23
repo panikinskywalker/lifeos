@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.203 · 24 Dec 2026
+
+**A payback that's already on Splitwise says so.** One was shown as waiting though it was there, because LifeOS kept trying to set a category on it. Paybacks have none, so it leaves them alone. The last date under Cost by day is no longer cut off.
+
 ## v0.0.202 · 24 Dec 2026
 
 **Cost by day shows both lines.** What you planned is the dashed lilac line and what you spent is the lime one, on one graph. The day you pick shows both amounts and how far over or under the plan it was. The two tabs are gone. Days gone keep their plan, so you can compare them. The calendar under it is lime for days gone and lilac for days ahead.

@@ -840,7 +840,7 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
           {hasPlan ? <Path d={curve(win.map(plan))} fill="none" stroke={PLANNED} strokeWidth={2.5} strokeLinecap="round" strokeDasharray="5 6" /> : null}
           {hasSpent ? <Path d={curve(win.filter(gone).map(spent))} fill="none" stroke={C.lime} strokeWidth={2.5} strokeLinecap="round" /> : null}
           {win.map((x, i) => (
-            <SvgText key={x.day} x={xOf(i)} y={166} textAnchor="middle" fontFamily={F.s} fontSize={10} fontWeight="600" fill={i === si ? C.white : MUTED}>
+            <SvgText key={x.day} x={xOf(i)} y={166} textAnchor={i === win.length - 1 ? 'end' : 'middle'} fontFamily={F.s} fontSize={10} fontWeight="600" fill={i === si ? C.white : MUTED}>
               {String(dt(x.day).getDate())}
             </SvgText>
           ))}
