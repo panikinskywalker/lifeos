@@ -78,6 +78,7 @@ const LINT = () => {
     await pg.getByLabel('Several people paid').click(); for (const k of ['1', '0', '0', '0']) await pg.getByRole('button', { name: k, exact: true }).first().click();
     await shot('AddExpenseSeveral');
   } catch (e) { console.log('no several', e.message.split('\n')[0]); }
+  await go(`/module/travel/spends?trip=${trip}`, 'Spends');
   await go(`/module/travel/payback?trip=${trip}`, 'Payback');
   await go(`/module/travel/viewonly?trip=${trip}`, 'ViewOnly');
   await go(`/module/travel/index`, 'Travel');

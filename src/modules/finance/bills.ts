@@ -139,6 +139,18 @@ export const billType: ObjectDef<BillData> = {
 /** The Bill's amount in ₹: its fixed value, else at the rate it carries, else as it is when it is ₹. */
 export const billInr = (b: Pick<BillData, 'amount' | 'currency' | 'inr' | 'rate'>): number => b.inr ?? (b.currency === 'INR' ? b.amount : b.rate ? Math.round(b.amount * b.rate * 100) / 100 : 0);
 
+/**
+ * A Bill with its ₹ value filled in: its own, else at its own rate, else at its
+ * trip's (23 Dec: a yen spend with no rate of its own counted at the trip's rate
+ * on the trip, but as nothing in who owes whom and one to one in Spend).
+ */
+export function withInr<T extends Pick<BillData, 'amount' | 'currency' | 'inr' | 'rate' | 'tripId'>>(os: LifeOSContext, b: T): T {
+  if (b.inr != null) return b;
+  const trip = !b.rate && b.currency !== 'INR' && b.tripId ? os.records.get<{ localCurrency?: string; fxRate?: number; rates?: Record<string, number> }>(b.tripId)?.data : undefined;
+  const rate = b.rate ?? (trip && (b.currency === trip.localCurrency && trip.fxRate ? trip.fxRate : trip.rates?.[b.currency]));
+  return { ...b, inr: billInr({ ...b, rate }) };
+}
+
 export const entryOf = (b: ObjectRecord<BillData>): LedgerEntry => ({ amount: b.data.amount, inr: billInr(b.data), spec: b.data.split, payment: b.data.kind === 'payment' });
 
 /** Each party's share of a Bill, in its currency. */
@@ -147,7 +159,7 @@ export const sharesOf = (b: Pick<BillData, 'amount' | 'split'>) => owedOf(b.amou
 export function billsOf(os: LifeOSContext, where: { tripId?: string; groupId?: string } = {}): ObjectRecord<BillData>[] {
   if (!os.registry.objects.has('bill')) return [];
   const and = [where.tripId ? { field: 'data.tripId', op: 'eq' as const, value: where.tripId } : null, where.groupId ? { field: 'data.groupId', op: 'eq' as const, value: where.groupId } : null].filter((x): x is NonNullable<typeof x> => !!x);
-  return os.records.query<BillData>('bill', and.length ? { filter: { and }, sort: [{ field: 'data.date', dir: 'desc' }] } : { sort: [{ field: 'data.date', dir: 'desc' }] }, { limit: 5000 }).filter((b) => !b.archived);
+  return os.records.query<BillData>('bill', and.length ? { filter: { and }, sort: [{ field: 'data.date', dir: 'desc' }] } : { sort: [{ field: 'data.date', dir: 'desc' }] }, { limit: 5000 }).filter((b) => !b.archived).map((b) => (b.data.inr == null ? { ...b, data: withInr(os, b.data) } : b));
 }
 
 /** Everyone's balances over these Bills (a Group's, or a trip's), with the Group's Simplify debts. */

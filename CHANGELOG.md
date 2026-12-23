@@ -7,6 +7,20 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.198 · 23 Dec 2026
+
+**Estimates stop piling up.** An estimate is now only what's still ahead. When a day is done it counts what you spent on it, and today's spends come off today's estimate. Fares you've logged and things you've done no longer count twice.
+
+**Today's budget, and what a day can take.** The trip's Money tab opens with today: set a budget for just today or for every day, and see what's left of it. Under it, the most you can spend a day from here and stay under the cap, worked out from what's really spent and still to pay.
+
+**Who spent, who paid.** Each person's share and what they paid, for the whole trip or today, and who owes or gets back.
+
+**Look through every spend.** Tap Food, a person or a day and see exactly those spends: who paid, for whom, and what's still to pay. Mix a person, a category and a day any way you like.
+
+**The same filters on Money.** Spend can now be picked by trip (or not on a trip), by person and between any two dates, on top of category, account, sort and search. Money home shows the trip you're on.
+
+**Money and the trip agree.** A yen spend saved without its own rate counted at the trip's rate on the trip, but as nothing in who owes whom and as rupees one for one in Spend. It now counts at the trip's rate everywhere.
+
 ## v0.0.197 · 21 Dec 2026
 
 **Works offline, syncs when you're back.** Everything you add is saved on the phone first, signal or not. Splitwise used to take no signal as Splitwise saying no, and those spends then waited for Try again. Now it waits. While you're offline, Udhari says so, and the app tries again every minute while it's open, and each time you come back to it. What went before the signal dropped is never sent twice.

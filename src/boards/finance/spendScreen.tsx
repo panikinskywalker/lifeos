@@ -9,7 +9,7 @@ import { categoryOf, type TransactionData } from '@modules/finance/types';
 import type { ObjectRecord } from '@core/domain/types';
 import { useLive, useOS } from '@ui/hooks';
 import { useTheme } from '@ui/theme/ThemeProvider';
-import { ChipRow, FilterChip, Icon, IconButton, OnBar, PickerSheet, RingBadges, ScreenHeader, Sheet, Text, useBottomBarInset } from '@ui/kit';
+import { ChipRow, DateField, FilterChip, Icon, IconButton, OnBar, PickerSheet, RingBadges, ScreenHeader, Sheet, Text, useBottomBarInset } from '@ui/kit';
 import { blocks } from '@ui/theme/tokens';
 import { AddSheet } from '../../screens/AddSheet';
 import { Caps, Rows, SmallPill, SplitBar, TxRow, catColor, day, kindWord, shortMoney, splitOf } from './parts';
@@ -34,7 +34,7 @@ export function SpendScreen() {
   const insets = useSafeAreaInsets();
   const onBar = useContext(OnBar);
   const barInset = useBottomBarInset();
-  const params = useLocalSearchParams<{ category?: string; period?: SpendPeriod; kind?: SpendKind }>();
+  const params = useLocalSearchParams<{ category?: string; period?: SpendPeriod; kind?: SpendKind; trip?: string; person?: string }>();
   const [period, setPeriod] = useState<SpendPeriod>(params.period ?? 'month');
   const [kind, setKind] = useState<SpendKind>(params.kind ?? 'spending');
   const [cats, setCats] = useState<string[]>(params.category ? [params.category] : []);
@@ -42,24 +42,29 @@ export function SpendScreen() {
   const [sort, setSort] = useState<SpendSort>('newest');
   const [search, setSearch] = useState('');
   const [showFilters, setShowFilters] = useState(false);
-  const r = useLive((o) => (o.registry.objects.has('transaction') ? spendQuery(o, { period, kind, categories: cats, accountIds: accounts, search, sort }) : null), [period, kind, cats.join(), accounts.join(), search, sort]);
+  // Where (on a trip, or none), who with, and dates of your own (23 Dec, Rutvij: one place for all the money).
+  const [trip, setTrip] = useState<string | null>(params.trip ?? null);
+  const [person, setPerson] = useState<string | null>(params.person ?? null);
+  const [range, setRange] = useState<{ from?: string; to?: string } | null>(null);
+  const r = useLive((o) => (o.registry.objects.has('transaction') ? spendQuery(o, { period, kind, categories: cats, accountIds: accounts, search, sort, trip, personId: person, range }) : null), [period, kind, cats.join(), accounts.join(), search, sort, trip, person, range?.from, range?.to]);
   const names = useLive((o) => Object.fromEntries(o.records.query('account', {}, { limit: 500 }).map((a) => [a.id, a.title])), []);
   // The calendar (a month's days, each with what went that day) and each kind's total for the period.
   const days = useLive((o) => {
-    if (!o.registry.objects.has('transaction') || (period !== 'month' && period !== 'last_month')) return null;
-    const range = periodRange(period, new Date());
-    const from = range.from!;
+    // The calendar is the whole month's, so it shows only when nothing narrows it.
+    if (!o.registry.objects.has('transaction') || range || trip || person || (period !== 'month' && period !== 'last_month')) return null;
+    const from = periodRange(period, new Date()).from!;
     const last = new Date(Number(from.slice(0, 4)), Number(from.slice(5, 7)), 0).getDate();
     return dailySpend(o, from, `${from.slice(0, 8)}${String(last).padStart(2, '0')}`);
-  }, [period]);
+  }, [period, range, trip, person]);
   const kindTotals = useLive((o) => {
     if (!o.registry.objects.has('transaction')) return null;
-    const range = periodRange(period, new Date());
-    const from = range.from ?? '0000-01-01';
-    const inv = o.db.get<{ s: number | null; n: number }>(`SELECT SUM(json_extract(data,'$.amount')) AS s, COUNT(*) AS n FROM records WHERE object='transaction' AND deleted_at IS NULL AND json_extract(data,'$.kind')='investment' AND json_extract(data,'$.date') BETWEEN ? AND ?`, [from, range.to]);
-    const count = o.records.count('transaction', { filter: { and: [{ field: 'data.date', op: 'gte', value: from }, { field: 'data.date', op: 'lte', value: range.to }] } });
-    return { spending: spendInRange(o, from, range.to), income: incomeInRange(o, from, range.to), investments: inv?.s ?? 0, count } as Record<string, number>;
-  }, [period]);
+    const p = periodRange(period, new Date());
+    const from = range ? range.from ?? '0000-01-01' : p.from ?? '0000-01-01';
+    const to = range ? range.to ?? p.to : p.to;
+    const inv = o.db.get<{ s: number | null; n: number }>(`SELECT SUM(json_extract(data,'$.amount')) AS s, COUNT(*) AS n FROM records WHERE object='transaction' AND deleted_at IS NULL AND json_extract(data,'$.kind')='investment' AND json_extract(data,'$.date') BETWEEN ? AND ?`, [from, to]);
+    const count = o.records.count('transaction', { filter: { and: [{ field: 'data.date', op: 'gte', value: from }, { field: 'data.date', op: 'lte', value: to }] } });
+    return { spending: spendInRange(o, from, to), income: incomeInRange(o, from, to), investments: inv?.s ?? 0, count } as Record<string, number>;
+  }, [period, range?.from, range?.to]);
   const [picking, setPicking] = useState(false);
   const [adding, setAdding] = useState(false);
   const [openDay, setOpenDay] = useState<string | null>(null);
@@ -70,21 +75,26 @@ export function SpendScreen() {
     setCats([]);
     setAccounts([]);
     setSearch('');
+    setTrip(null);
+    setPerson(null);
+    setRange(null);
   };
+  const where = [trip === 'home' ? 'Not on a trip' : trip ? r?.trips.find((x) => x.id === trip)?.title ?? 'A trip' : null, person ? r?.people.find((x) => x.id === person)?.title ?? 'A person' : null, range ? [range.from ? `from ${format(day(range.from), 'd MMM')}` : null, range.to ? `to ${format(day(range.to), 'd MMM')}` : null].filter(Boolean).join(' ') || null : null].filter((x): x is string => !!x);
+  const picks = where.length + accounts.length;
   const header = useMemo(() => {
     if (!r) return null;
-    const active = [...cats.map((c) => categoryOf(c).label), ...accounts.map((x) => names[x] ?? 'Account'), search.trim() || null].filter((x): x is string => !!x);
+    const active = [...where, ...cats.map((c) => categoryOf(c).label), ...accounts.map((x) => names[x] ?? 'Account'), search.trim() || null].filter((x): x is string => !!x);
     return (
       <View style={{ gap: 14, paddingBottom: 8 }}>
         {/* Period: one control; the arrows step this month and last month, the middle picks any period. */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, padding: 6, borderRadius: 999, backgroundColor: t.c.bg.tile }}>
-          <IconButton icon="chevron-left" accessibilityLabel="Last month" filled disabled={period !== 'month'} onPress={() => setPeriod('last_month')} />
+          <IconButton icon="chevron-left" accessibilityLabel="Last month" filled disabled={period !== 'month' || !!range} onPress={() => setPeriod('last_month')} />
           <Pressable accessibilityRole="button" accessibilityLabel={`Period, ${r.label}. Pick another`} onPress={() => setPicking(true)} style={{ flex: 1, height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
             <Text style={{ fontSize: 16, lineHeight: 21, fontWeight: '700' }}>{r.label}</Text>
-            {period === 'month' ? <Text color="secondary" style={{ fontSize: 13, lineHeight: 17, fontWeight: '600' }}>{`1 to ${new Date().getDate()}`}</Text> : null}
+            {period === 'month' && !range ? <Text color="secondary" style={{ fontSize: 13, lineHeight: 17, fontWeight: '600' }}>{`1 to ${new Date().getDate()}`}</Text> : null}
             <Icon name="chevron-down" size={14} color={t.c.fg.secondary} />
           </Pressable>
-          <IconButton icon="chevron-right" accessibilityLabel="This month" filled disabled={period !== 'last_month'} onPress={() => setPeriod('month')} />
+          <IconButton icon="chevron-right" accessibilityLabel="This month" filled disabled={period !== 'last_month' || !!range} onPress={() => setPeriod('month')} />
         </View>
         {/* What to count, each with its total for the period; the one picked is lime. */}
         <View accessibilityRole="tablist" style={{ flexDirection: 'row', gap: 4, padding: 4, borderRadius: 24, backgroundColor: t.c.bg.tile }}>
@@ -99,6 +109,59 @@ export function SpendScreen() {
             );
           })}
         </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingLeft: 16, paddingRight: 6, borderRadius: 24, backgroundColor: t.c.bg.tile }}>
+          <Icon name="search" size={16} color={t.c.fg.secondary} />
+          <TextInput accessibilityLabel="Search merchant or note" value={search} onChangeText={setSearch} placeholder="Search merchant or note" placeholderTextColor={t.c.fg.tertiary} selectionColor={t.c.accent.mustard} style={{ flex: 1, minWidth: 0, height: 44, color: t.c.fg.primary, fontFamily: t.type.body.fontFamily, fontSize: 15 }} />
+          <IconButton icon="filter" size={36} accessibilityLabel="Sort and filter" filled={showFilters || picks ? t.c.accent.mustard : true} color={showFilters || picks ? t.c.accent.mustardInk : undefined} onPress={() => setShowFilters((x) => !x)} />
+        </View>
+        {showFilters ? (
+          <View style={{ gap: 10, padding: 14, borderRadius: 24, backgroundColor: t.c.bg.tile }}>
+            {r.trips.length ? (
+              <>
+                <Caps>WHERE</Caps>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <FilterChip label="Not on a trip" selected={trip === 'home'} onPress={() => setTrip(trip === 'home' ? null : 'home')} />
+                  {r.trips.map((x) => (
+                    <FilterChip key={x.id} label={`${x.title} · ${shortMoney(os, x.total)}`} selected={trip === x.id} onPress={() => setTrip(trip === x.id ? null : x.id)} />
+                  ))}
+                </View>
+              </>
+            ) : null}
+            {r.people.length ? (
+              <>
+                <Caps style={{ paddingTop: 4 }}>WITH</Caps>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {r.people.slice(0, 12).map((x) => (
+                    <FilterChip key={x.id} label={x.title} selected={person === x.id} onPress={() => setPerson(person === x.id ? null : x.id)} />
+                  ))}
+                </View>
+              </>
+            ) : null}
+            <DateField label="From" value={range?.from} quick={false} onChange={(v) => setRange(v || range?.to ? { ...range, from: v ? String(v).slice(0, 10) : undefined } : null)} />
+            <DateField label="To" value={range?.to} quick={false} onChange={(v) => setRange(v || range?.from ? { ...range, to: v ? String(v).slice(0, 10) : undefined } : null)} />
+            <Caps style={{ paddingTop: 4 }}>SORT</Caps>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {SORTS.map(([v, l]) => (
+                <FilterChip key={v} label={l} selected={sort === v} onPress={() => setSort(v)} />
+              ))}
+            </View>
+            {r.accounts.length ? (
+              <>
+                <Caps style={{ paddingTop: 4 }}>ACCOUNT</Caps>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {r.accounts.map((acc) => (
+                    <FilterChip key={acc.id} label={acc.title} selected={accounts.includes(acc.id)} onPress={() => toggle(accounts, setAccounts, acc.id)} />
+                  ))}
+                </View>
+              </>
+            ) : null}
+          </View>
+        ) : null}
+        {active.length ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear filters" onPress={clear} style={{ alignSelf: 'flex-start', height: 36, paddingHorizontal: 14, borderRadius: 999, backgroundColor: t.c.bg.tileRaised, justifyContent: 'center' }}>
+            <Text style={{ fontSize: 13, lineHeight: 17, fontWeight: '600' }}>{`Clear filters · ${active.join(', ')}`}</Text>
+          </Pressable>
+        ) : null}
         {r.byCategory.length > 1 ? (
           <ChipRow>
             <CatChip label="All" selected={!cats.length} onPress={() => setCats([])} />
@@ -131,39 +194,9 @@ export function SpendScreen() {
             parts={r.byCategory.map((c) => ({ key: c.category, label: categoryOf(c.category).label, value: c.total, color: catColor(c.category, t), icon: categoryOf(c.category).icon, onPress: () => toggle(cats, setCats, c.category) }))}
           />
         ) : null}
-        {active.length ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Clear filters" onPress={clear} style={{ alignSelf: 'flex-start', height: 36, paddingHorizontal: 14, borderRadius: 999, backgroundColor: t.c.bg.tileRaised, justifyContent: 'center' }}>
-            <Text style={{ fontSize: 13, lineHeight: 17, fontWeight: '600' }}>{`Clear filters · ${active.join(', ')}`}</Text>
-          </Pressable>
-        ) : null}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingLeft: 16, paddingRight: 6, borderRadius: 24, backgroundColor: t.c.bg.tile }}>
-          <Icon name="search" size={16} color={t.c.fg.secondary} />
-          <TextInput accessibilityLabel="Search merchant or note" value={search} onChangeText={setSearch} placeholder="Search merchant or note" placeholderTextColor={t.c.fg.tertiary} selectionColor={t.c.accent.mustard} style={{ flex: 1, minWidth: 0, height: 44, color: t.c.fg.primary, fontFamily: t.type.body.fontFamily, fontSize: 15 }} />
-          <IconButton icon="filter" size={36} accessibilityLabel="Sort and filter" filled={showFilters || accounts.length ? t.c.accent.mustard : true} color={showFilters || accounts.length ? t.c.accent.mustardInk : undefined} onPress={() => setShowFilters((x) => !x)} />
-        </View>
-        {showFilters ? (
-          <View style={{ gap: 10 }}>
-            <Caps style={{ paddingHorizontal: 4 }}>SORT</Caps>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {SORTS.map(([v, l]) => (
-                <FilterChip key={v} label={l} selected={sort === v} onPress={() => setSort(v)} />
-              ))}
-            </View>
-            {r.accounts.length ? (
-              <>
-                <Caps style={{ paddingHorizontal: 4, paddingTop: 4 }}>ACCOUNT</Caps>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  {r.accounts.map((acc) => (
-                    <FilterChip key={acc.id} label={acc.title} selected={accounts.includes(acc.id)} onPress={() => toggle(accounts, setAccounts, acc.id)} />
-                  ))}
-                </View>
-              </>
-            ) : null}
-          </View>
-        ) : null}
       </View>
     );
-  }, [r, period, kind, cats, accounts, sort, search, showFilters, t, os, catWords, days, kindTotals]);
+  }, [r, period, kind, cats, accounts, sort, search, showFilters, t, os, catWords, days, kindTotals, trip, person, range]);
   // Date sorts get day groups; amount sorts are one list.
   const byDate = sort === 'newest' || sort === 'oldest';
   const groups = useMemo(() => {
@@ -184,7 +217,7 @@ export function SpendScreen() {
     const third = split ? `split ${split.parts.length} ways` : d.originalCurrency ? `${d.originalCurrency} ${d.originalAmount}` : d.accountId ? names[d.accountId] : null;
     return [kindWord(d), third, byDate ? null : format(day(d.date), 'd MMM')].filter(Boolean).join(' · ');
   };
-  const active = [period !== 'month' ? PERIODS.find(([v]) => v === period)![1] : null, ...cats.map((c) => categoryOf(c).label), ...accounts.map((x) => names[x] ?? 'Account'), search.trim() || null].filter((x): x is string => !!x);
+  const active = [...where, period !== 'month' && !range ? PERIODS.find(([v]) => v === period)![1] : null, ...cats.map((c) => categoryOf(c).label), ...accounts.map((x) => names[x] ?? 'Account'), search.trim() || null].filter((x): x is string => !!x);
   return (
     <View style={{ flex: 1, backgroundColor: t.c.bg.ground }}>
       <View style={{ paddingTop: insets.top + 12, paddingHorizontal: t.layout.gutter, paddingBottom: 12 }}>
@@ -233,7 +266,7 @@ export function SpendScreen() {
           </View>
         )}
       />
-      <PickerSheet visible={picking} onClose={() => setPicking(false)} title="Period" items={PERIODS.map(([v, l]) => ({ id: v, title: l }))} selected={[period]} onSelect={(v) => { setPeriod(v as SpendPeriod); setPicking(false); }} />
+      <PickerSheet visible={picking} onClose={() => setPicking(false)} title="Period" items={PERIODS.map(([v, l]) => ({ id: v, title: l }))} selected={[period]} onSelect={(v) => { setPeriod(v as SpendPeriod); setRange(null); setPicking(false); }} />
       <DaySheet date={openDay} onClose={() => setOpenDay(null)} />
       <AddSheet visible={adding} onClose={() => setAdding(false)} />
     </View>

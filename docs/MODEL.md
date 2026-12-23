@@ -646,7 +646,8 @@ you, is the example. No migration: all of it lives in record JSON and Links.
 |---|---|---|
 | Group | link → Group, word *group* (`groupId`) | who is going, a crm Group of kind trip, made from Travelling with; every Bill on the trip is in it |
 | Budget | money | **changed**: what each person means to spend (the cap, ₹2.5L each) |
-| Daily allowance | money, in the local currency (`dailyAllowance`) | ¥7,000 a person a day: what the days still to come are estimated at |
+| Daily allowance | money, in the local currency (`dailyAllowance`) | ¥7,000 a person a day: the day's budget, and what the days still to come are estimated at |
+| Day budgets | money by day (`dayBudgets`), no visible Field | a budget set for one day (Money › Today › *Just today*); it wins over the Daily allowance for that day |
 | Rate | number, and the day it was taken (`fxRate`, `fxDate`) | ₹ for one of the local currency (¥1 = ₹0.6028); other currencies use finance's rates |
 | Start from | link → Trip, word *copied from* (`fromTripId`) | hidden; a trip started from another copies its checklist (undated) and its packing list (Recap's *Keep for the next trip*) |
 | Look | select (`look`) | the trip's own touch, designed per destination (below) |
@@ -802,6 +803,10 @@ the Bill no more. Until it is answered both count. Other Bills (Udhari) stay
 off Money for now.
 On the Spend screen each such share is a row of its own (the Bill, at your
 share), opening the expense, so the list adds up to Money's figure.
+Spend is looked through by period or dates of your own, category, account, trip
+(or not on a trip) and person (split with, paid to, or in the trip spend), in
+any mix (23 Dec). Money home shows the trip you are on: yours so far, today, and
+what a day can take.
 
 **Paid with** (19 Dec, Rutvij: "everyone would get IC cards"): a Bill Field,
 select from Cash, IC card, Card, Forex card, for how the one who paid paid.
@@ -885,9 +890,20 @@ are a follow-up.
 for Overview, Money and Recap):
 - **Paid**: the Bills on the trip, and bookings' paid part not yet in a Bill.
 - **Booked** (still to pay): bookings' Still to pay.
-- **Estimates**: planned bookings' totals, journeys' cost each times the people
-  (not flights), want to / planned / done things' cost each times the people,
-  and the daily allowance times the days still to come times the people.
+- **Estimates** (reworked 23 Dec, Rutvij: "oh a day is done, this is how much
+  you spent"): only what is still ahead. Planned bookings not past, fares of
+  journeys to come that no spend answers, planned things to come (want to only
+  until the trip starts), and each day still to come at its budget, times the
+  people. A finished day leaves the estimates and counts what was spent on it;
+  today's spends come off today's estimates.
+- **Today**: the day's budget (Day budgets, else Daily allowance) less the day's
+  spends; stays and flights are not in the day. **What a day can take**: the
+  Budget less what was spent before today, what bookings still need and planned
+  bookings, over the days left, today in. No estimates in it.
+- **Looking through the spends** (the Spends screen): any mix of a person (what
+  they paid, or their share), a category and a day, with the total, what is
+  still to pay, share and paid per person, and the spends. A person, a category
+  or the day opens it from Money already picked.
 - Each line is shared among the people it covers (a booking's People, a Bill's
   split, everyone otherwise), so **each person's projected** is theirs alone,
   against the Budget each; Overview shows the most-spent person against the cap.

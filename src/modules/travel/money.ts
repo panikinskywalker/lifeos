@@ -11,8 +11,8 @@ import { nightsOf } from './stops';
  * Money on a trip (the trip template, R7g slice 4; MODEL.md *Money on a trip*):
  * one ledger, as the Japan app keeps it. Paid (the trip's Bills, and what a
  * booking says is paid that no Bill covers), booked (bookings' still to pay)
- * and estimates (planned bookings, journeys' cost each, things that cost, the
- * daily allowance for the days to come), each shared among the people it
+ * and estimates (what is still ahead: planned bookings, fares, things that
+ * cost, the day budgets), each shared among the people it
  * covers, in ₹. Bills are finance's Object, read here as records; the split
  * arithmetic is core's.
  */
@@ -183,6 +183,51 @@ function covers(e: ObjectRecord<TravelEvent>, parties: Party[]): Party[] {
   return ['me', ...people];
 }
 
+/** A person's budget for one day, in the local currency: that day's own, else the daily allowance. */
+export const dayBudgetOf = (trip: ObjectRecord<TripData>, day: string): number => trip.data.dayBudgets?.[day] ?? trip.data.dailyAllowance ?? 0;
+
+/** Each person's part of what was spent on a day out: that day's spends but stays, flights and bookings, which are paid once for the trip. */
+export function everydaySpent(os: LifeOSContext, trip: ObjectRecord<TripData>, day: string, skip?: Set<string>): Record<Party, number> {
+  const out: Record<Party, number> = {};
+  for (const b of tripBills(os, trip.id)) {
+    if (b.data.kind !== 'spend' || !b.data.amount || b.data.date !== day || skip?.has(b.id) || ['stays', 'flights'].includes(b.data.category ?? '')) continue;
+    if (b.data.eventId && os.records.get<TravelEvent>(b.data.eventId)?.data.kind !== 'journey') continue;
+    const f = billInrOf(b.data, trip) / b.data.amount;
+    for (const [p, v] of Object.entries(owedOf(b.data.amount, b.data.split))) out[p] = (out[p] ?? 0) + v * f;
+  }
+  return out;
+}
+
+/**
+ * The journeys' fares not logged yet, and for whom. A fare is logged by a spend
+ * tied to the journey, or by a transport spend of the same money (within 3%,
+ * as a booking's is); each spend answers one journey, the earliest first.
+ */
+function faresAhead(os: LifeOSContext, trip: ObjectRecord<TripData>, bills: ObjectRecord<BillLike>[], parties: Party[]) {
+  const used = new Set<string>();
+  const spends = bills.filter((b) => b.data.kind === 'spend' && b.data.amount);
+  const forWho = (b: ObjectRecord<BillLike>) => Object.entries(owedOf(b.data.amount, b.data.split)).filter(([, v]) => v > 0.005).map(([p]) => p);
+  const open = tripJourneys(os, trip.id)
+    .filter((j) => j.data.startAt)
+    .sort((a, b) => a.data.startAt! - b.data.startAt!)
+    .flatMap((j) => {
+      const rate = rateFor(trip, j.data.currency ?? trip.data.localCurrency);
+      if (!j.data.fare || rate == null) return [];
+      const each = j.data.fare * rate;
+      let who = parties;
+      for (const b of spends) {
+        if (used.has(b.id) || !who.length) continue;
+        const on = forWho(b);
+        const same = !b.data.eventId && b.data.category === 'transport' && on.every((p) => who.includes(p)) && Math.abs(billInrOf(b.data, trip) - each * on.length) < each * on.length * 0.03;
+        if (b.data.eventId !== j.id && !same) continue;
+        used.add(b.id);
+        who = who.filter((p) => !on.includes(p));
+      }
+      return who.length ? [{ j, each, who, day: isoOf(j.data.startAt!) }] : [];
+    });
+  return { open, used };
+}
+
 export function tripLedger(os: LifeOSContext, trip: ObjectRecord<TripData>, now = Date.now()): LedgerItem[] {
   const parties = tripParties(trip);
   const n = parties.length;
@@ -203,6 +248,7 @@ export function tripLedger(os: LifeOSContext, trip: ObjectRecord<TripData>, now 
     const label = e.title.replace(/^(Stay|Ticket) · /, '');
     const sub = e.data.kind === 'stay' ? nightsWord(e) : undefined;
     if (s === 'planned') {
+      if (e.data.startAt && isoOf(e.data.startAt) < isoOf(now)) continue;
       push('planned', 'estimate', m.total * rate, even(m.total * rate, who), label, e.id, sub);
       continue;
     }
@@ -216,21 +262,42 @@ export function tripLedger(os: LifeOSContext, trip: ObjectRecord<TripData>, now 
     const per = Object.fromEntries(Object.entries(owedOf(b.data.amount, b.data.split)).map(([p, v]) => [p, v * f]));
     push(b.data.category ?? 'other', 'paid', inr, per, b.title, b.id);
   }
-  for (const j of tripJourneys(os, trip.id)) {
-    const rate = rateFor(trip, j.data.currency ?? trip.data.localCurrency);
-    if (j.data.fare && rate != null) push('transport', 'estimate', j.data.fare * rate * n, even(j.data.fare * rate * n, parties), j.title, j.id);
-  }
+  // Estimates are only what is still ahead (23 Dec, Rutvij): a day that is done is what was spent on it, a fare with
+  // its spend logged is that spend, and what you spend today comes off what today was expected to cost.
+  const { startDate, endDate } = trip.data;
+  const today = isoOf(now);
+  const started = !!startDate && today >= startDate;
   const lr = rateFor(trip, trip.data.localCurrency);
+  const fares = faresAhead(os, trip, bills, parties);
+  const spentToday = started ? everydaySpent(os, trip, today, fares.used) : {};
+  const ahead = (cat: string, each: number, who: Party[], day: string | undefined, label: string, ref?: string) => {
+    if (day && day < today) return;
+    const per: Record<Party, number> = {};
+    for (const p of who) {
+      const off = day === today ? Math.min(each, spentToday[p] ?? 0) : 0;
+      if (off) spentToday[p]! -= off;
+      per[p] = each - off;
+    }
+    push(cat, 'estimate', Object.values(per).reduce((x, y) => x + y, 0), per, label, ref);
+  };
+  for (const f of fares.open) ahead('transport', f.each, f.who, f.day, f.j.title, f.j.id);
   for (const t of thingsOf(os, trip.id)) {
-    if (!t.data.cost || lr == null || !['want', 'planned', 'done'].includes(thingStatus(t))) continue;
-    push('things', 'estimate', t.data.cost * lr * n, even(t.data.cost * lr * n, parties), t.title, t.id);
+    const st = thingStatus(t);
+    // A thing you only want to do counts while you plan; once you are away it counts when it has a day.
+    if (!t.data.cost || lr == null || !(st === 'planned' || (st === 'want' && (!started || t.data.day)))) continue;
+    if (!t.data.day && endDate && today > endDate) continue;
+    ahead('things', t.data.cost * lr, parties, t.data.day, t.title, t.id);
   }
-  const { startDate, endDate, dailyAllowance } = trip.data;
-  if (dailyAllowance && lr != null && startDate && endDate) {
-    const today = isoOf(now);
-    const from = today > startDate ? today : startDate;
-    const days = Math.max(0, Math.round((new Date(`${endDate}T12:00:00`).getTime() - new Date(`${from}T12:00:00`).getTime()) / 86_400_000));
-    if (days) push('daily', 'estimate', dailyAllowance * lr * days * n, even(dailyAllowance * lr * days * n, parties), `${days} days × ${dailyAllowance.toLocaleString('en-US')} a person`);
+  if (lr != null && startDate && endDate) {
+    const days: number[] = [];
+    for (let d = started ? today : startDate; d < endDate; d = addDay(d, 1)) {
+      const each = dayBudgetOf(trip, d);
+      if (each && started && d === today) ahead('daily', each * lr, parties, d, 'Today, what is left of the day budget');
+      else if (each) days.push(each);
+    }
+    const each = days.reduce((x, y) => x + y, 0) * lr;
+    const word = days.length === 1 ? 'day' : 'days';
+    if (days.length) push('daily', 'estimate', each * n, even(each * n, parties), new Set(days).size === 1 ? `${days.length} ${word} × ${days[0]!.toLocaleString('en-US')} a person` : `${days.length} ${word} at their own budgets`);
   }
   return items;
 }
@@ -376,8 +443,8 @@ export function costByDay(os: LifeOSContext, trip: ObjectRecord<TripData>, party
     days.set(d, { day: d, projected: 0, allowance: 0, stay: 0, fares: 0, things: 0, spent: 0, cats: {}, stopId: night?.stopId ?? null, moving: false, toStopId: null });
   }
   const perHead = (inr: number, who: Party[]) => (party ? (who.includes(party) ? inr / who.length : 0) : inr);
-  if (trip.data.dailyAllowance && lr != null && (!party || parties.includes(party))) {
-    for (const d of days.values()) d.allowance = trip.data.dailyAllowance * lr * (party ? 1 : n);
+  if (lr != null && (!party || parties.includes(party))) {
+    for (const d of days.values()) d.allowance = dayBudgetOf(trip, d.day) * lr * (party ? 1 : n);
   }
   for (const e of tripStays(os, trip.id)) {
     if (statusOf(e) === 'cancelled') continue;
@@ -421,6 +488,128 @@ export function costByDay(os: LifeOSContext, trip: ObjectRecord<TripData>, party
   return [...days.values()].map((d) => ({ ...d, projected: d.allowance + d.stay + d.fares + d.things }));
 }
 
+/** What a day costs as it stands: once done, what was spent on it; today, that or what was expected if more; ahead, what is expected. */
+export const dayStands = (d: DayCost, today: string): number => (d.day < today ? d.spent : d.day === today ? Math.max(d.spent, d.projected) : d.projected);
+
+/**
+ * Today's money (23 Dec, Rutvij), for one person or everyone: the day's budget
+ * you set and what is left of it, and what a day may cost from here for the
+ * trip to stay under the Budget: the cap, less what was spent before today and
+ * what bookings still need, over the days left with today in. No estimates in
+ * it. Before the trip it is the first day; once the trip is over, null.
+ */
+export interface DayMoney {
+  day: string;
+  started: boolean;
+  spent: number;
+  budget: number | null;
+  daysLeft: number;
+  ceiling: { cap: number; perDay: number; before: number; toPay: number } | null;
+}
+
+export function dayMoney(os: LifeOSContext, trip: ObjectRecord<TripData>, party?: Party, now = Date.now()): DayMoney | null {
+  const { startDate, endDate } = trip.data;
+  const today = isoOf(now);
+  if (!startDate || !endDate || endDate < startDate || today > endDate) return null;
+  const started = today >= startDate;
+  const day = started ? today : startDate;
+  const heads = party ? 1 : tripParties(trip).length;
+  const on = started ? everydaySpent(os, trip, day) : {};
+  const spent = party ? on[party] ?? 0 : Object.values(on).reduce((a, v) => a + v, 0);
+  const lr = rateFor(trip, trip.data.localCurrency);
+  const budget = dayBudgetOf(trip, day);
+  const daysLeft = Math.round((dayMs(endDate) - dayMs(day)) / 86_400_000) + 1;
+  const items = tripLedger(os, trip, now);
+  const p = projectedOf(items, party);
+  const before = p.paid - spent;
+  const toPay = p.booked + projectedOf(items.filter((i) => i.cat === 'planned'), party).total;
+  const cap = (trip.data.budget ?? 0) * heads;
+  return { day, started, spent, budget: budget && lr != null ? budget * lr * heads : null, daysLeft, ceiling: cap ? { cap, perDay: (cap - before - toPay) / daysLeft, before, toPay } : null };
+}
+
+/**
+ * Every spend on the trip to look through (23 Dec, Rutvij): the Bills, and what
+ * bookings say is paid or still to pay that no Bill has. Paybacks are nobody's
+ * spend. `share` is each person's part of `inr`, `paid` who paid it, `toPay`
+ * what the shop or hotel is still owed.
+ */
+export interface SpendRow {
+  id: string;
+  booking: boolean;
+  title: string;
+  date: string;
+  cat: string;
+  inr: number;
+  toPay: number;
+  share: Record<Party, number>;
+  owe: Record<Party, number>;
+  paid: Record<Party, number>;
+  /** The days it counts on (a stay's nights), each with its part. */
+  days: Array<[string, number]>;
+  receipt: boolean;
+}
+
+export function spendRows(os: LifeOSContext, trip: ObjectRecord<TripData>, now = Date.now()): SpendRow[] {
+  const times = (m: Record<Party, number>, f: number) => Object.fromEntries(Object.entries(m).filter(([, v]) => v > 0.005).map(([p, v]) => [p, v * f]));
+  const rows: SpendRow[] = tripBills(os, trip.id)
+    .filter((b) => b.data.kind === 'spend' && b.data.amount)
+    .map((b) => {
+      const inr = billInrOf(b.data, trip);
+      const f = inr / b.data.amount;
+      const open = Math.max(0, b.data.amount - paidSoFar(b.data)) / b.data.amount;
+      const share = times(owedOf(b.data.amount, b.data.split), f);
+      return { id: b.id, booking: false, title: b.title, date: b.data.date, cat: b.data.category ?? 'other', inr, toPay: inr * open, share, owe: times(share, open), paid: times(b.data.split.payers, f), days: spendDays(os, b), receipt: !!b.data.receipt };
+    });
+  const bookings = new Map<string, SpendRow>();
+  for (const it of tripLedger(os, trip, now)) {
+    const e = it.level !== 'estimate' && it.ref ? os.records.get<TravelEvent>(it.ref) : null;
+    if (e?.object !== 'event') continue;
+    const nights = e.data.kind === 'stay' && e.data.startAt ? stayNights(e) : null;
+    const date = e.data.startAt ? isoOf(e.data.startAt) : trip.data.startDate ?? isoOf(now);
+    const row = bookings.get(e.id) ?? { id: e.id, booking: true, title: it.label, date, cat: it.cat, inr: 0, toPay: 0, share: {}, owe: {}, paid: {}, days: nights ? nights.map((d) => [d, 1 / nights.length] as [string, number]) : [[date, 1] as [string, number]], receipt: false };
+    if (it.level === 'paid') Object.assign(row, { inr: it.inr, share: it.per, paid: e.data.paidBy ? { [e.data.paidBy]: it.inr } : {} });
+    else Object.assign(row, { toPay: it.inr, owe: it.per });
+    bookings.set(e.id, row);
+  }
+  return [...rows, ...bookings.values()];
+}
+
+/** What to look at: a day, a category, a person, and for them what they paid or their share. */
+export interface SpendPick {
+  day?: string | null;
+  cat?: string | null;
+  who?: Party | null;
+  by?: 'paid' | 'share';
+}
+
+/**
+ * The spends that fit, with the amount asked about (the whole, what the person
+ * paid, or their share), and the sums beside them: each person's share and paid
+ * over the same day and category, and each category over the same day and person.
+ */
+export function lookThrough(rows: SpendRow[], pick: SpendPick) {
+  const { day, cat, who, by = 'share' } = pick;
+  const at = (r: SpendRow) => (day ? r.days.find(([d]) => d === day)?.[1] ?? 0 : 1);
+  const all = rows.map((r) => {
+    const f = at(r);
+    const paid = who ? r.paid[who] ?? 0 : 0;
+    const inr = who ? (by === 'paid' ? paid : r.share[who] ?? 0) : r.inr;
+    const toPay = who ? (by === 'paid' ? (r.inr ? (r.toPay * paid) / r.inr : 0) : r.owe[who] ?? 0) : r.toPay;
+    return { row: r, f, inr: inr * f, toPay: toPay * f };
+  });
+  const fits = (x: (typeof all)[number]) => x.inr > 0.005 || x.toPay > 0.005;
+  const list = all.filter((x) => fits(x) && (!cat || x.row.cat === cat));
+  const people: Record<Party, { share: number; paid: number }> = {};
+  for (const { row, f } of all) {
+    if (cat && row.cat !== cat) continue;
+    for (const [p, v] of Object.entries(row.share)) (people[p] ??= { share: 0, paid: 0 }).share += v * f;
+    for (const [p, v] of Object.entries(row.paid)) (people[p] ??= { share: 0, paid: 0 }).paid += v * f;
+  }
+  const cats: Record<string, number> = {};
+  for (const x of all) if (fits(x)) cats[x.row.cat] = (cats[x.row.cat] ?? 0) + x.inr;
+  return { list, total: list.reduce((n, x) => n + x.inr, 0), toPay: list.reduce((n, x) => n + x.toPay, 0), people, cats };
+}
+
 /** One day's spends in ₹, as a record of who paid what: the group's total, each person's paid and part, and every spend that day (paybacks left out). */
 export interface DaySpend {
   total: number;
@@ -459,6 +648,9 @@ export type Insight =
 
 export function moneyInsights(os: LifeOSContext, trip: ObjectRecord<TripData>, days: DayCost[], items: LedgerItem[], party?: Party, now = Date.now()): Insight[] {
   const out: Insight[] = [];
+  // A day that is done is what was spent on it, so its plan's fares and night don't explain it.
+  const today = isoOf(now);
+  days = days.map((d) => ({ ...d, projected: dayStands(d, today), ...(d.day < today ? { fares: 0, stay: d.cats.stays ?? 0 } : {}) }));
   const priced = days.filter((d) => d.projected > 0.5);
   if (priced.length >= 2) {
     const top = priced.reduce((a, b) => (b.projected > a.projected ? b : a));
@@ -490,7 +682,6 @@ export function moneyInsights(os: LifeOSContext, trip: ObjectRecord<TripData>, d
   const cap = trip.data.budget ? trip.data.budget * (party ? 1 : tripParties(trip).length) : 0;
   if (cap) {
     const left = cap - projectedOf(items, party).total;
-    const today = isoOf(now);
     const ahead = days.filter((d) => d.day >= today).length;
     if (left > 0.5 && ahead) out.push({ kind: 'spare', left, days: ahead, perDay: left / ahead });
   }

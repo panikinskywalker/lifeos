@@ -43,6 +43,7 @@ export const tripRoutes = {
   booking: (eventId: string) => mod('booking', { event: eventId }),
   stay: (eventId: string) => mod('stay', { event: eventId }),
   money: (tripId: string, tab?: 'budget' | 'settle') => mod('money', { trip: tripId, tab }),
+  spends: (tripId: string, pick: { who?: string; by?: 'share' | 'paid'; cat?: string; day?: string } = {}) => mod('spends', { trip: tripId, ...pick }),
   spend: (tripId: string) => mod('spend', { trip: tripId }),
   receipt: (tripId: string) => mod('receipt', { trip: tripId }),
   payback: (tripId: string, from?: string, to?: string, amount?: number) => mod('payback', { trip: tripId, from, to, amount: amount != null ? String(Math.round(amount)) : undefined }),

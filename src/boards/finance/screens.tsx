@@ -16,6 +16,7 @@ import { subscriptionRunRate } from '@modules/finance/reports';
 import { comingUp, monthClose, pace, type MonthClose, type Pace } from '@modules/finance/home';
 import { balances } from '@modules/finance/split';
 import { PAYEE_WHO } from '@modules/finance/filing/payee';
+import { dayMoney, projectedOf, tripLedger, tripPhase, trips, type TripData } from '@modules/travel';
 import { categoryOf, INSTRUMENTS, type TransactionData } from '@modules/finance/types';
 import { ToCheckBell } from '../../screens/ToCheckBell';
 import { PayeeGuess } from './payeeGuess';
@@ -115,6 +116,8 @@ export function FinanceHome(_: { ctx: LifeOSContext; params: Record<string, stri
 
       {data.pace ? <PaceLine p={data.pace} /> : null}
 
+      <TripLine />
+
       <TrackColumns
         label="ANALYTICS"
         period={chartPeriod}
@@ -191,6 +194,31 @@ function PaceLine({ p }: { p: Pace }) {
         )}
       </Text>
     </View>
+  );
+}
+
+/** The trip you are on: your part so far against its cap, and what today can take; opens the trip's Money. */
+function TripLine() {
+  const os = useOS();
+  const t = useTheme();
+  const router = useRouter();
+  const d = useLive((o) => {
+    const trip: ObjectRecord<TripData> | undefined = o.registry.objects.has('trip') ? trips(o).find((x) => tripPhase(x.data) === 'away') : undefined;
+    return trip ? { trip, spent: projectedOf(tripLedger(o, trip), 'me').paid, day: dayMoney(o, trip, 'me') } : null;
+  });
+  if (!d) return null;
+  const money = (n: number) => os.format.currency(Math.round(n));
+  const cap = d.day?.ceiling;
+  const line = [d.day ? `${money(d.day.spent)} today` : null, cap ? (cap.perDay > 0 ? `${money(cap.perDay)} a day keeps you under ${shortMoney(os, cap.cap)}` : `over your ${shortMoney(os, cap.cap)}`) : null].filter(Boolean).join(' · ');
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${d.trip.title}, ${money(d.spent)} yours so far, ${line}. Opens the trip's money`} onPress={() => router.push({ pathname: '/module/[id]/[page]', params: { id: 'travel', page: 'money', trip: d.trip.id } } as never)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 24, backgroundColor: t.c.bg.tileRaised, marginTop: -10, opacity: pressed ? 0.85 : 1 })}>
+      <IconDisc icon="plane" />
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <Text numberOfLines={1} style={{ fontSize: 15, lineHeight: 20, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{`${d.trip.title} · ${money(d.spent)} yours so far`}</Text>
+        <Text variant="caption" color="secondary" numberOfLines={2}>{line}</Text>
+      </View>
+      <Icon name="chevron-right" size={16} color={t.c.fg.secondary} />
+    </Pressable>
   );
 }
 

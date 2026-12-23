@@ -5,7 +5,8 @@ import type { AccountData, InvestmentData, SubscriptionData, TransactionData } f
 import { categoryTargets } from './categories';
 import { toInr } from './filing/fx';
 import { incomeSql, MONEY_KINDS_SQL, spentSql } from '@core/dashboard/money';
-import { owedOf, type SplitSpec } from '@core/money/split';
+import { owedOf } from '@core/money/split';
+import { withInr, type BillData } from './bills';
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -192,8 +193,8 @@ export function tripShares(os: LifeOSContext, start: string, end: string): Array
   );
   const out: Array<{ id: string; date: string; category: string; amount: number }> = [];
   for (const r of rows) {
-    const d = JSON.parse(r.data) as { amount: number; inr?: number; date: string; category?: string; split: SplitSpec; instalments?: Array<{ date: string; amount: number }> };
-    const mine = d.amount ? (owedOf(d.amount, d.split).me ?? 0) * ((d.inr ?? d.amount) / d.amount) : 0;
+    const d = withInr(os, JSON.parse(r.data) as BillData);
+    const mine = d.amount ? (owedOf(d.amount, d.split).me ?? 0) * ((d.inr ?? 0) / d.amount) : 0;
     // Paid over time: your share counts a part on each payment's day; what isn't paid yet, once it is.
     const parts = d.instalments ? d.instalments.map((x) => ({ date: x.date, amount: (mine * x.amount) / d.amount })) : [{ date: d.date, amount: mine }];
     for (const x of parts) if (x.amount > 0.005 && x.date >= start && x.date <= end) out.push({ id: r.id, date: x.date, category: TRIP_CAT[d.category ?? ''] ?? 'travel', amount: Math.round(x.amount * 100) / 100 });

@@ -14,6 +14,7 @@ import { BillScreen } from './bill';
 import { sectionRoute } from './jp/host';
 import { StayScreen } from './jp/stay';
 import { SpendScreen } from './jp/spend';
+import { SpendsScreen } from './jp/spends';
 import { ReceiptScreen } from './jp/receipt';
 import { PaybackScreen } from './jp/payback';
 import { SearchScreen } from './jp/search';
@@ -52,6 +53,7 @@ export const travelBoard: BoardManifest = {
     { key: 'bill', title: 'Expense', component: BillScreen, noBar: true },
     { key: 'prep', title: 'Prep', component: sectionRoute('prep'), noBar: true },
     { key: 'stay', title: 'Stay', component: StayScreen, noBar: true },
+    { key: 'spends', title: 'Spends', component: SpendsScreen, noBar: true },
     { key: 'spend', title: 'Log a spend', component: SpendScreen, noBar: true },
     { key: 'receipt', title: 'Split a receipt', component: ReceiptScreen, noBar: true },
     { key: 'payback', title: 'Pay back', component: PaybackScreen, noBar: true },

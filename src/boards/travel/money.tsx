@@ -13,9 +13,10 @@ import { useLive } from '@ui/hooks';
 import { RingBadges, useToast } from '@ui/kit';
 import { blocks } from '@ui/theme/tokens';
 import { BILL_CATEGORIES, makeBill, type BillData } from '@modules/finance';
-import { billInrOf, spendTotals, tripCsv, byCategory, checkIc, closeIcGap, IC_GAP, icCard, topUpIc, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, daySpend, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
+import { billInrOf, spendTotals, tripCsv, byCategory, checkIc, closeIcGap, IC_GAP, icCard, topUpIc, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, dayBudgetOf, dayMoney, daySpend, dayStands, lookThrough, spendRows, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
 import { Anim, bgImage, MONO, TopTabs } from './jp/kit';
 import { arrange, FLOW, flowOf, type SpendSort } from './flow';
+import { PeopleTable } from './jp/spends';
 import { C, FACE, money, symOf, TripHeader, TripScreen, tripRoutes, useMoneyUnit, useShow, goTrip } from './jp/shell';
 
 /**
@@ -320,9 +321,17 @@ function Budget({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
         </Bleed>
       </Anim>
 
+      <Anim k="jr" delay={200}>
+        <DayCard trip={trip} ctx={ctx} toast={toast} who={who} whoName={whoName} show={show} />
+      </Anim>
+
+      <Anim k="jr" delay={215}>
+        <WhoSpent trip={trip} names={names} show={show} />
+      </Anim>
+
       <Anim k="jr" delay={230} style={{ gap: 12 }}>
         <Seg options={[{ value: 'paid', label: 'Paid' }, { value: 'booked', label: '+ Booked' }, { value: 'estimate', label: '+ Estimates' }]} value={level} onChange={setLevel} />
-        <Projected p={p} cap={cap} level={level} whoName={whoName} show={show} cats={byCategory(items, who)} />
+        <Projected p={p} cap={cap} level={level} whoName={whoName} show={show} cats={byCategory(items, who)} ahead={byCategory(d.ledger.filter((i) => i.level === 'estimate'), who)} />
       </Anim>
 
       <Anim k="jr" delay={290}>
@@ -348,7 +357,7 @@ function Budget({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
       ) : null}
 
       <Anim k="jr" delay={470}>
-        <WhereItGoes items={items} who={who} whoName={whoName} total={p.total} show={show} />
+        <WhereItGoes items={items} who={who} whoName={whoName} total={p.total} show={show} onSpends={(cat) => router.push(tripRoutes.spends(trip.id, { cat, who }))} />
       </Anim>
 
       {d.journeys.length ? (
@@ -427,7 +436,7 @@ function LogRow({ tripId }: { tripId: string }) {
   );
 }
 
-function Projected({ p, cap, level, whoName, show, cats }: { p: ReturnType<typeof projectedOf>; cap: number; level: LevelPick; whoName: string; show: (n: number, c?: boolean) => string; cats: Array<{ cat: string; inr: number }> }) {
+function Projected({ p, cap, level, whoName, show, cats, ahead }: { ahead: Array<{ cat: string; inr: number }>; p: ReturnType<typeof projectedOf>; cap: number; level: LevelPick; whoName: string; show: (n: number, c?: boolean) => string; cats: Array<{ cat: string; inr: number }> }) {
   const over = cap > 0 && p.total > cap;
   const [why, setWhy] = useState(false);
   const rest = cap > p.total ? cap - p.total : 0;
@@ -467,6 +476,11 @@ function Projected({ p, cap, level, whoName, show, cats }: { p: ReturnType<typeo
           </View>
         ))}
       </View>
+      {level === 'estimate' ? (
+        <Text style={{ color: C.mid, fontSize: 12, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.m }}>
+          {ahead.length ? `Estimates are only what is still ahead: ${ahead.map((x) => `${catLabel(x.cat).toLowerCase()} ${show(x.inr, true)}`).join(', ')}. A day that is done counts what you spent on it.` : 'Nothing estimated: this is all spent or booked.'}
+        </Text>
+      ) : null}
       {over ? (
         <View style={{ gap: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.line }}>
           <Text style={{ color: C.white, fontSize: 14, lineHeight: 19, fontFamily: F.s }}>{`${show(p.total - cap)} over the ${show(cap)} cap. Where it goes:`}</Text>
@@ -485,6 +499,104 @@ function Projected({ p, cap, level, whoName, show, cats }: { p: ReturnType<typeo
           ) : null}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * Today (23 Dec, Rutvij): the day's budget you set and what is left of it, and
+ * the most a day can take from here with the trip still under its cap.
+ */
+function DayCard({ trip, ctx, toast, who, whoName, show }: { trip: ObjectRecord<TripData>; ctx: LifeOSContext; toast: ReturnType<typeof useToast>; who: Party | undefined; whoName: string; show: (n: number, c?: boolean) => string }) {
+  const router = useRouter();
+  const [edit, setEdit] = useState<string | null>(null);
+  const d = useLive((os) => dayMoney(os, os.records.get<TripData>(trip.id) ?? trip, who), [trip.id, trip.version, who]);
+  if (!d) return null;
+  const local = trip.data.localCurrency ?? 'INR';
+  const own = trip.data.dayBudgets?.[d.day] != null;
+  const save = (every: boolean) => {
+    const v = Number((edit ?? '').replace(/[^\d.]/g, ''));
+    const prev = { dailyAllowance: trip.data.dailyAllowance, dayBudgets: trip.data.dayBudgets };
+    const { [d.day]: _, ...others } = trip.data.dayBudgets ?? {};
+    ctx.records.update<TripData>(trip.id, { data: every ? { dailyAllowance: v > 0 ? v : undefined, dayBudgets: others } : { dayBudgets: v > 0 ? { ...others, [d.day]: v } : others } }, 'user');
+    toast.show({ message: every ? 'Budget set for every day' : `Budget set for ${dayMonth(d.day)}`, icon: 'check', undo: () => void ctx.records.update<TripData>(trip.id, { data: prev }, 'user') });
+    setEdit(null);
+  };
+  const cap = d.ceiling;
+  // The yardstick: your budget for the day, else what a day can take under the cap.
+  const mark = d.budget ?? (cap && cap.perDay > 0 ? cap.perDay : null);
+  const left = mark == null ? null : mark - d.spent;
+  const over = left != null && left < -0.5;
+  const n = `${d.daysLeft} ${d.daysLeft === 1 ? 'day' : 'days'}`;
+  return (
+    <View style={{ ...card, padding: 18 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Label>{`${d.started ? 'TODAY' : 'FIRST DAY'} · ${weekdayDay(d.day).toUpperCase()} · ${whoName.toUpperCase()}`}</Label>
+        <View style={{ flexGrow: 1 }} />
+        <PillButton label={d.budget ? 'Change' : 'Set budget'} icon="pencil" h={34} a11y="Set the day’s budget" onPress={() => setEdit(edit == null ? String(dayBudgetOf(trip, d.day) || '') : null)} />
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 }}>
+        <Text style={{ color: over ? PINK : C.white, fontSize: 40, lineHeight: 46, letterSpacing: -1.4, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{show(left == null ? d.spent : Math.abs(left))}</Text>
+        <Text style={{ color: C.mid, fontSize: 14, lineHeight: 18, fontFamily: F.s }}>{left == null ? 'spent' : over ? 'over for the day' : 'left for the day'}</Text>
+      </View>
+      {mark ? (
+        <>
+          <View style={{ height: 10, borderRadius: 5, backgroundColor: '#303036', overflow: 'hidden' }}>
+            <View style={{ width: `${Math.min(100, (d.spent / mark) * 100)}%`, height: 10, borderRadius: 5, backgroundColor: over ? PINK : C.lime }} />
+          </View>
+          <Pressable accessibilityRole="button" accessibilityHint="Shows the day’s spends" onPress={() => router.push(tripRoutes.spends(trip.id, { day: d.day, who }))} style={{ minHeight: 24, justifyContent: 'center' }}>
+            <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${show(d.spent)} spent of ${show(mark)}${d.budget ? (own ? ', set for this day' : ' a day') : ', what a day can take'}`}</Text>
+          </Pressable>
+        </>
+      ) : null}
+      {edit != null ? (
+        <View style={{ gap: 10, padding: 12, backgroundColor: C.raised, borderRadius: 18 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text style={{ color: C.mid, fontSize: 20, fontFamily: F.b }}>{symOf(local).trim()}</Text>
+            <TextInput autoFocus value={edit} onChangeText={setEdit} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={MUTED} accessibilityLabel={`Budget for the day, ${local} a person`} style={{ flex: 1, minWidth: 0, color: C.white, fontSize: 22, fontFamily: F.b, padding: 0, minHeight: 36 }} />
+            <Text style={{ color: C.mid, fontSize: 13, fontFamily: F.m }}>a person</Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {([[`Just ${d.started ? 'today' : dayMonth(d.day)}`, false], ['Every day', true]] as const).map(([l, every]) => (
+              <Pressable key={l} accessibilityRole="button" onPress={() => save(every)} style={({ pressed }) => ({ flex: 1, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: every ? '#303036' : C.lime, opacity: pressed ? 0.8 : 1 })}>
+                <Text numberOfLines={1} style={{ color: every ? C.white : C.ink, fontSize: 14, fontFamily: F.s }}>{l}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
+      <View style={{ gap: 3, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.line }}>
+        {!cap ? (
+          <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.m }}>Set the cap below to see what a day can take.</Text>
+        ) : cap.perDay > 0 ? (
+          <Text style={{ color: C.white, fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'], fontFamily: F.s }}><Text style={{ color: C.lime, fontFamily: F.b }}>{`${show(cap.perDay)} a day`}</Text>{` for ${n} keeps ${who ? (who === 'me' ? 'you' : whoName) : 'everyone'} under ${show(cap.cap, true)}`}</Text>
+        ) : (
+          <Text style={{ color: C.white, fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'], fontFamily: F.s }}><Text style={{ color: PINK, fontFamily: F.b }}>{`${show(cap.before + cap.toPay - cap.cap)} over`}</Text>{` the ${show(cap.cap, true)} cap already, before ${d.started ? 'today' : 'you leave'}`}</Text>
+        )}
+        {cap ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${show(cap.before, true)} spent before ${d.started ? 'today' : 'the trip'}${cap.toPay > 0.5 ? `, ${show(cap.toPay, true)} still to pay on bookings` : ''}. Stays and flights are not in the day.`}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+/** Who spent and who paid, over the trip or today; a row opens that person's spends. */
+function WhoSpent({ trip, names, show }: { trip: ObjectRecord<TripData>; names: Record<string, string>; show: (n: number, c?: boolean) => string }) {
+  const router = useRouter();
+  const t0 = today();
+  const away = !!trip.data.startDate && t0 >= trip.data.startDate && t0 <= (trip.data.endDate ?? trip.data.startDate);
+  const [span, setSpan] = useState<'trip' | 'day'>('trip');
+  const d = useLive((os) => {
+    const t = os.records.get<TripData>(trip.id) ?? trip;
+    return { rows: spendRows(os, t), net: tripBalances(os, t).net };
+  }, [trip.id, trip.version]);
+  if (!d.rows.length) return null;
+  const day = away && span === 'day' ? t0 : undefined;
+  const parties = tripParties(trip);
+  return (
+    <View style={card}>
+      <CardHead title="Who spent, who paid" sub="Tap a name for their spends" right={<PillButton label="All spends" h={34} onPress={() => router.push(tripRoutes.spends(trip.id, { day }))} />} />
+      {away ? <Seg options={[{ value: 'trip', label: 'Whole trip' }, { value: 'day', label: 'Today' }]} value={span} onChange={setSpan} bg={C.raised} /> : null}
+      <PeopleTable people={lookThrough(d.rows, { day }).people} parties={parties} faces={parties} n={(p) => names[p] ?? 'Someone'} show={show} onPick={(p) => router.push(tripRoutes.spends(trip.id, { who: p, day }))} net={day ? null : d.net} />
     </View>
   );
 }
@@ -558,7 +670,7 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
   const [mode, setMode] = useState<'projected' | 'spent'>('projected');
   const [cat, setCat] = useState<string>('all');
   const t0 = today();
-  const priciest = days.reduce((a, b, i) => (b.projected > days[a]!.projected ? i : a), 0);
+  const priciest = days.reduce((a, b, i) => (dayStands(b, t0) > dayStands(days[a]!, t0) ? i : a), 0);
   const [sel, setSel] = useState(() => {
     const i = days.findIndex((d) => d.day === t0);
     return i >= 0 ? i : priciest;
@@ -567,7 +679,9 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
   const at = Math.min(sel, days.length - 1);
   const day = days[at]!;
   // One category at a time (20 Dec): what the stays, the road or food cost each day.
-  const part = (x: DayCost, c: string, m = mode) => (c === 'all' ? (m === 'projected' ? x.projected : x.spent) : m === 'projected' ? (c === 'stays' ? x.stay : c === 'transport' ? x.fares : c === 'things' ? x.things : c === 'daily' ? x.allowance : 0) : x.cats[c] ?? 0);
+  // A day that is done shows what was spent on it, in either view; today, what is spent or what was planned, if more.
+  const plan = (x: DayCost, c: string) => (c === 'stays' ? x.stay : c === 'transport' ? x.fares : c === 'things' ? x.things : c === 'daily' ? x.allowance : 0);
+  const part = (x: DayCost, c: string, m = mode) => (c === 'all' ? (m === 'projected' ? dayStands(x, t0) : x.spent) : m === 'spent' || x.day < t0 ? x.cats[c] ?? 0 : x.day === t0 ? Math.max(plan(x, c), x.cats[c] ?? 0) : plan(x, c));
   const catsHere = (m: typeof mode) => DAY_CATS.filter((c) => days.some((x) => part(x, c, m) > 0.5));
   const val = (x: DayCost) => part(x, cat);
   const pickMode = (m: typeof mode) => {
@@ -601,7 +715,7 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
   const parts = [day.allowance > 0.5 ? 'allowance' : null, day.stay > 0.5 ? 'stay' : null, day.fares > 0.5 ? 'fares' : null, day.things > 0.5 ? 'things' : null].filter(Boolean);
   return (
     <View style={card}>
-      <CardHead title="Cost by day" sub={`${whoName} · ${cat !== 'all' ? `${(DAY_CAT_LABEL[cat] ?? catLabel(cat)).toLowerCase()} only` : mode === 'projected' ? parts.join(' + ') || 'allowance + stay + fares' : 'spends that day, stays over their nights'}`} />
+      <CardHead title="Cost by day" sub={`${whoName} · ${cat !== 'all' ? `${(DAY_CAT_LABEL[cat] ?? catLabel(cat)).toLowerCase()} only` : mode === 'projected' ? (day.day < t0 ? 'done: what was spent' : `planned: ${parts.join(' + ') || 'nothing yet'}`) : 'spends that day, stays over their nights'}`} />
       <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Previous day" disabled={at <= 0} onPress={() => setSel(Math.max(0, at - 1))} style={{ justifyContent: 'center', alignItems: 'center', width: 36, height: 36, backgroundColor: C.raised, borderRadius: 18, opacity: at <= 0 ? 0.4 : 1 }}>
           <Ic n="left" size={15} />
@@ -653,7 +767,7 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
           ))}
         </View>
       </View>
-      <Seg options={[{ value: 'projected', label: 'Projected' }, { value: 'spent', label: 'Spent so far' }]} value={mode} onChange={pickMode} bg={C.raised} h={44} font={15} on={C.lime} bold />
+      <Seg options={[{ value: 'projected', label: 'Spent + planned' }, { value: 'spent', label: 'Spent so far' }]} value={mode} onChange={pickMode} bg={C.raised} h={44} font={15} on={C.lime} bold />
       {catsHere(mode).length > 1 ? (
         <Bleed>
           {['all', ...catsHere(mode)].map((c) => {
@@ -840,7 +954,7 @@ function Insights({ insights, who, whoName, stops, show, onPress }: { insights: 
 
 /* Where the money goes ---------------------------------------------- */
 
-function WhereItGoes({ items, who, whoName, total, show }: { items: LedgerItem[]; who: Party | undefined; whoName: string; total: number; show: (n: number, c?: boolean) => string }) {
+function WhereItGoes({ items, who, whoName, total, show, onSpends }: { onSpends: (cat: string) => void; items: LedgerItem[]; who: Party | undefined; whoName: string; total: number; show: (n: number, c?: boolean) => string }) {
   const [open, setOpen] = useState<string | null>('stays');
   const [all, setAll] = useState(false);
   const cats = byCategory(items, who);
@@ -857,18 +971,25 @@ function WhereItGoes({ items, who, whoName, total, show }: { items: LedgerItem[]
       <View>
         {cats.map((c, ci) => {
           const isOpen = open === c.cat;
+          const spent = c.items.some((i) => i.level !== 'estimate');
+          const toggle = () => { setOpen(isOpen ? null : c.cat); setAll(false); };
           const lines = isOpen ? categoryLines(c.items, who) : [];
           const shown = all ? lines : lines.slice(0, 3);
           const restSum = lines.slice(3).reduce((a, l) => a + l.inr, 0);
           return (
             <Anim key={c.cat} k="jr" delay={300 + ci * 50} style={{ gap: 4, paddingVertical: 6, borderTopWidth: ci ? 1 : 0, borderTopColor: C.line }}>
-              <Pressable accessibilityRole="button" accessibilityState={{ expanded: isOpen }} onPress={() => { setOpen(isOpen ? null : c.cat); setAll(false); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 34 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Pressable accessibilityRole="button" accessibilityHint={spent ? 'Shows every spend in it, and who paid' : undefined} accessibilityState={{ expanded: isOpen }} onPress={() => (spent ? onSpends(c.cat) : toggle())} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}>
                 <View style={{ width: 8, height: 8, backgroundColor: CAT_COLOR[c.cat] ?? CAT_COLOR.other, borderRadius: 4 }} />
                 <Text numberOfLines={1} style={{ color: C.white, fontSize: 15, fontFamily: F.s, flexGrow: 1, flexShrink: 1 }}>{CATEGORY_LABEL[c.cat] ?? catLabel(c.cat)}</Text>
                 <Text style={{ width: 40, color: MUTED, fontSize: 13, textAlign: 'right', fontVariant: ['tabular-nums'], fontFamily: F.s }}>{`${Math.round((c.inr / (total || 1)) * 100)}%`}</Text>
                 <Text numberOfLines={1} style={{ width: 84, color: C.white, fontSize: 15, textAlign: 'right', fontVariant: ['tabular-nums'], fontFamily: F.b }}>{show(c.inr)}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={isOpen ? 'Hide the lines' : 'Show the lines here'} onPress={toggle} style={{ width: 36, height: 44, alignItems: 'flex-end', justifyContent: 'center' }}>
                 <Ic n={isOpen ? 'down' : 'right'} color={MUTED} />
               </Pressable>
+              </View>
+              {isOpen && spent ? <View style={{ flexDirection: 'row', paddingLeft: 18, paddingBottom: 4 }}><PillButton label="Every spend, by person" h={34} onPress={() => onSpends(c.cat)} /></View> : null}
               {shown.map((l, i) => (
                 <View key={`${l.ref ?? ''}${i}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 30, paddingLeft: 18 }}>
                   <Text numberOfLines={1} style={{ flexGrow: 1, flexShrink: 1, color: C.mid, fontSize: 13, fontFamily: F.r }}>{l.sub ? `${l.label} · ${l.sub}` : l.label}</Text>
@@ -1317,7 +1438,8 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
 
       <Anim k="jr" delay={530}>
         <View style={{ ...card, gap: 4 }}>
-          <CardHead title="Expenses and payments" sub={`${spends} ${spends === 1 ? 'expense' : 'expenses'} · ${pays} ${pays === 1 ? 'payback' : 'paybacks'}${isMe ? '' : ` · as ${n(me)}`}`} right={d.bills.length ? <PillButton label="Export" icon="down" onPress={() => void exportCsv()} a11y="Export as a spreadsheet" /> : undefined} />
+          <CardHead title="Expenses and payments" sub={`${spends} ${spends === 1 ? 'expense' : 'expenses'} · ${pays} ${pays === 1 ? 'payback' : 'paybacks'}${isMe ? '' : ` · as ${n(me)}`}`} />
+          {d.bills.length ? <View style={{ flexDirection: 'row', gap: 8 }}><PillButton label="Look through" icon="sliders" h={34} onPress={() => router.push(tripRoutes.spends(trip.id, { who: person ?? undefined, cat: cat ?? undefined }))} a11y="Look through the spends by person, category and day" /><PillButton label="Export" h={34} icon="down" onPress={() => void exportCsv()} a11y="Export as a spreadsheet" /></View> : null}
           <View style={{ paddingTop: 6, paddingBottom: 4 }}>
             <Bleed>
               {([['all', 'All', null], ['spend', 'Expenses', null], ['mine', isMe ? 'I paid' : `${n(me)} paid`, FLOW.lent], ['in', isMe ? 'Paid back to me' : `Paid back to ${n(me)}`, FLOW.in], ['out', isMe ? 'I paid back' : `${n(me)} paid back`, FLOW.out]] as const).map(([k, l, dot]) => {
@@ -1505,6 +1627,7 @@ const WHEEL_ICON: Record<string, string> = { food: 'fork.knife', transport: 'bus
 
 /** What the trip spent, on the kit's ring: everyone's total or one person's share, by category, or the total by person. */
 function SpendWheel({ trip, names, show }: { trip: ObjectRecord<TripData>; names: Record<string, string>; show: (n: number, c?: boolean) => string }) {
+  const router = useRouter();
   const parties = tripParties(trip);
   const [who, setWho] = useState<Party | 'all'>('all');
   const [by, setBy] = useState<'cat' | 'person'>('cat');
@@ -1537,6 +1660,7 @@ function SpendWheel({ trip, names, show }: { trip: ObjectRecord<TripData>; names
         caption={mine ? `${who === 'me' ? 'your' : `${n(who as Party)}’s`} share · paid ${show(mine.paid, true)}` : 'spent on the trip'}
         format={(v) => show(v, true)}
         open={false}
+        action={{ label: 'See every spend', onPress: () => router.push(tripRoutes.spends(trip.id, who === 'all' ? {} : { who })) }}
         parts={parts}
       />
     </View>
