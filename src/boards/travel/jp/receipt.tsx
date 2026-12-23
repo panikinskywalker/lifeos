@@ -10,12 +10,12 @@ import { PHOTO_MODEL } from '@core/ai/brainModel';
 import type { Party } from '@core/money/split';
 import { useToast } from '@ui/kit';
 import { persistAttachment } from '@ui/lib/files';
-import { BILL_CATEGORIES, makeBill, parseReceipt, receiptQuestion, receiptShares, startCategory, type ReceiptRead } from '@modules/finance';
-import { rateFor, tripParties } from '@modules/travel';
+import { BILL_CATEGORIES, makeBill, parseReceipt, receiptQuestion, receiptShares, startCategory, type PaidWith, type ReceiptRead } from '@modules/finance';
+import { checkIc, icCardFor, icCards, icUsedAfter, rateFor, saveIcCard, tripParties } from '@modules/travel';
 import { Anim, JP_SANS } from './kit';
 import { C, isJapan, money, tripRoutes, goTrip } from './shell';
 import { CAT_ICON, F, Face, faceColor, Ic, Label, today, useNames, useTrip } from '../money';
-import { SheetFrame } from './spend';
+import { PaidWithRow, SheetFrame } from './spend';
 
 /**
  * Split a receipt, drawn to JP-Receipt: a photo you take on purpose goes to
@@ -24,10 +24,17 @@ import { SheetFrame } from './spend';
  * is shared by all (receiptShares). Saved to Settle up as one Bill, split
  * exactly, with the lines kept as its notes and the photo as its receipt (a
  * copy in the app's own folder). Who paid is a row of faces, you first. Shared
- * with a Splitwise group, the photo and the lines go there too.
+ * with a Splitwise group, the photo and the lines go there too. What it prints
+ * of the payment (24 Dec) is filled in: the day, how it was paid, which of your
+ * IC cards and what that had left, which becomes the card's balance.
  */
 
 const MAX_BASE64 = 4_500_000;
+/** A printed day ahead of today, or months back, is a misread. */
+const dayOk = (d: string) => {
+  const age = (Date.parse(today()) - Date.parse(d)) / 86_400_000;
+  return age >= 0 && age < 60;
+};
 
 export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Record<string, string> }) {
   const router = useRouter();
@@ -46,6 +53,11 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
   const [picked, setCat] = useState<string | null>(null);
   const suggested = read?.category ?? startCategory(name || read?.shop || '');
   const cat = picked ?? suggested;
+  // How it was paid, as printed until you pick; the printed IC balance is kept unless you used the card on a later day.
+  const [paidWith, setPaidWith] = useState<PaidWith | undefined>();
+  const [ic, setIc] = useState<string | null>(null);
+  const [keepBalance, setKeepBalance] = useState<boolean | null>(null);
+  const [date, setDate] = useState(today());
   const close = () => (router.canGoBack() ? router.back() : trip ? goTrip(router, tripRoutes.money(trip.id, 'settle')) : router.replace(tripRoutes.travel));
   if (!trip) {
     return (
@@ -83,6 +95,10 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
       setRead(rr);
       setName(rr.shop ?? '');
       setCat(null);
+      setDate(rr.date && dayOk(rr.date) ? rr.date : today());
+      setPaidWith(rr.paidWith);
+      setIc(rr.paidWith === 'ic' ? icCardFor(ctx, trip, { last4: rr.icLast4, balance: rr.icBalance, amount: rr.total }) : null);
+      setKeepBalance(null);
       setWho(rr.items.map(() => []));
     } catch (e) {
       setError(`Couldn’t open the camera or your photos (${(e as Error).message?.slice(0, 120) ?? 'unknown'}).`);
@@ -96,16 +112,31 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
   const total = read ? read.total : 0;
   const extra = Math.round((total - itemsTotal) * 100) / 100;
   const shares = read ? receiptShares(read.items, who, parties, total) : {};
+  const mine = payer === 'me' && paidWith === 'ic';
+  const cards = [...icCards(ctx, trip.id), ...(read?.icLast4 && !icCards(ctx, trip.id).some((c) => c.last4 === read.icLast4) ? [{ id: 'new', name: `New card ··${read.icLast4}`, last4: read.icLast4 }] : [])];
+  const printed = mine && read?.paidWith === 'ic' && read.currency === (trip.data.localCurrency ?? 'JPY') ? read.icBalance : undefined;
+  const keep = keepBalance ?? !(ic && icUsedAfter(ctx, trip, ic, date));
   const save = async () => {
     if (!read || saving) return;
+    if (mine && !ic) return setError('Tap which IC card you paid with.');
     setSaving(true);
     // The picker's copy is in a cache Android may clear: the photo is kept in the app's own folder.
     const kept = photo ? await persistAttachment(photo.uri, `receipt-${read.shop ?? 'photo'}.${photo.mime === 'image/png' ? 'png' : 'jpg'}`) : null;
     const rate = rateFor(trip, read.currency);
     const notes = read.items.map((it, i) => `${it.name}${it.en ? ` (${it.en})` : ''}${it.qty > 1 ? ` ×${it.qty}` : ''} · ${money(it.price, read.currency)} · ${(who[i]?.length ? who[i]! : parties).map(n).join(', ')}`).join('\n');
     const title = name.trim() || read.shop || 'A receipt';
-    const b = makeBill(ctx, title, { amount: total, currency: read.currency, rate: rate ?? undefined, date: today(), category: cat, split: { payers: { [payer]: total }, method: 'exact', shares }, tripId: trip.id, groupId: trip.data.groupId, notes, receipt: photo && kept ? { uri: kept, name: title, mime: photo.mime } : undefined });
-    toast.show({ message: `${Object.keys(shares).length} shares saved to Settle up`, icon: 'check', undo: () => ctx.records.delete(b.id, 'user') });
+    const undos: Array<() => void> = [];
+    let icCard = mine ? ic! : undefined;
+    // A card first seen here is added; one without its digits learns them, so the next scan knows it.
+    if (icCard && read.paidWith === 'ic' && read.icLast4 && (icCard === 'new' || !cards.find((c) => c.id === icCard)?.last4)) {
+      const saved = saveIcCard(ctx, trip.id, { id: icCard === 'new' ? undefined : icCard, last4: read.icLast4 });
+      icCard = saved.id;
+      undos.push(saved.undo);
+    }
+    const b = makeBill(ctx, title, { amount: total, currency: read.currency, rate: rate ?? undefined, date, paidWith, icCard, category: cat, split: { payers: { [payer]: total }, method: 'exact', shares }, tripId: trip.id, groupId: trip.data.groupId, notes, receipt: photo && kept ? { uri: kept, name: title, mime: photo.mime } : undefined });
+    const check = icCard && printed != null && keep ? checkIc(ctx, trip, printed, Date.now(), icCard) : null;
+    if (check) undos.push(check.undo);
+    toast.show({ message: `${Object.keys(shares).length} shares saved to Settle up${check && check.gap > 0.5 ? ` · ${money(check.gap, read.currency)} on the card not logged` : ''}`, icon: 'check', undo: () => { ctx.records.delete(b.id, 'user'); undos.reverse().forEach((u) => u()); } });
     close();
   };
   return (
@@ -192,6 +223,29 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
               })}
             </View>
           </View>
+          <View style={{ gap: 8 }}>
+            <Label>PAID WITH</Label>
+            <PaidWithRow value={paidWith} card={ic} cards={payer === 'me' ? cards : []} onPick={(w, c) => { setPaidWith(w); setIc(c ?? null); setKeepBalance(null); setError(null); }} />
+            {mine && !ic ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.s }}>Paid with an IC card. Tap which one.</Text> : null}
+            {mine && ic && printed != null ? (
+              <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: keep }} onPress={() => setKeepBalance(!keep)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36 }}>
+                <View style={{ justifyContent: 'center', alignItems: 'center', width: 22, height: 22, backgroundColor: keep ? C.lime : 'transparent', borderWidth: keep ? 0 : 1.5, borderColor: MUTED, borderRadius: 11 }}>{keep ? <Ic n="check" size={13} color={C.ink} /> : null}</View>
+                <Text style={{ flexShrink: 1, color: C.white, fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{`Set its balance to ${money(printed, read.currency)}, as printed`}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {read.date && dayOk(read.date) && read.date !== today() ? (
+            <View style={{ gap: 8 }}>
+              <Label>DAY</Label>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {[read.date, today()].map((d) => (
+                  <Pressable key={d} accessibilityRole="button" accessibilityState={{ selected: d === date }} onPress={() => setDate(d)} style={{ justifyContent: 'center', height: 36, paddingHorizontal: 14, backgroundColor: d === date ? C.white : C.raised, borderRadius: 18 }}>
+                    <Text style={{ color: d === date ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>{d === today() ? 'Today' : `${new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, as printed`}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ) : null}
           <Label>TAP FACES TO SAY WHO HAD EACH</Label>
           <View>
             {read.items.map((it, i) => (

@@ -64,6 +64,20 @@ export function splitProblem(amount: number, spec: SplitSpec): string | null {
   return null;
 }
 
+/**
+ * While you type each person's part (24 Dec): what is left of the total, as a
+ * line to show under them. Null for the ways that always add up.
+ */
+export function splitLeft(amount: number, spec: Pick<SplitSpec, 'method' | 'shares'>, money: (n: number) => string): { text: string; done: boolean } | null {
+  if (!amount || (spec.method !== 'exact' && spec.method !== 'percent')) return null;
+  const pct = spec.method === 'percent';
+  const total = pct ? 100 : amount;
+  const left = Math.round((total - Object.values(spec.shares).reduce((a, b) => a + (Number(b) || 0), 0)) * 100) / 100;
+  if (Math.abs(left) < 0.01) return { text: `Adds up to ${pct ? '100%, ' : ''}${money(amount)}`, done: true };
+  const part = pct ? `${Math.abs(left)}% (${money((Math.abs(left) / 100) * amount)})` : money(Math.abs(left));
+  return { text: `${part} ${left > 0 ? 'left of' : 'over'} ${money(amount)}`, done: false };
+}
+
 export interface LedgerEntry {
   amount: number;
   /** The amount in one currency (₹) for adding up; the ratio converts each share. */

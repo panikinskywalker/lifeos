@@ -45,4 +45,15 @@ describe('Split a receipt: the question Claude is asked', () => {
     const got = (category?: string) => parseReceipt({ shop: 'マツモト', category, currency: 'JPY', total: 900, items: [{ name: '目薬', en: 'Eye drops', price: 900, qty: 1 }] })!.category;
     expect([got('shopping'), got('pharmacy'), got()]).toEqual(['shopping', undefined, undefined]);
   });
+
+  it('reads how it was paid, the IC card and what it had left, and the day (24 Dec)', () => {
+    const base = { shop: 'NewDays', category: 'food', currency: 'JPY', total: 420, items: [{ name: 'おにぎり', en: 'Rice ball', price: 420, qty: 1 }] };
+    expect(parseReceipt({ ...base, date: '2026-12-23', paidWith: 'ic', icLast4: '5678', icBalance: 0 })).toMatchObject({ date: '2026-12-23', paidWith: 'ic', icLast4: '5678', icBalance: 0 });
+    const card = parseReceipt({ ...base, date: '', paidWith: 'card', icLast4: '9999', icBalance: 10 })!;
+    expect([card.date, card.paidWith, card.icLast4, card.icBalance]).toEqual([undefined, 'card', undefined, undefined]);
+    const none = parseReceipt({ ...base, date: '23/12', paidWith: 'unknown', icLast4: '', icBalance: -1 })!;
+    expect([none.date, none.paidWith]).toEqual([undefined, undefined]);
+    const hidden = parseReceipt({ ...base, paidWith: 'ic', icLast4: '**78', icBalance: -1 })!;
+    expect([hidden.icLast4, hidden.icBalance]).toEqual([undefined, undefined]);
+  });
 });

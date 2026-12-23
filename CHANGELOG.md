@@ -7,6 +7,14 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.201 · 24 Dec 2026
+
+**A receipt fills in how you paid.** Split a receipt now reads the payment line: cash, card or IC card, and the day printed on it. For an IC card it also reads the last 4 digits and what the card had left, and sets that card's balance to it. If you used the card on a later day, it leaves the balance alone unless you tick it.
+
+**Several IC cards.** Add a card on the trip's Budget page, with a name and its last 4 digits. Each keeps its own top-ups, spends and balance. Add expense and Split a receipt list them by name. A receipt from a card it hasn't seen offers to add it, and when it can't tell which card it was, it asks.
+
+**What's left while you split.** Typing each person's amount or percent shows what's left of the total as you go (₹1,900 left of ₹2,000), when it adds up, and when you've gone over. In the trip's Add expense and in Udhari's.
+
 ## v0.0.200 · 24 Dec 2026
 
 **A scanned receipt sets its own type.** Split a receipt now works out what kind of spend it is from what you bought, not only the shop's name: Food, Transport, Shopping and so on. It's picked for you and comes first in the row. Tap another to change it.

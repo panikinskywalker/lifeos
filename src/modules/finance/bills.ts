@@ -34,6 +34,8 @@ export interface BillData {
   receipt?: { uri: string; name?: string; mime?: string };
   /** How the one who paid paid (19 Dec, Rutvij: "everyone would get IC cards"): a label, and what takes a spend off your IC card's balance. */
   paidWith?: PaidWith;
+  /** Which of your IC cards, when you have several (24 Dec); none means the first. */
+  icCard?: string;
   /** Paid over time (19 Dec): each payment the one who paid made so far; none means paid in full. */
   instalments?: Array<{ date: string; amount: number }>;
   /** A payback toward this expense (19 Dec): Rushikesh paying back ₹500 of his ₹600 on the dinner. */
@@ -116,6 +118,7 @@ export const billType: ObjectDef<BillData> = {
     transactionId: z.string().optional(),
     receipt: z.object({ uri: z.string(), name: z.string().optional(), mime: z.string().optional() }).optional(),
     paidWith: z.enum(['cash', 'ic', 'card', 'forex']).optional(),
+    icCard: z.string().optional(),
     instalments: z.array(z.object({ date: z.string(), amount: z.number() })).optional(),
     forBill: z.string().optional(),
     notes: z.string().optional(),
@@ -194,6 +197,7 @@ export interface BillInput {
   notes?: string;
   receipt?: BillData['receipt'];
   paidWith?: PaidWith;
+  icCard?: string;
   sourceKey?: string;
   forBill?: string;
 }
@@ -201,7 +205,7 @@ export interface BillInput {
 /** A new Bill; its ₹ value is fixed now. */
 export function makeBill(os: LifeOSContext, title: string, input: BillInput, actor: 'user' | 'assistant' = 'user'): ObjectRecord<BillData> {
   const currency = input.currency ?? 'INR';
-  const data: BillData = { kind: input.kind ?? 'spend', amount: input.amount, currency, date: input.date, split: input.split, ...(input.rate ? { rate: input.rate } : {}), inr: input.inr ?? billInr({ amount: input.amount, currency, rate: input.rate }), ...(input.category ? { category: input.category } : {}), ...(input.tripId ? { tripId: input.tripId } : {}), ...(input.groupId ? { groupId: input.groupId } : {}), ...(input.eventId ? { eventId: input.eventId } : {}), ...(input.notes ? { notes: input.notes } : {}), ...(input.receipt ? { receipt: input.receipt } : {}), ...(input.paidWith ? { paidWith: input.paidWith } : {}), ...(input.sourceKey ? { sourceKey: input.sourceKey } : {}), ...(input.forBill ? { forBill: input.forBill } : {}) };
+  const data: BillData = { kind: input.kind ?? 'spend', amount: input.amount, currency, date: input.date, split: input.split, ...(input.rate ? { rate: input.rate } : {}), inr: input.inr ?? billInr({ amount: input.amount, currency, rate: input.rate }), ...(input.category ? { category: input.category } : {}), ...(input.tripId ? { tripId: input.tripId } : {}), ...(input.groupId ? { groupId: input.groupId } : {}), ...(input.eventId ? { eventId: input.eventId } : {}), ...(input.notes ? { notes: input.notes } : {}), ...(input.receipt ? { receipt: input.receipt } : {}), ...(input.paidWith ? { paidWith: input.paidWith } : {}), ...(input.icCard ? { icCard: input.icCard } : {}), ...(input.sourceKey ? { sourceKey: input.sourceKey } : {}), ...(input.forBill ? { forBill: input.forBill } : {}) };
   return os.records.create<BillData>({ object: 'bill', title: title.trim(), data }, actor);
 }
 
@@ -227,6 +231,12 @@ export interface ReceiptRead {
   shop?: string;
   /** What kind of spend it is, from what was bought (24 Dec): suggested, yours to change. */
   category?: string;
+  /** The day printed on it. */
+  date?: string;
+  /** How it was paid, as printed (24 Dec); an IC card's last 4 digits and what it had left. */
+  paidWith?: 'cash' | 'ic' | 'card';
+  icLast4?: string;
+  icBalance?: number;
   currency: string;
   total: number;
   items: ReceiptItem[];
@@ -240,7 +250,7 @@ export function receiptQuestion(people: string[]): { module: string; moduleName:
     why: 'you pressed Split a receipt photo',
     what: 'a photo of a receipt',
     system:
-      'You read receipts for LifeOS, a personal app. Return every line item with its price as printed (the line total, a number), its quantity (1 when not printed), the name as printed, and an English name when it is not English (else ""); the shop name ("" when unreadable); the currency as an ISO code (JPY for yen); the total: the final amount to pay as printed (合計 on a Japanese receipt), with tax and any service charge; and the category of the whole receipt, from what was bought and then the shop: food (meals, drinks, snacks, groceries), transport (trains, buses, taxis, fuel, IC card), stays (hotels), fun (entry tickets, sights, activities), shopping (clothes, gifts, cosmetics, medicine, electronics, goods), flights, or other when none fits. A mixed receipt takes the category most of the money went on. Leave out tax, service, subtotal, discount, change and payment lines from the items. Receipts may be in Japanese or any language. Plain British English, no em dashes.',
+      'You read receipts for LifeOS, a personal app. Return every line item with its price as printed (the line total, a number), its quantity (1 when not printed), the name as printed, and an English name when it is not English (else ""); the shop name ("" when unreadable); the currency as an ISO code (JPY for yen); the total: the final amount to pay as printed (合計 on a Japanese receipt), with tax and any service charge; and the category of the whole receipt, from what was bought and then the shop: food (meals, drinks, snacks, groceries), transport (trains, buses, taxis, fuel, IC card), stays (hotels), fun (entry tickets, sights, activities), shopping (clothes, gifts, cosmetics, medicine, electronics, goods), flights, or other when none fits. A mixed receipt takes the category most of the money went on. Also the date printed, as YYYY-MM-DD (令和8年 is 2026; "" when unreadable), and how it was paid: ic for a transport IC card (交通系IC, 交通系電子マネー, Suica, PASMO, ICOCA), card for credit or debit (クレジット, VISA, Mastercard), cash (現金, お預り with お釣り), unknown for anything else (PayPay, iD, QUICPay, nanaco, WAON) or when not printed. For an IC card only: icLast4, the last 4 characters of its printed number ("" when not printed or hidden), and icBalance, what is left on it after paying (残高, 残額; -1 when not printed). Leave out tax, service, subtotal, discount, change and payment lines from the items. Receipts may be in Japanese or any language. Plain British English, no em dashes.',
     prompt: 'Read this receipt into its items.',
     record: { people },
     schema: RECEIPT_SCHEMA,
@@ -252,10 +262,14 @@ export function receiptQuestion(people: string[]): { module: string; moduleName:
 export const RECEIPT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['shop', 'category', 'currency', 'total', 'items'],
+  required: ['shop', 'category', 'date', 'paidWith', 'icLast4', 'icBalance', 'currency', 'total', 'items'],
   properties: {
     shop: { type: 'string' },
     category: { type: 'string', enum: BILL_CATEGORIES.map((c) => c.value) },
+    date: { type: 'string' },
+    paidWith: { type: 'string', enum: ['cash', 'ic', 'card', 'unknown'] },
+    icLast4: { type: 'string' },
+    icBalance: { type: 'number' },
     currency: { type: 'string' },
     total: { type: 'number' },
     items: {
@@ -276,7 +290,10 @@ export function parseReceipt(answer: unknown): ReceiptRead | null {
   if (!a || !Array.isArray(a.items)) return null;
   const items = a.items.filter((i) => i && typeof i.name === 'string' && Number(i.price) > 0).map((i) => ({ name: i.name, en: typeof i.en === 'string' && i.en.trim() && i.en !== i.name ? i.en : undefined, price: Number(i.price), qty: Number(i.qty) > 0 ? Number(i.qty) : 1 }));
   if (!items.length) return null;
-  return { shop: typeof a.shop === 'string' && a.shop.trim() ? a.shop : undefined, category: BILL_CATEGORIES.find((c) => c.value === a.category)?.value, currency: typeof a.currency === 'string' ? a.currency.toUpperCase() : 'JPY', total: Number(a.total) > 0 ? Number(a.total) : items.reduce((s, i) => s + i.price, 0), items };
+  const paidWith = (['cash', 'ic', 'card'] as const).find((x) => x === a.paidWith);
+  const ic = paidWith === 'ic' ? { icLast4: /^\d{4}$/.test(a.icLast4 ?? '') ? a.icLast4 : undefined, icBalance: typeof a.icBalance === 'number' && a.icBalance >= 0 ? a.icBalance : undefined } : {};
+  const date = typeof a.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.date) && !Number.isNaN(Date.parse(a.date)) ? a.date : undefined;
+  return { date, paidWith, ...ic, shop: typeof a.shop === 'string' && a.shop.trim() ? a.shop : undefined, category: BILL_CATEGORIES.find((c) => c.value === a.category)?.value, currency: typeof a.currency === 'string' ? a.currency.toUpperCase() : 'JPY', total: Number(a.total) > 0 ? Number(a.total) : items.reduce((s, i) => s + i.price, 0), items };
 }
 
 /** Each party's exact share from who had each line (a line nobody tapped is shared by all). */

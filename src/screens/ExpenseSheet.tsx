@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import type { ObjectRecord } from '@core/domain/types';
-import { owedOf, splitProblem, type SplitMethod } from '@core/money/split';
+import { owedOf, splitLeft, splitProblem, type SplitMethod } from '@core/money/split';
 import { useLive, useOS } from '@ui/hooks';
 import { useTheme } from '@ui/theme/ThemeProvider';
 import { blocks } from '@ui/theme/tokens';
@@ -97,6 +97,7 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
   const owed = useMemo(() => (total ? owedOf(total, spec) : {}), [total, method, payer, JSON.stringify(shares)]); // eslint-disable-line react-hooks/exhaustive-deps
   const rate = currency !== 'INR' ? tripRatesOf(os)[currency] : undefined;
   const money = (n: number) => (currency === 'INR' ? os.format.currency(Math.round(n * 100) / 100) : `${currency} ${(Math.round(n * 100) / 100).toLocaleString()}`);
+  const left = own ? null : splitLeft(total, spec, money);
   const mine = owed.me ?? 0;
   const net = own ? 0 : payer === 'me' ? total - mine : -mine;
 
@@ -223,6 +224,7 @@ export function ExpenseSheet({ visible, onClose, bill, withPerson, groupId: star
               <Text style={{ minWidth: 72, textAlign: 'right', fontSize: 15, fontWeight: '700', color: p !== 'me' && payer === 'me' ? blocks.lime : t.c.fg.primary }}>{owed[p] != null ? money(owed[p]!) : '-'}</Text>
             </View>
           ))}
+          {left ? <Text accessibilityLiveRegion="polite" style={{ paddingTop: 10, fontSize: 14, lineHeight: 18, fontWeight: '700', textAlign: 'right', fontVariant: ['tabular-nums'], color: left.done ? blocks.lime : t.c.fg.primary }}>{left.text}</Text> : null}
         </View>
         </> : null}
 

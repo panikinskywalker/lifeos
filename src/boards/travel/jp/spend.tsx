@@ -7,11 +7,11 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ObjectRecord } from '@core/domain/types';
 import type { LifeOSContext } from '@core/registry/context';
-import { owedOf, splitProblem, type Party, type SplitSpec } from '@core/money/split';
+import { owedOf, splitLeft, splitProblem, type Party, type SplitSpec } from '@core/money/split';
 import { useLive } from '@ui/hooks';
 import { useToast } from '@ui/kit';
 import { BILL_CATEGORIES, makeBill, PAID_WITH, startCategory, type BillData, type PaidWith } from '@modules/finance';
-import { rateFor, tripParties, type TripData } from '@modules/travel';
+import { FIRST_IC, icCards, icLabel, lastIcCard, rateFor, tripParties, type IcCardInfo, type TripData } from '@modules/travel';
 import { Anim } from './kit';
 import { C, money, symOf, TripHeader, tripRoutes, goTrip } from './shell';
 import { CAT_ICON, dayMonth, F, Face, faceColor, Ic, Label, Seg, today, useNames, useTrip } from '../money';
@@ -143,6 +143,12 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
   const [what, setWhat] = useState(edit?.title ?? '');
   const cat = picked ?? startCategory(what);
   const [paidWith, setPaidWith] = useState<PaidWith | undefined>(edit?.data.paidWith);
+  // Your own IC cards, when you are the one (or one of those) paying; it starts on the one you used last.
+  const cards = useLive((os) => icCards(os, trip.id), [trip.id]);
+  const lastIc = useLive((os) => lastIcCard(os, trip), [trip.id]);
+  const [icPick, setIcPick] = useState<string | undefined>(edit?.data.paidWith === 'ic' ? edit.data.icCard ?? FIRST_IC : undefined);
+  const ic = icPick ?? lastIc;
+  const myIc = payer === 'me' || several || method === 'own';
   const [error, setError] = useState<string | null>(null);
   // Each their own: the amount is each person's; the Bill is all of them together.
   const ownIn = parties.filter((p) => inc[p]);
@@ -161,6 +167,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
     return { payers, method: 'equal', shares: Object.fromEntries(parties.map((p) => [p, inc[p] ? 1 : 0])) };
   }, [payer, paid, n, per, method, parties, counts, exact, inc]); // eslint-disable-line react-hooks/exhaustive-deps
   const owed = n ? owedOf(n, spec) : {};
+  const left = method === 'own' ? null : splitLeft(n, spec, (v) => money(v, cur));
   const paidSum = parties.reduce((a, p) => a + (Number(paid[p]) || 0), 0);
   const press = (k: string) => {
     setError(null);
@@ -202,7 +209,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
     // A new photo is kept in the app's own folder (the picker's copy is in a cache Android may clear).
     const uri = photo && !photo.kept ? await persistAttachment(photo.uri, `bill-${title}.${photo.mime === 'image/png' ? 'png' : 'jpg'}`) : photo?.uri;
     const receipt = photo && uri ? { uri, name: title, mime: photo.mime } : undefined;
-    const input = { amount: n, currency: cur, rate: rate ?? undefined, date, category: cat, split: spec, tripId: trip.id, groupId: trip.data.groupId, paidWith, notes: note.trim() || undefined, receipt };
+    const input = { amount: n, currency: cur, rate: rate ?? undefined, date, category: cat, split: spec, tripId: trip.id, groupId: trip.data.groupId, paidWith, icCard: paidWith === 'ic' && myIc ? ic : undefined, notes: note.trim() || undefined, receipt };
     if (edit) {
       const prev = { title: edit.title, data: edit.data };
       ctx.records.update<BillData>(edit.id, { title, data: { ...input, inr: rate ? Math.round(n * rate * 100) / 100 : undefined } }, 'user');
@@ -287,16 +294,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
 
       <View style={{ gap: 6 }}>
         <Label>PAID WITH</Label>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-          {PAID_WITH.map((o) => {
-            const on = o.value === paidWith;
-            return (
-              <Pressable key={o.value} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Paid with ${o.label}`} onPress={() => setPaidWith(on ? undefined : o.value)} style={{ justifyContent: 'center', height: 36, paddingHorizontal: 14, backgroundColor: on ? C.white : C.raised, borderRadius: 18 }}>
-                <Text style={{ color: on ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>{o.label}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        <PaidWithRow value={paidWith} card={ic} cards={myIc ? cards : []} onPick={(w, c) => { setPaidWith(w); if (c) setIcPick(c); }} />
       </View>
 
       {parties.length > 1 ? (
@@ -319,6 +317,8 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
           );
         })}
       </View>
+
+      {left ? <Text accessibilityLiveRegion="polite" style={{ color: left.done ? C.lime : C.white, fontSize: 14, lineHeight: 18, textAlign: 'center', fontVariant: ['tabular-nums'], fontFamily: F.s }}>{left.text}</Text> : null}
 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 46, paddingHorizontal: 18, backgroundColor: C.tile, borderWidth: 1, borderColor: C.line, borderRadius: 999 }}>
         <Ic n="file" size={18} color="rgba(245,245,247,0.42)" />
@@ -377,5 +377,25 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
         <Text style={{ color: C.ink, fontSize: 16, lineHeight: 20, fontFamily: F.s }}>{edit ? 'Save' : 'Save to Settle up'}</Text>
       </Pressable>
     </SheetFrame>
+  );
+}
+
+/**
+ * How it was paid, one tap: Cash, each of your IC cards by name, Card, Forex
+ * card. With no cards given (someone else paid) there is one plain IC card.
+ */
+export function PaidWithRow({ value, card, cards, onPick }: { value?: PaidWith; card?: string | null; cards: IcCardInfo[]; onPick: (v: PaidWith | undefined, card?: string) => void }) {
+  const chips = PAID_WITH.flatMap((o) => (o.value === 'ic' && cards.length ? cards.map((c) => ({ value: o.value, id: c.id, label: icLabel(c) })) : [{ value: o.value, id: undefined as string | undefined, label: o.label }]));
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+      {chips.map((o) => {
+        const on = o.value === value && (!o.id || o.id === card);
+        return (
+          <Pressable key={o.id ?? o.value} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Paid with ${o.label}`} onPress={() => onPick(on ? undefined : o.value, o.id)} style={{ justifyContent: 'center', height: 36, paddingHorizontal: 14, backgroundColor: on ? C.white : C.raised, borderRadius: 18 }}>
+            <Text style={{ color: on ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
   );
 }

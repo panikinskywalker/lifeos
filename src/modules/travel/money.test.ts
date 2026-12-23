@@ -4,14 +4,14 @@ import { createLifeOS } from '@core/lifeos';
 import { Registry } from '@core/registry/registry';
 import type { LifeOSContext } from '@core/registry/context';
 import { bus } from '@core/events/bus';
-import { balancesOf, owedOf, splitProblem, type LedgerEntry } from '@core/money/split';
+import { balancesOf, owedOf, splitLeft, splitProblem, type LedgerEntry } from '@core/money/split';
 import { crmModule } from '../crm';
 import { financeModule, makeBill, makePayment, billBalanceWith } from '../finance';
 import { balanceWith, settleUp, undoSettle } from '../finance/split';
 import { spendInRange } from '../finance/lib';
 import { projectsModule } from '../projects';
 import { placesModule } from '../places';
-import { byCategory, categoryLines, checklistOf, costByDay, daySpend, tripParties, JR_PASS_7, moneyInsights, markRefunded, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, chargesFor, tieCharge, tripCsv, spendTotals, addInstalment, paidBackOn, paidSoFar, icCard, topUpIc, checkIc, closeIcGap, IC_GAP, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
+import { FIRST_IC, icCardFor, icCards, icUsedAfter, lastIcCard, saveIcCard, byCategory, categoryLines, checklistOf, costByDay, daySpend, tripParties, JR_PASS_7, moneyInsights, markRefunded, pendingRefunds, thingsCost, emergencyFor, filterChecklist, importTripApp, rateFor, TRIP_CHARGE, confirmBookingCharge, undoBookingCharge, chargesFor, tieCharge, tripCsv, spendTotals, addInstalment, paidBackOn, paidSoFar, icCard, topUpIc, checkIc, closeIcGap, IC_GAP, notesOf, notInSettleUp, projectedOf, readyToFly, sectionsOf, travelModule, tripBalances, tripLedger, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
 
 /**
  * The trip template, slices 4 and 5: money shared Splitwise's way (core's
@@ -253,6 +253,44 @@ describe('money on a trip', () => {
     topUpIc(os, t.id, 1000, now++);
     expect(icCard(os, t).balance).toBe(4600);
     expect(spendInRange(os, '2026-12-01', '2026-12-31')).toBeGreaterThan(money); // what you logged counts; the top-ups never do
+  });
+
+  it('says what is left of the total while each part is typed (24 Dec)', () => {
+    const say = (method: 'exact' | 'percent' | 'shares', shares: Record<string, number>) => splitLeft(2000, { method, shares }, (n) => `₹${n}`)?.text;
+    expect(say('exact', { a: 100, b: 0 })).toBe('₹1900 left of ₹2000');
+    expect(say('exact', { a: 100, b: 1900 })).toBe('Adds up to ₹2000');
+    expect(say('exact', { a: 100, b: 2000 })).toBe('₹100 over ₹2000');
+    expect(say('percent', { a: 40 })).toBe('60% (₹1200) left of ₹2000');
+    expect(say('shares', { a: 1 })).toBeUndefined();
+  });
+
+  it('several IC cards: each its own balance; a receipt finds its card by digits, then by what it had left, else asks (24 Dec)', () => {
+    const r = importTripApp(os, snap, { me: 'Asha' });
+    const t = os.records.get<TripData>(r.tripId)!;
+    let now = Date.parse('2026-12-19T03:00:00Z');
+    const pay = (amount: number, card?: string, date = '2026-12-19') =>
+      os.records.create({ object: 'bill', title: 'x', createdAt: now++, data: { kind: 'spend', amount, currency: 'JPY', rate: 0.6, date, category: 'food', paidWith: 'ic', icCard: card, tripId: t.id, split: { payers: { me: amount }, method: 'equal', shares: { me: 1 } } } } as never);
+    // The card there was before: its top-ups and spends stay its own.
+    topUpIc(os, t.id, 3000, now++);
+    pay(500);
+    expect(icCardFor(os, t, { last4: '1234', amount: 100 })).toBe(FIRST_IC);
+    saveIcCard(os, t.id, { id: FIRST_IC, name: 'Suica', last4: '1234' });
+    expect(icCardFor(os, t, { last4: '5678', amount: 100 })).toBe('new');
+    const { id: pasmo, undo } = saveIcCard(os, t.id, { name: 'Pasmo' });
+    topUpIc(os, t.id, 1000, now++, pasmo);
+    pay(200, pasmo);
+    expect([icCard(os, t).balance, icCard(os, t, pasmo).balance]).toEqual([2500, 800]);
+    expect(lastIcCard(os, t)).toBe(pasmo);
+    expect(icCardFor(os, t, { last4: '1234', amount: 100 })).toBe(FIRST_IC);
+    expect(icCardFor(os, t, { balance: 700, amount: 100 })).toBe(pasmo);
+    expect(icCardFor(os, t, { amount: 100 })).toBeNull();
+    // The printed balance becomes the card's; the other card is untouched.
+    pay(100, pasmo);
+    expect(checkIc(os, t, 650, now++, pasmo).gap).toBe(50);
+    expect([icCard(os, t).balance, icCard(os, t, pasmo).balance]).toEqual([2500, 650]);
+    expect([icUsedAfter(os, t, pasmo, '2026-12-18'), icUsedAfter(os, t, pasmo, '2026-12-19')]).toEqual([true, false]);
+    undo();
+    expect(icCards(os, t.id).map((c) => c.name)).toEqual(['Suica']);
   });
 
   it('a paid booking whose spend is in Settle up already offers that spend, not a second one; tied, it counts once (15 Dec)', () => {

@@ -34,6 +34,8 @@ export interface BillLike {
   receipt?: { uri: string; name?: string; mime?: string };
   /** How the one who paid paid: cash, IC card, card or forex card. */
   paidWith?: 'cash' | 'ic' | 'card' | 'forex';
+  /** Which of your IC cards; none means the first. */
+  icCard?: string;
   sourceKey?: string;
   instalments?: Array<{ date: string; amount: number }>;
   forBill?: string;
@@ -71,8 +73,15 @@ export function paidBackOn(os: LifeOSContext, bill: ObjectRecord<BillLike>): Rec
  * which is moving money, never spending, so nothing counts twice; a spend you
  * paid with it comes off its balance. When you type what the card shows, the
  * part your logged spends don't explain is what you forgot to log, offered as
- * one spend. In the trip's local currency; kept in settings, by trip.
+ * one spend. In the trip's local currency; kept in settings, by trip. You can
+ * have several (24 Dec), each with its own name, last 4 digits and balance.
  */
+export interface IcCardInfo {
+  id: string;
+  name: string;
+  /** As a receipt prints it, which is how a scan knows the card. */
+  last4?: string;
+}
 export interface IcCardLog {
   topUps: Array<{ at: number; date: string; amount: number }>;
   /** The last balance you read off the card, and what the app expected then. */
@@ -80,8 +89,58 @@ export interface IcCardLog {
 }
 
 export const IC_GAP = 'ic-gap:';
-const icKey = (tripId: string) => `travel.ic.${tripId}`;
-export const icLog = (os: LifeOSContext, tripId: string): IcCardLog => os.settings.get<IcCardLog>(icKey(tripId), { topUps: [] });
+/** The card there was before you could have several: spends and top-ups that name no card are its. */
+export const FIRST_IC = 'main';
+const icKey = (tripId: string, card: string) => `travel.ic.${tripId}${card === FIRST_IC ? '' : `.${card}`}`;
+const icListKey = (tripId: string) => `travel.icCards.${tripId}`;
+export const icLog = (os: LifeOSContext, tripId: string, card = FIRST_IC): IcCardLog => os.settings.get<IcCardLog>(icKey(tripId, card), { topUps: [] });
+export const icCards = (os: LifeOSContext, tripId: string): IcCardInfo[] => os.settings.get<IcCardInfo[]>(icListKey(tripId), [{ id: FIRST_IC, name: 'IC card' }]);
+
+/** What a card is called where they are listed: its name, else its digits while it has none. */
+export const icLabel = (c: Pick<IcCardInfo, 'name' | 'last4'>) => (c.name === 'IC card' && c.last4 ? `IC ··${c.last4}` : c.name);
+
+/** Adds a card, or changes the one with that id. Returns its id and an undo. */
+export function saveIcCard(os: LifeOSContext, tripId: string, card: { id?: string; name?: string; last4?: string }, now = Date.now()): { id: string; undo: () => void } {
+  const prev = icCards(os, tripId);
+  const id = card.id ?? `c${now}`;
+  const old = prev.find((c) => c.id === id);
+  const next: IcCardInfo = { id, name: card.name || old?.name || 'IC card', last4: card.last4 ?? old?.last4 };
+  os.settings.set(icListKey(tripId), old ? prev.map((c) => (c.id === id ? next : c)) : [...prev, next]);
+  return { id, undo: () => os.settings.set(icListKey(tripId), prev) };
+}
+
+/**
+ * Which of your cards a receipt was paid with: the one with its last 4 digits,
+ * else the one it leaves with exactly the printed balance, else your only card
+ * when nothing says otherwise. 'new' when every card has other digits; null
+ * when it can't tell, and you say.
+ */
+export function icCardFor(os: LifeOSContext, trip: ObjectRecord<TripData>, read: { last4?: string; balance?: number; amount: number }): string | null {
+  const cards = icCards(os, trip.id);
+  const same = read.last4 ? cards.find((c) => c.last4 === read.last4) : undefined;
+  if (same) return same.id;
+  const open = read.last4 ? cards.filter((c) => !c.last4) : cards;
+  if (!open.length) return 'new';
+  const left = read.balance == null ? [] : open.filter((c) => Math.abs(icCard(os, trip, c.id).balance - read.amount - read.balance!) < 0.5);
+  if (left.length === 1) return left[0]!.id;
+  return cards.length === 1 ? cards[0]!.id : null;
+}
+
+/** Whether you used or checked this card on a later day than that, so an older receipt's balance is out of date. */
+export function icUsedAfter(os: LifeOSContext, trip: ObjectRecord<TripData>, card: string, day: string): boolean {
+  const c = icLog(os, trip.id, card).checked;
+  return (!!c && isoOf(c.at) > day) || icSpends(os, trip, card).some((b) => b.data.date > day);
+}
+
+/** The card you paid with last, to start Add expense on. */
+export function lastIcCard(os: LifeOSContext, trip: ObjectRecord<TripData>): string {
+  const cards = icCards(os, trip.id);
+  const at = (id: string) => Math.max(0, ...icSpends(os, trip, id).map((b) => b.createdAt));
+  return cards.reduce((a, b) => (at(b.id) > at(a.id) ? b : a)).id;
+}
+
+const icSpends = (os: LifeOSContext, trip: ObjectRecord<TripData>, card: string) =>
+  tripBills(os, trip.id).filter((b) => b.data.kind === 'spend' && b.data.paidWith === 'ic' && (b.data.icCard ?? FIRST_IC) === card && b.data.currency === (trip.data.localCurrency ?? 'JPY') && (b.data.split.payers.me ?? 0) > 0);
 
 export interface IcCard {
   /** What should be on the card now. */
@@ -95,39 +154,37 @@ export interface IcCard {
   used: boolean;
 }
 
-export function icCard(os: LifeOSContext, trip: ObjectRecord<TripData>): IcCard {
-  const log = icLog(os, trip.id);
+export function icCard(os: LifeOSContext, trip: ObjectRecord<TripData>, card = FIRST_IC): IcCard {
+  const log = icLog(os, trip.id, card);
   const currency = trip.data.localCurrency ?? 'JPY';
-  const mine = tripBills(os, trip.id)
-    .filter((b) => b.data.kind === 'spend' && b.data.paidWith === 'ic' && b.data.currency === currency && (b.data.split.payers.me ?? 0) > 0)
-    .map((b) => ({ at: b.createdAt, gap: b.data.sourceKey?.startsWith(IC_GAP) ?? false, amount: b.data.split.payers.me! }));
+  const mine = icSpends(os, trip, card).map((b) => ({ at: b.createdAt, gap: b.data.sourceKey?.startsWith(IC_GAP) ?? false, amount: b.data.split.payers.me! }));
   const sum = (xs: Array<{ amount: number }>) => xs.reduce((n, x) => n + x.amount, 0);
   const c = log.checked;
   const since = <T extends { at: number }>(xs: T[]) => (c ? xs.filter((x) => x.at > c.at) : xs);
   // After a check, the card starts again from what it showed; a forgotten spend logged from that check is already in it.
   const balance = (c ? c.balance : 0) + sum(since(log.topUps)) - sum(since(mine).filter((x) => !c || !x.gap));
   const gap = c && !c.logged ? Math.max(0, c.expected - c.balance) : 0;
-  return { balance, toppedUp: sum(log.topUps), spent: sum(mine), gap, currency, used: log.topUps.length > 0 || mine.length > 0 };
+  return { balance, toppedUp: sum(log.topUps), spent: sum(mine), gap, currency, used: log.topUps.length > 0 || mine.length > 0 || !!c };
 }
 
-export function topUpIc(os: LifeOSContext, tripId: string, amount: number, now = Date.now()): () => void {
-  const prev = icLog(os, tripId);
-  os.settings.set(icKey(tripId), { ...prev, topUps: [...prev.topUps, { at: now, date: new Date(now).toISOString().slice(0, 10), amount }] });
-  return () => os.settings.set(icKey(tripId), prev);
+export function topUpIc(os: LifeOSContext, tripId: string, amount: number, now = Date.now(), card = FIRST_IC): () => void {
+  const prev = icLog(os, tripId, card);
+  os.settings.set(icKey(tripId, card), { ...prev, topUps: [...prev.topUps, { at: now, date: new Date(now).toISOString().slice(0, 10), amount }] });
+  return () => os.settings.set(icKey(tripId, card), prev);
 }
 
 /** You read the card: what it shows becomes its balance; returns what your logged spends don't explain. */
-export function checkIc(os: LifeOSContext, trip: ObjectRecord<TripData>, balance: number, now = Date.now()): { gap: number; undo: () => void } {
-  const prev = icLog(os, trip.id);
-  const expected = icCard(os, trip).balance;
-  os.settings.set(icKey(trip.id), { ...prev, checked: { at: now, balance, expected } });
-  return { gap: Math.max(0, expected - balance), undo: () => os.settings.set(icKey(trip.id), prev) };
+export function checkIc(os: LifeOSContext, trip: ObjectRecord<TripData>, balance: number, now = Date.now(), card = FIRST_IC): { gap: number; undo: () => void } {
+  const prev = icLog(os, trip.id, card);
+  const expected = icCard(os, trip, card).balance;
+  os.settings.set(icKey(trip.id, card), { ...prev, checked: { at: now, balance, expected } });
+  return { gap: Math.max(0, expected - balance), undo: () => os.settings.set(icKey(trip.id, card), prev) };
 }
 
 /** The gap is answered: logged as a spend (its Bill made by the caller, keyed IC_GAP) or left as it is. */
-export function closeIcGap(os: LifeOSContext, tripId: string): void {
-  const prev = icLog(os, tripId);
-  if (prev.checked) os.settings.set(icKey(tripId), { ...prev, checked: { ...prev.checked, logged: true } });
+export function closeIcGap(os: LifeOSContext, tripId: string, card = FIRST_IC): void {
+  const prev = icLog(os, tripId, card);
+  if (prev.checked) os.settings.set(icKey(tripId, card), { ...prev, checked: { ...prev.checked, logged: true } });
 }
 
 export type Level = 'paid' | 'booked' | 'estimate';

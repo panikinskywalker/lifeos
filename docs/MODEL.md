@@ -852,15 +852,19 @@ exports every spend and payback as a CSV. One ₹/¥ switch, in the trip header,
 sets every amount the trip shows.
 
 **A scanned receipt's name and category** (20 Dec, Rutvij): Split a receipt
-starts the name from the shop it read and the category at Food; both are
-yours to change before saving.
+starts the name from the shop it read and the category from what was bought;
+both are yours to change before saving. It also fills in the day and how it was
+paid, as printed (24 Dec): cash, card, or which IC card and what it had left.
 
 **Your IC card on a trip** (Suica, Pasmo; 19 Dec, Rutvij): on the Budget page
 of a trip abroad. A top-up (cash at a machine) is moving money, never spending,
 so nothing counts twice; a spend you paid with the IC card comes off its
 balance. Check balance: you type what the card shows; what your logged spends
 don't explain is offered once as one spend ("IC card, not logged", Transport,
-yours) or left. Kept by trip, in the trip's local currency.
+yours) or left. Kept by trip, in the trip's local currency. You can have several
+(24 Dec), each with a name, its last 4 digits and its own balance. A receipt
+finds its card by the digits, else by the balance it leaves, else asks; its
+printed balance counts as a check, unless the card was used on a later day.
 
 **Settle up sorts and filters** (19 Dec): newest or oldest first, by day with
 each day's total, or biggest first; a person (what they paid or had a part in)
