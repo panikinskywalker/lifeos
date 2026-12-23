@@ -7,6 +7,10 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.200 · 24 Dec 2026
+
+**A scanned receipt sets its own type.** Split a receipt now works out what kind of spend it is from what you bought, not only the shop's name: Food, Transport, Shopping and so on. It's picked for you and comes first in the row. Tap another to change it.
+
 ## v0.0.199 · 24 Dec 2026
 
 **Spends land in the right category.** Add expense always started on Food, whatever you typed, so "Fuji Train" and "Coin locker" were counted as food. It now follows the name as you type, and so does Receipt, until you pick one yourself. The ones left on Food are put right once, and Splitwise gets the change on its next sync.

@@ -225,6 +225,8 @@ export interface ReceiptItem {
 }
 export interface ReceiptRead {
   shop?: string;
+  /** What kind of spend it is, from what was bought (24 Dec): suggested, yours to change. */
+  category?: string;
   currency: string;
   total: number;
   items: ReceiptItem[];
@@ -238,7 +240,7 @@ export function receiptQuestion(people: string[]): { module: string; moduleName:
     why: 'you pressed Split a receipt photo',
     what: 'a photo of a receipt',
     system:
-      'You read receipts for LifeOS, a personal app. Return every line item with its price as printed (the line total, a number), its quantity (1 when not printed), the name as printed, and an English name when it is not English (else ""); the shop name ("" when unreadable); the currency as an ISO code (JPY for yen); the total: the final amount to pay as printed (合計 on a Japanese receipt), with tax and any service charge. Leave out tax, service, subtotal, discount, change and payment lines from the items. Receipts may be in Japanese or any language. Plain British English, no em dashes.',
+      'You read receipts for LifeOS, a personal app. Return every line item with its price as printed (the line total, a number), its quantity (1 when not printed), the name as printed, and an English name when it is not English (else ""); the shop name ("" when unreadable); the currency as an ISO code (JPY for yen); the total: the final amount to pay as printed (合計 on a Japanese receipt), with tax and any service charge; and the category of the whole receipt, from what was bought and then the shop: food (meals, drinks, snacks, groceries), transport (trains, buses, taxis, fuel, IC card), stays (hotels), fun (entry tickets, sights, activities), shopping (clothes, gifts, cosmetics, medicine, electronics, goods), flights, or other when none fits. A mixed receipt takes the category most of the money went on. Leave out tax, service, subtotal, discount, change and payment lines from the items. Receipts may be in Japanese or any language. Plain British English, no em dashes.',
     prompt: 'Read this receipt into its items.',
     record: { people },
     schema: RECEIPT_SCHEMA,
@@ -250,9 +252,10 @@ export function receiptQuestion(people: string[]): { module: string; moduleName:
 export const RECEIPT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['shop', 'currency', 'total', 'items'],
+  required: ['shop', 'category', 'currency', 'total', 'items'],
   properties: {
     shop: { type: 'string' },
+    category: { type: 'string', enum: BILL_CATEGORIES.map((c) => c.value) },
     currency: { type: 'string' },
     total: { type: 'number' },
     items: {
@@ -273,7 +276,7 @@ export function parseReceipt(answer: unknown): ReceiptRead | null {
   if (!a || !Array.isArray(a.items)) return null;
   const items = a.items.filter((i) => i && typeof i.name === 'string' && Number(i.price) > 0).map((i) => ({ name: i.name, en: typeof i.en === 'string' && i.en.trim() && i.en !== i.name ? i.en : undefined, price: Number(i.price), qty: Number(i.qty) > 0 ? Number(i.qty) : 1 }));
   if (!items.length) return null;
-  return { shop: typeof a.shop === 'string' && a.shop.trim() ? a.shop : undefined, currency: typeof a.currency === 'string' ? a.currency.toUpperCase() : 'JPY', total: Number(a.total) > 0 ? Number(a.total) : items.reduce((s, i) => s + i.price, 0), items };
+  return { shop: typeof a.shop === 'string' && a.shop.trim() ? a.shop : undefined, category: BILL_CATEGORIES.find((c) => c.value === a.category)?.value, currency: typeof a.currency === 'string' ? a.currency.toUpperCase() : 'JPY', total: Number(a.total) > 0 ? Number(a.total) : items.reduce((s, i) => s + i.price, 0), items };
 }
 
 /** Each party's exact share from who had each line (a line nobody tapped is shared by all). */

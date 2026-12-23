@@ -44,7 +44,8 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
   // Its name (the shop as read, yours to change) and category (20 Dec, Rutvij).
   const [name, setName] = useState('');
   const [picked, setCat] = useState<string | null>(null);
-  const cat = picked ?? startCategory(name || read?.shop || '');
+  const suggested = read?.category ?? startCategory(name || read?.shop || '');
+  const cat = picked ?? suggested;
   const close = () => (router.canGoBack() ? router.back() : trip ? goTrip(router, tripRoutes.money(trip.id, 'settle')) : router.replace(tripRoutes.travel));
   if (!trip) {
     return (
@@ -81,6 +82,7 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
       if (!rr) return setError('That doesn’t look like a receipt.');
       setRead(rr);
       setName(rr.shop ?? '');
+      setCat(null);
       setWho(rr.items.map(() => []));
     } catch (e) {
       setError(`Couldn’t open the camera or your photos (${(e as Error).message?.slice(0, 120) ?? 'unknown'}).`);
@@ -165,7 +167,7 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
             <TextInput value={name} onChangeText={setName} placeholder="What was it?" placeholderTextColor="rgba(245,245,247,0.42)" accessibilityLabel="Name of this receipt" style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, color: C.white, fontSize: 16, fontFamily: F.m, padding: 0 }} />
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ flexDirection: 'row', gap: 6, paddingHorizontal: 20 }}>
-            {BILL_CATEGORIES.filter((c) => c.value !== 'flights').map((c) => {
+            {[...BILL_CATEGORIES].filter((c) => c.value !== 'flights' || suggested === 'flights').sort((a, b) => Number(b.value === suggested) - Number(a.value === suggested)).map((c) => {
               const on = c.value === cat;
               const icon = c.value === 'other' ? null : CAT_ICON[c.value];
               return (

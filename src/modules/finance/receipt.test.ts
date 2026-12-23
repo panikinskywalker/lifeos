@@ -40,4 +40,9 @@ describe('Split a receipt: the question Claude is asked', () => {
     expect(read.items[1]).toEqual({ name: 'Edamame', en: undefined, price: 900, qty: 1 });
     expect(receiptShares(read.items, [['me', 'ana'], [], ['ana']], ['me', 'ana'])).toEqual({ me: 1050, ana: 2250 });
   });
+
+  it('suggests the kind of spend from what was bought, and ignores one it does not know (24 Dec)', () => {
+    const got = (category?: string) => parseReceipt({ shop: 'マツモト', category, currency: 'JPY', total: 900, items: [{ name: '目薬', en: 'Eye drops', price: 900, qty: 1 }] })!.category;
+    expect([got('shopping'), got('pharmacy'), got()]).toEqual(['shopping', undefined, undefined]);
+  });
 });

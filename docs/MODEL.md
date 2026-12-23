@@ -774,7 +774,7 @@ paid and who owes, whoever paid. They meet by a Link when your money paid it.
 | Paid by, Split | one structured value (`split`), as a Transaction's split is today | who paid how much (one person or several, *you* among them; it adds up to the amount) and how it splits: **equally** (who is in) · **exact amounts** · **percentages** · **shares** · **adjust** (equal, plus or minus each); a payment is exact, all to the one paid |
 | Booking | link → Event, word *paid_for* | a part payment toward a stay or a flight |
 | Your payment | link → Transaction, word *same as* | the bank's record of what you paid, matched by amount and day and asked once in To check, so it is never counted twice |
-| Receipt | file | the photo, kept in the app's own folder; its items (original and English, price, who had it) go in Notes. In a Group shared with Splitwise, the photo goes to its Splitwise expense as the receipt and the item lines as its note (decided 18 Dec, Rutvij: only a photo taken in Split a receipt; notes typed on a Bill stay on the phone) |
+| Receipt | file | the photo, kept in the app's own folder; reading it also suggests the category, from what was bought (24 Dec); its items (original and English, price, who had it) go in Notes. In a Group shared with Splitwise, the photo goes to its Splitwise expense as the receipt and the item lines as its note (decided 18 Dec, Rutvij: only a photo taken in Split a receipt; notes typed on a Bill stay on the phone) |
 | Notes | long text | |
 
 **Opening a Bill shows how it was split** (decided 15 Nov; drawn in `JP-Bill`):
