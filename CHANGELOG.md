@@ -7,6 +7,14 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.202 · 24 Dec 2026
+
+**Cost by day shows both lines.** What you planned is the dashed lilac line and what you spent is the lime one, on one graph. The day you pick shows both amounts and how far over or under the plan it was. The two tabs are gone. Days gone keep their plan, so you can compare them. The calendar under it is lime for days gone and lilac for days ahead.
+
+**See what's on Splitwise.** Each trip spend has a tick once it's on Splitwise. If it isn't, it says why: waiting, refused, or someone in it isn't on Splitwise. Settle up counts them and has Send now. With no internet, the saved message says the spend goes when you're back online, and a message tells you once it has gone.
+
+**Never sent twice on a bad signal.** If the internet drops just as a trip spend is being sent, the next try looks for it on Splitwise first.
+
 ## v0.0.201 · 24 Dec 2026
 
 **A receipt fills in how you paid.** Split a receipt now reads the payment line: cash, card or IC card, and the day printed on it. For an IC card it also reads the last 4 digits and what the card had left, and sets that card's balance to it. If you used the card on a later day, it leaves the balance alone unless you tick it.

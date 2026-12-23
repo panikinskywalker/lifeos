@@ -11,6 +11,7 @@ import type { Party } from '@core/money/split';
 import { useToast } from '@ui/kit';
 import { persistAttachment } from '@ui/lib/files';
 import { BILL_CATEGORIES, makeBill, parseReceipt, receiptQuestion, receiptShares, startCategory, type PaidWith, type ReceiptRead } from '@modules/finance';
+import { swQueued } from '@modules/finance/splitwise';
 import { checkIc, icCardFor, icCards, icUsedAfter, rateFor, saveIcCard, tripParties } from '@modules/travel';
 import { Anim, JP_SANS } from './kit';
 import { C, isJapan, money, tripRoutes, goTrip } from './shell';
@@ -136,7 +137,7 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
     const b = makeBill(ctx, title, { amount: total, currency: read.currency, rate: rate ?? undefined, date, paidWith, icCard, category: cat, split: { payers: { [payer]: total }, method: 'exact', shares }, tripId: trip.id, groupId: trip.data.groupId, notes, receipt: photo && kept ? { uri: kept, name: title, mime: photo.mime } : undefined });
     const check = icCard && printed != null && keep ? checkIc(ctx, trip, printed, Date.now(), icCard) : null;
     if (check) undos.push(check.undo);
-    toast.show({ message: `${Object.keys(shares).length} shares saved to Settle up${check && check.gap > 0.5 ? ` · ${money(check.gap, read.currency)} on the card not logged` : ''}`, icon: 'check', undo: () => { ctx.records.delete(b.id, 'user'); undos.reverse().forEach((u) => u()); } });
+    toast.show({ message: `${Object.keys(shares).length} shares saved to Settle up${check && check.gap > 0.5 ? ` · ${money(check.gap, read.currency)} on the card not logged` : ''}${swQueued(ctx, b.id)}`, icon: 'check', undo: () => { ctx.records.delete(b.id, 'user'); undos.reverse().forEach((u) => u()); } });
     close();
   };
   return (

@@ -6,6 +6,7 @@ import type { LifeOSContext } from '@core/registry/context';
 import type { Party } from '@core/money/split';
 import { useLive } from '@ui/hooks';
 import { useToast } from '@ui/kit';
+import { swQueued } from '@modules/finance/splitwise';
 import { makePayment, type BillData } from '@modules/finance';
 import { billInrOf, rateFor, tripBalances, tripBills, tripParties, type TripData } from '@modules/travel';
 import { Anim, bgImage, MONO } from './kit';
@@ -81,7 +82,7 @@ function Payback({ ctx, trip, params, back }: { ctx: LifeOSContext; trip: Object
     if (from === to) return toast.show({ message: 'Pick two different people', icon: 'info' });
     if (!(amount > 0)) return toast.show({ message: 'Type the amount first', icon: 'info' });
     const b = makePayment(ctx, from, to, amount, { date: today(), tripId: trip.id, groupId: trip.data.groupId, name: n, currency: cur, rate: cur === 'INR' ? undefined : rate || undefined, notes: `Paid by ${METHODS[method]}, outside the app` });
-    toast.show({ message: `${n(from)} paid ${n(to)} ${show(inr)} · logged, not sent`, icon: 'check', undo: () => ctx.records.delete(b.id, 'user') });
+    toast.show({ message: `${n(from)} paid ${n(to)} ${show(inr)} · logged, not sent${swQueued(ctx, b.id)}`, icon: 'check', undo: () => ctx.records.delete(b.id, 'user') });
     back();
   };
   const fmt = (s: string) => {

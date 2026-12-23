@@ -14,7 +14,7 @@ import { addInstalment, chargesFor, nightsOf, paidBackOn, paidSoFar, stopMark, t
 import { Anim, JP_SERIF, MONO } from './jp/kit';
 import { openFileOnPhone } from './jp/files';
 import { C, isJapan, money, symOf, TripScreen, tripRoutes, useShow, goTrip } from './jp/shell';
-import { catLabel, CAT_ICON, dayMonth, F, Face, faceColor, Ic, Label, LimePill, today, useNames, weekdayDay } from './money';
+import { catLabel, CAT_ICON, dayMonth, F, Face, faceColor, Ic, Label, LimePill, SwMark, today, useNames, useSw, weekdayDay } from './money';
 
 /**
  * A Bill's page, drawn to JP-Bill: how one spend was split, Splitwise's way.
@@ -85,6 +85,7 @@ function Bill({ ctx, d, tripNames, back }: { ctx: LifeOSContext; d: { b: ObjectR
   const router = useRouter();
   const toast = useToast();
   const show = useShow(d.trip);
+  const sw = useSw(d.trip?.id);
   const [inrText, setInrText] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   /** Typing a payment toward the bill (paid over time), or a payback from one person toward it. */
@@ -223,6 +224,7 @@ function Bill({ ctx, d, tripNames, back }: { ctx: LifeOSContext; d: { b: ObjectR
             <View style={{ flexGrow: 1 }} />
             {fromReceipt ? <LimePill h={26}>From a receipt</LimePill> : null}
           </View>
+          <SwMark s={sw.at[d.b.id]} when={sw.when} words />
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
             <Text numberOfLines={1} style={{ flexShrink: 1, color: C.white, fontSize: 34, letterSpacing: -1, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{money(b.data.amount, cur)}</Text>
             <View style={{ flexGrow: 1 }} />

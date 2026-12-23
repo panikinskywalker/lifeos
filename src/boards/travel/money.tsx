@@ -13,6 +13,7 @@ import { useLive } from '@ui/hooks';
 import { RingBadges, useToast } from '@ui/kit';
 import { blocks } from '@ui/theme/tokens';
 import { BILL_CATEGORIES, makeBill, type BillData } from '@modules/finance';
+import { retryRefused, setSwConfig, SplitwiseClient, swConfig, swNewsLine, swStates, swWhen, syncSplitwise, type SwState } from '@modules/finance/splitwise';
 import { billInrOf, spendTotals, tripCsv, byCategory, checkIc, closeIcGap, IC_GAP, FIRST_IC, icCard, icCards, icLabel, saveIcCard, topUpIc, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, dayBudgetOf, dayMoney, daySpend, dayStands, lookThrough, paidBackBy, spendRows, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
 import { Anim, bgImage, MONO, TopTabs } from './jp/kit';
 import { arrange, FLOW, flowOf, type SpendSort } from './flow';
@@ -263,6 +264,56 @@ export const Bleed = ({ children, gap = 6 }: { children: React.ReactNode; gap?: 
 export const CAT_COLOR: Record<string, string> = { flights: '#A9C4FF', stays: '#F2C94C', transport: '#5FD08A', things: '#E08BC8', daily: '#6CC6FF', planned: '#C9B2FF', food: '#FFB27A', fun: '#8FE0C0', shopping: '#F4A8CE', other: '#B8B8C2' };
 export const CAT_ICON: Record<string, keyof typeof P> = { flights: 'plane', stays: 'bed', transport: 'train', food: 'food', fun: 'star', shopping: 'bag', other: 'file', things: 'star', daily: 'wallet', planned: 'ticket' };
 export const catLabel = (c?: string) => BILL_CATEGORIES.find((x) => x.value === c)?.label ?? CATEGORY_LABEL[c ?? 'other'] ?? 'Other';
+
+/* Splitwise, spend by spend (24 Dec, Rutvij: "let me know that they have been synced") */
+
+/** Where each of a trip's spends stands with Splitwise, and when what waits goes. */
+export const useSw = (tripId: string | undefined) => useLive((os) => ({ at: tripId ? swStates(os, tripBills(os, tripId) as ObjectRecord<BillData>[]) : {}, when: swWhen(os) }), [tripId]);
+
+/** A spend's Splitwise line: a small tick when it is there (the words too, on its own page), else why not. */
+export function SwMark({ s, when, words }: { s?: SwState; when: string; words?: boolean }) {
+  if (!s) return null;
+  if (s.k === 'sent' && !words) return <View accessible accessibilityLabel="On Splitwise"><Ic n="check" size={12} color={C.lime} sw={3} /></View>;
+  const text = s.k === 'sent' ? 'On Splitwise' : s.k === 'waiting' ? (words ? `Goes to Splitwise ${when}` : 'Waiting for Splitwise') : s.k === 'held' ? `Not on Splitwise${words ? ': someone in it isn’t there' : ''}` : `Splitwise refused it${words ? `: ${s.error}` : ''}`;
+  const color = s.k === 'sent' ? C.mid : s.k === 'refused' ? FLOW.owe : FLOW.out;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
+      <Ic n={s.k === 'sent' ? 'check' : s.k === 'waiting' ? 'repeat' : 'x'} size={12} color={s.k === 'sent' ? C.lime : color} sw={s.k === 'sent' ? 3 : 2} />
+      <Text numberOfLines={words ? 3 : 1} style={{ flexShrink: 1, color, fontSize: 12, lineHeight: 16, fontFamily: F.s }}>{text}</Text>
+    </View>
+  );
+}
+
+/** How many of the trip's spends are on Splitwise and how many wait, with a button to send those now. */
+function SwLine({ ctx, sw }: { ctx: LifeOSContext; sw: ReturnType<typeof useSw> }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const all = Object.values(sw.at);
+  if (!all.length) return null;
+  const count = (k: SwState['k']) => all.filter((x) => x.k === k).length;
+  const [sent, waiting, refused, held] = [count('sent'), count('waiting'), count('refused'), count('held')];
+  const send = async () => {
+    setBusy(true);
+    if (refused) retryRefused(ctx);
+    const ok = await syncSplitwise(ctx, new SplitwiseClient()).then(() => true, () => false);
+    setBusy(false);
+    const c = swConfig(ctx);
+    const news = c.news ?? [];
+    setSwConfig(ctx, { news: [] });
+    toast.show(news.length ? { message: swNewsLine(news), icon: 'check' } : ok ? { message: 'Splitwise is up to date', icon: 'check' } : { message: c.signedOut ? 'Splitwise signed you out. Sign in again in Udhari' : c.offline ? 'No internet yet. They go on their own when it’s back' : 'Splitwise didn’t answer. Try again in a bit', icon: 'info' });
+  };
+  const rest = [waiting ? `${waiting} waiting, ${waiting === 1 ? 'goes' : 'go'} ${sw.when}` : null, refused ? `${refused} refused` : null, held ? `${held} with someone not on Splitwise` : null].filter(Boolean).join(' · ');
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40, paddingVertical: 4 }}>
+      <Ic n={sent ? 'check' : 'repeat'} size={14} color={sent ? C.lime : FLOW.out} sw={sent ? 3 : 2} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ color: C.white, fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{`${sent} on Splitwise`}</Text>
+        {rest ? <Text style={{ color: FLOW.out, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{rest}</Text> : null}
+      </View>
+      {waiting || refused ? <PillButton label={busy ? 'Sending…' : 'Send now'} h={34} onPress={() => !busy && void send()} a11y="Send what is waiting to Splitwise now" /> : null}
+    </View>
+  );
+}
 
 /** Who a Bill was split among, in words. */
 /** One person's part of a spend, in words, for a Settle up row. */
@@ -689,13 +740,15 @@ function BudgetEach({ trip, ctx, toast, show, left, refunds }: { trip: ObjectRec
 
 /* Cost by day ------------------------------------------------------- */
 
-/** The categories Cost by day can show one at a time. Projected has stays, the road, things to do and the daily allowance; spent has every spend category. */
+/** The planned line and days: the lilac every plan on this page has. */
+const PLANNED = CAT_COLOR.planned!;
+
+/** The categories Cost by day can show one at a time. The plan has stays, the road, things to do and the daily allowance; spends have every spend category. */
 const DAY_CATS = ['stays', 'transport', 'food', 'things', 'fun', 'shopping', 'flights', 'daily', 'other'];
 const DAY_CAT_LABEL: Record<string, string> = { stays: 'Stay', transport: 'On the road', things: 'Things to do', daily: 'Allowance' };
 
 function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[]; trip: ObjectRecord<TripData>; whoName: string; stops: Record<string, string>; show: (n: number, c?: boolean) => string; names: Record<string, string> }) {
   const unit = useMoneyUnit();
-  const [mode, setMode] = useState<'projected' | 'spent'>('projected');
   const [cat, setCat] = useState<string>('all');
   const t0 = today();
   const priciest = days.reduce((a, b, i) => (dayStands(b, t0) > dayStands(days[a]!, t0) ? i : a), 0);
@@ -706,44 +759,56 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
   const [w, setW] = useState(318);
   const at = Math.min(sel, days.length - 1);
   const day = days[at]!;
-  // One category at a time (20 Dec): what the stays, the road or food cost each day.
-  // A day that is done shows what was spent on it, in either view; today, what is spent or what was planned, if more.
-  const plan = (x: DayCost, c: string) => (c === 'stays' ? x.stay : c === 'transport' ? x.fares : c === 'things' ? x.things : c === 'daily' ? x.allowance : 0);
-  const part = (x: DayCost, c: string, m = mode) => (c === 'all' ? (m === 'projected' ? dayStands(x, t0) : x.spent) : m === 'spent' || x.day < t0 ? x.cats[c] ?? 0 : x.day === t0 ? Math.max(plan(x, c), x.cats[c] ?? 0) : plan(x, c));
-  const catsHere = (m: typeof mode) => DAY_CATS.filter((c) => days.some((x) => part(x, c, m) > 0.5));
-  const val = (x: DayCost) => part(x, cat);
-  const pickMode = (m: typeof mode) => {
-    setMode(m);
-    if (cat !== 'all' && !catsHere(m).includes(cat)) setCat('all');
-  };
+  // Planned and spent, a line each (24 Dec, Rutvij: "show both the lines in diff colors so I compare directly"), one category at
+  // a time or all of them. Planned runs the whole trip, the days gone too; spent stops at today.
+  const plan = (x: DayCost) => (cat === 'all' ? x.projected : cat === 'stays' ? x.stay : cat === 'transport' ? x.fares : cat === 'things' ? x.things : cat === 'daily' ? x.allowance : 0);
+  const spent = (x: DayCost) => (cat === 'all' ? x.spent : x.cats[cat] ?? 0);
+  const stands = (x: DayCost) => dayStands({ ...x, spent: spent(x), projected: plan(x) }, t0);
+  const catsHere = DAY_CATS.filter((c) => days.some((x) => (x.cats[c] ?? 0) > 0.5 || (c === 'stays' ? x.stay : c === 'transport' ? x.fares : c === 'things' ? x.things : c === 'daily' ? x.allowance : 0) > 0.5));
+  // A side with nothing in this category (food has no plan of its own, the allowance no spends) has no line.
+  const hasPlan = days.some((x) => plan(x) > 0.5);
+  const gone = (x: DayCost) => x.day <= t0;
+  const hasSpent = days.some((x) => gone(x) && spent(x) > 0.5) || !hasPlan;
   const local = trip.data.localCurrency && trip.data.localCurrency !== 'INR' && trip.data.fxRate ? trip.data.fxRate : null;
   const inUnit = (inr: number) => (unit === 'local' && local ? inr / local : inr);
   const from = Math.max(0, Math.min(at - 3, days.length - 7));
   const win = days.slice(from, from + 7);
-  const max = Math.max(1, ...win.map(val));
+  const max = Math.max(1, ...win.flatMap((x) => [plan(x), gone(x) ? spent(x) : 0]));
   const x0 = 34;
   const H = 170;
   const base = 148;
   const yOf = (v: number) => base - (v / max) * 103;
   const xOf = (i: number) => (win.length > 1 ? x0 + (i * (w - x0)) / (win.length - 1) : (x0 + w) / 2);
-  const pts = win.map((x, i) => [xOf(i), yOf(val(x))] as const);
-  const path = pts.map(([x, y], i) => (i ? `C ${((pts[i - 1]![0] + x) / 2).toFixed(1)} ${pts[i - 1]![1].toFixed(1)}, ${((pts[i - 1]![0] + x) / 2).toFixed(1)} ${y.toFixed(1)}, ${x.toFixed(1)} ${y.toFixed(1)}` : `M${x.toFixed(1)} ${y.toFixed(1)}`)).join(' ');
+  const curve = (vs: number[]) => {
+    const pts = vs.map((v, i) => [xOf(i), yOf(v)] as const);
+    return pts.map(([x, y], i) => (i ? `C ${((pts[i - 1]![0] + x) / 2).toFixed(1)} ${pts[i - 1]![1].toFixed(1)}, ${((pts[i - 1]![0] + x) / 2).toFixed(1)} ${y.toFixed(1)}, ${x.toFixed(1)} ${y.toFixed(1)}` : `M${x.toFixed(1)} ${y.toFixed(1)}`)).join(' ');
+  };
   const maxU = inUnit(max);
   const step = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000].find((s) => maxU / s <= 3.5) ?? 1000000;
   const ticks: number[] = [];
   for (let v = step; v <= maxU * 1.3 && ticks.length < 4; v += step) ticks.push(v);
   const k = (v: number) => (v >= 1000 ? `${Math.round((v / 1000) * 10) / 10}k` : String(v));
   const si = at - from;
-  const [sx, sy] = pts[si] ?? [0, 0];
+  const sx = xOf(si);
+  const gap = spent(day) - plan(day);
   const what = day.moving ? `${day.toStopId && stops[day.toStopId] ? stops[day.toStopId] : 'On the move'} · a moving day` : day.stopId && stops[day.stopId] ? stops[day.stopId]! : at === days.length - 1 ? 'the last day' : '';
-  const tip = show(val(day), true);
-  const tipW = Math.max(64, tip.length * 8 + 18);
-  const tx = Math.max(0, Math.min(w - tipW, sx - tipW / 2));
   const onLayout = (e: LayoutChangeEvent) => setW(Math.max(200, Math.round(e.nativeEvent.layout.width)));
-  const parts = [day.allowance > 0.5 ? 'allowance' : null, day.stay > 0.5 ? 'stay' : null, day.fares > 0.5 ? 'fares' : null, day.things > 0.5 ? 'things' : null].filter(Boolean);
+  // The two set against each other, in words.
+  const versus = !gone(day)
+    ? spent(day) > 0.5 ? `${show(spent(day))} of it already paid` : 'still ahead'
+    : !hasPlan || !hasSpent ? '' : Math.abs(gap) < 0.5 ? 'as planned' : gap > 0 ? `${show(gap)} over the plan` : day.day === t0 ? `${show(-gap)} of the plan left` : `${show(-gap)} under the plan`;
+  const amount = (label: string, color: string, v: string, dashed?: boolean) => (
+    <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+        <Svg width={18} height={4}><Line x1={1} x2={17} y1={2} y2={2} stroke={color} strokeWidth={2.5} strokeLinecap="round" strokeDasharray={dashed ? '4 5' : undefined} /></Svg>
+        <Text style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontFamily: F.s }}>{label}</Text>
+      </View>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: C.white, fontSize: 26, lineHeight: 31, letterSpacing: -0.8, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{v}</Text>
+    </View>
+  );
   return (
     <View style={card}>
-      <CardHead title="Cost by day" sub={`${whoName} · ${cat !== 'all' ? `${(DAY_CAT_LABEL[cat] ?? catLabel(cat)).toLowerCase()} only` : mode === 'projected' ? (day.day < t0 ? 'done: what was spent' : `planned: ${parts.join(' + ') || 'nothing yet'}`) : 'spends that day, stays over their nights'}`} />
+      <CardHead title="Cost by day" sub={`${whoName} · ${cat === 'all' ? 'what you planned and what you spent' : `${(DAY_CAT_LABEL[cat] ?? catLabel(cat)).toLowerCase()} only`}`} />
       <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Previous day" disabled={at <= 0} onPress={() => setSel(Math.max(0, at - 1))} style={{ justifyContent: 'center', alignItems: 'center', width: 36, height: 36, backgroundColor: C.raised, borderRadius: 18, opacity: at <= 0 ? 0.4 : 1 }}>
           <Ic n="left" size={15} />
@@ -755,19 +820,13 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
           <Ic n="right" size={15} />
         </Pressable>
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 12 }}>
-        <Text style={{ color: C.white, fontSize: 30, lineHeight: 31, letterSpacing: -1, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{show(val(day))}</Text>
-        <View style={{ flexGrow: 1 }} />
-        <Text numberOfLines={1} style={{ flexShrink: 1, color: C.mid, fontSize: 13, lineHeight: 17, fontFamily: F.s }}>{what}</Text>
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        {hasSpent ? amount('Spent', C.lime, gone(day) ? show(spent(day)) : '–') : null}
+        {hasPlan ? amount('Planned', PLANNED, show(plan(day)), true) : null}
       </View>
+      {versus || what ? <Text style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{[versus, what].filter(Boolean).join(' · ')}</Text> : null}
       <View onLayout={onLayout}>
         <Svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} style={{ overflow: 'visible' }}>
-          <Defs>
-            <LinearGradient id="cbd" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={C.lime} stopOpacity={0.7} />
-              <Stop offset="1" stopColor={C.lime} stopOpacity={0} />
-            </LinearGradient>
-          </Defs>
           {ticks.map((v) => {
             const y = base - ((local && unit === 'local' ? v * local : v) / max) * 103;
             return y > 8 ? (
@@ -777,17 +836,16 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
               </React.Fragment>
             ) : null;
           })}
-          {val(day) > 0.5 ? <Rect x={sx - 14.2} y={sy} width={28.4} height={Math.max(0, base - sy)} rx={6} fill="url(#cbd)" /> : null}
-          <Path d={path} fill="none" stroke={C.lime} strokeWidth={2.5} strokeLinecap="round" />
+          <Line x1={sx} x2={sx} y1={12} y2={base} stroke="rgba(255,255,255,0.22)" />
+          {hasPlan ? <Path d={curve(win.map(plan))} fill="none" stroke={PLANNED} strokeWidth={2.5} strokeLinecap="round" strokeDasharray="5 6" /> : null}
+          {hasSpent ? <Path d={curve(win.filter(gone).map(spent))} fill="none" stroke={C.lime} strokeWidth={2.5} strokeLinecap="round" /> : null}
           {win.map((x, i) => (
             <SvgText key={x.day} x={xOf(i)} y={166} textAnchor="middle" fontFamily={F.s} fontSize={10} fontWeight="600" fill={i === si ? C.white : MUTED}>
               {String(dt(x.day).getDate())}
             </SvgText>
           ))}
-          <Circle cx={sx} cy={sy} r={5} fill={C.lime} stroke={C.tile} strokeWidth={2} />
-          <Rect x={tx} y={Math.max(-0.6, sy - 46)} width={tipW} height={36} rx={10} fill={C.lime} />
-          <SvgText x={tx + tipW / 2} y={Math.max(-0.6, sy - 46) + 16} textAnchor="middle" fontFamily={F.x} fontSize={12} fontWeight="800" fill={C.ink}>{tip}</SvgText>
-          <SvgText x={tx + tipW / 2} y={Math.max(-0.6, sy - 46) + 29} textAnchor="middle" fontFamily={F.s} fontSize={9} fontWeight="600" fill={INK62}>{dayMonth(day.day)}</SvgText>
+          {hasPlan ? <Circle cx={sx} cy={yOf(plan(day))} r={5} fill={PLANNED} stroke={C.tile} strokeWidth={2} /> : null}
+          {hasSpent && gone(day) ? <Circle cx={sx} cy={yOf(spent(day))} r={5} fill={C.lime} stroke={C.tile} strokeWidth={2} /> : null}
         </Svg>
         <View style={{ position: 'absolute', top: 0, bottom: 0, left: x0 - 16, right: 0, flexDirection: 'row' }}>
           {win.map((x, i) => (
@@ -795,10 +853,9 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
           ))}
         </View>
       </View>
-      <Seg options={[{ value: 'projected', label: 'Spent + planned' }, { value: 'spent', label: 'Spent so far' }]} value={mode} onChange={pickMode} bg={C.raised} h={44} font={15} on={C.lime} bold />
-      {catsHere(mode).length > 1 ? (
+      {catsHere.length > 1 ? (
         <Bleed>
-          {['all', ...catsHere(mode)].map((c) => {
+          {['all', ...catsHere].map((c) => {
             const on = c === cat;
             return (
               <Pressable key={c} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={c === 'all' ? 'Every category' : DAY_CAT_LABEL[c] ?? catLabel(c)} onPress={() => setCat(c)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 12, backgroundColor: on ? C.white : C.raised, borderRadius: 17 }}>
@@ -809,7 +866,7 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
           })}
         </Bleed>
       ) : null}
-      <EveryDay days={days} val={val} at={at} onDay={setSel} mode={mode} show={show} />
+      <EveryDay days={days} val={stands} planned={(x) => !gone(x) || (x.day === t0 && plan(x) > spent(x))} at={at} onDay={setSel} show={show} />
       <DaySpends trip={trip} day={day.day} names={names} show={show} />
     </View>
   );
@@ -817,19 +874,18 @@ function CostByDay({ days, trip, whoName, stops, show, names }: { days: DayCost[
 
 /**
  * Every day of the trip as a month calendar (21 Dec, the Money board's Every
- * day): weeks from Monday, each day as deep as its cost (what Cost by day shows:
- * projected or spent, one category or all), the most in lime; tap a day to see it.
+ * day): weeks from Monday, each day as deep as its cost, one category or all:
+ * what was spent on days gone in lime, what is planned ahead in lilac, the most
+ * in full colour; tap a day to see it.
  */
-function EveryDay({ days, val, at, onDay, mode, show }: { days: DayCost[]; val: (x: DayCost) => number; at: number; onDay: (i: number) => void; mode: 'projected' | 'spent'; show: (n: number, c?: boolean) => string }) {
-  const t0 = today();
+function EveryDay({ days, val, planned, at, onDay, show }: { days: DayCost[]; val: (x: DayCost) => number; /** Its amount is the plan's, not yet spent. */ planned: (x: DayCost) => boolean; at: number; onDay: (i: number) => void; show: (n: number, c?: boolean) => string }) {
   const max = Math.max(1, ...days.map(val));
   const top = days.findIndex((x) => val(x) === max && max > 0.5);
-  const counted = mode === 'spent' ? days.filter((x) => x.day <= t0) : days;
-  const avg = counted.length ? counted.reduce((n, x) => n + val(x), 0) / counted.length : 0;
+  const avg = days.reduce((n, x) => n + val(x), 0) / days.length;
   const lead = (dt(days[0]!.day).getDay() + 6) % 7;
   const cells: Array<number | null> = [...Array<null>(lead).fill(null), ...days.map((_, i) => i)];
   while (cells.length % 7) cells.push(null);
-  const fill = (v: number) => `rgba(215,245,92,${(0.08 + 0.4 * (v / max)).toFixed(2)})`;
+  const fill = (v: number, ahead: boolean) => `rgba(${ahead ? '201,178,255' : '215,245,92'},${(0.08 + 0.4 * (v / max)).toFixed(2)})`;
   // A day's amount in a cell: ₹16k, ₹4.6k, ₹480 (the ₹/¥ switch's sign).
   const cellAmount = (v: number) => {
     const full = show(v);
@@ -841,7 +897,7 @@ function EveryDay({ days, val, at, onDay, mode, show }: { days: DayCost[]; val: 
     <View style={{ gap: 10, paddingTop: 14, borderTopWidth: 1, borderTopColor: C.line }}>
       <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
         <Text style={{ flex: 1, color: C.white, fontSize: 16, lineHeight: 21, fontFamily: F.s }}>Every day</Text>
-        <Text style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${show(avg, true)} a day${mode === 'spent' ? ' so far' : ''}`}</Text>
+        <Text style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${show(avg, true)} a day`}</Text>
       </View>
       <View style={{ flexDirection: 'row' }}>
         {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((w, i) => (
@@ -853,25 +909,26 @@ function EveryDay({ days, val, at, onDay, mode, show }: { days: DayCost[]; val: 
           if (i == null) return <View key={`e${k}`} style={{ width: `${100 / 7}%`, height: 56 }} />;
           const x = days[i]!;
           const v = val(x);
-          const ahead = mode === 'spent' && x.day > t0;
+          const ahead = planned(x);
           const isTop = i === top;
           return (
             <View key={x.day} style={{ width: `${100 / 7}%`, height: 56, padding: 2 }}>
-              <Pressable accessibilityRole="button" accessibilityState={{ selected: i === at }} accessibilityLabel={`${weekdayDay(x.day)}, ${show(v)}`} onPress={() => onDay(i)} style={{ flex: 1, justifyContent: 'space-between', paddingVertical: 5, paddingHorizontal: 4, borderRadius: 12, backgroundColor: ahead || v < 0.5 ? 'rgba(255,255,255,0.04)' : isTop ? C.lime : fill(v), borderWidth: i === at ? 2 : 0, borderColor: C.white }}>
-                <Text style={{ color: isTop ? INK62 : ahead ? MUTED : C.mid, fontSize: 11, lineHeight: 13, fontFamily: F.s }}>{String(dt(x.day).getDate())}</Text>
-                {!ahead && v >= 0.5 ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={{ color: isTop ? C.ink : C.white, fontSize: 11, lineHeight: 13, letterSpacing: -0.3, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{cellAmount(v)}</Text> : null}
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: i === at }} accessibilityLabel={`${weekdayDay(x.day)}, ${show(v)} ${ahead ? 'planned' : 'spent'}`} onPress={() => onDay(i)} style={{ flex: 1, justifyContent: 'space-between', paddingVertical: 5, paddingHorizontal: 4, borderRadius: 12, backgroundColor: v < 0.5 ? 'rgba(255,255,255,0.04)' : isTop ? (ahead ? PLANNED : C.lime) : fill(v, ahead), borderWidth: i === at ? 2 : 0, borderColor: C.white }}>
+                <Text style={{ color: isTop ? INK62 : C.mid, fontSize: 11, lineHeight: 13, fontFamily: F.s }}>{String(dt(x.day).getDate())}</Text>
+                {v >= 0.5 ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={{ color: isTop ? C.ink : C.white, fontSize: 11, lineHeight: 13, letterSpacing: -0.3, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{cellAmount(v)}</Text> : null}
               </Pressable>
             </View>
           );
         })}
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        {(['less', 'more', 'most'] as const).map((l) => (
+        {([['spent', C.lime], ['planned', PLANNED]] as const).map(([l, color]) => (
           <React.Fragment key={l}>
-            <View style={{ width: 12, height: 12, borderRadius: 4, backgroundColor: l === 'less' ? fill(0) : l === 'more' ? fill(max * 0.6) : C.lime }} />
-            <Text numberOfLines={1} style={{ flexShrink: l === 'most' ? 1 : 0, color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>{l === 'most' && top >= 0 ? `most · ${dayMonth(days[top]!.day)}, ${show(max, true)}` : l}</Text>
+            <View style={{ width: 12, height: 12, borderRadius: 4, backgroundColor: color }} />
+            <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>{l}</Text>
           </React.Fragment>
         ))}
+        {top >= 0 ? <Text numberOfLines={1} style={{ flexShrink: 1, color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`· most ${show(max, true)}, ${dayMonth(days[top]!.day)}`}</Text> : null}
         <View style={{ flexGrow: 1 }} />
         <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>Tap a day</Text>
       </View>
@@ -1219,6 +1276,7 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
     const group = tr.data.groupId ? os.records.get<{ simplifyDebts?: boolean }>(tr.data.groupId) : null;
     return { b: tripBalances(os, tr), bills: tripBills(os, tr.id) as ObjectRecord<BillData>[], pending: notInSettleUp(os, tr), group };
   }, [trip.id, trip.version]);
+  const sw = useSw(trip.id);
   const n = (p: Party) => names[p] ?? 'Someone';
   const isMe = me === 'me';
   const net = d.b.net[me] ?? 0;
@@ -1283,6 +1341,7 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
             <View style={{ flexGrow: 1, flexShrink: 1, gap: 1, minWidth: 0 }}>
               <Text numberOfLines={1} style={{ color: C.white, fontSize: 17, lineHeight: 22, letterSpacing: -0.2, fontFamily: F.s }}>{b.title}</Text>
               <Text numberOfLines={1} style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontFamily: F.m }}>{pay ? `${dayMonth(b.data.date)} · payback` : `${dayMonth(b.data.date)} · ${catLabel(b.data.category)} · paid by ${n(payer)}`}</Text>
+              <SwMark s={sw.at[b.id]} when={sw.when} words />
             </View>
             <Text style={{ color: C.white, fontSize: 16, lineHeight: 21, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{show(inr)}</Text>
             <Ic n="right" color={MUTED} />
@@ -1320,13 +1379,17 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
         </View>
         <View style={{ flexGrow: 1, flexShrink: 1, gap: 1, minWidth: 0 }}>
           <Text numberOfLines={1} style={{ color: quiet ? C.mid : C.white, fontSize: 16, lineHeight: 21, letterSpacing: -0.2, fontFamily: F.s }}>{b.title}</Text>
-          <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${dayMonth(b.data.date)} · ${pay ? fl.line : yourShare(b.data, me, n(me), inr, show)}`}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
+            <Text numberOfLines={1} style={{ flexShrink: 1, color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${dayMonth(b.data.date)} · ${pay ? fl.line : yourShare(b.data, me, n(me), inr, show)}`}</Text>
+            {sw.at[b.id]?.k === 'sent' ? <SwMark s={sw.at[b.id]} when={sw.when} /> : null}
+          </View>
           {!pay ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
               <Face name={n(payer)} color={faceColor(parties, payer)} size={16} font={7} />
               <Text numberOfLines={1} style={{ flexShrink: 1, color: C.mid, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`${paidBy(b.data, n)} paid ${show(inr)} · for ${forWhom(b.data, n)}`}</Text>
             </View>
           ) : null}
+          {sw.at[b.id]?.k !== 'sent' ? <SwMark s={sw.at[b.id]} when={sw.when} /> : null}
         </View>
         <View style={{ alignItems: 'flex-end', gap: 2, flexShrink: 0 }}>
           <Text numberOfLines={1} style={{ color: tint, fontSize: 16, lineHeight: 21, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{quiet ? '·' : fl.own ? show(fl.own) : `${fl.amount > 0 ? '+' : '−'}${show(Math.abs(fl.amount))}`}</Text>
@@ -1467,6 +1530,7 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
       <Anim k="jr" delay={530}>
         <View style={{ ...card, gap: 4 }}>
           <CardHead title="Expenses and payments" sub={`${spends} ${spends === 1 ? 'expense' : 'expenses'} · ${pays} ${pays === 1 ? 'payback' : 'paybacks'}${isMe ? '' : ` · as ${n(me)}`}`} />
+          <SwLine ctx={ctx} sw={sw} />
           {d.bills.length ? <View style={{ flexDirection: 'row', gap: 8 }}><PillButton label="Look through" icon="sliders" h={34} onPress={() => router.push(tripRoutes.spends(trip.id, { who: person ?? undefined, cat: cat ?? undefined }))} a11y="Look through the spends by person, category and day" /><PillButton label="Export" h={34} icon="down" onPress={() => void exportCsv()} a11y="Export as a spreadsheet" /></View> : null}
           <View style={{ paddingTop: 6, paddingBottom: 4 }}>
             <Bleed>

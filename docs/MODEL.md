@@ -826,13 +826,18 @@ forms first, to test before Udhari and Money get the same):
 
 **Trip totals** (20 Dec, Rutvij): Settle up has the spending wheel (the
 kit's ring): the trip's spends by category, one person's share, or each
-person's share. Cost by day shows one category at a time (stays, on the road,
-food...), projected or spent.
+person's share. Cost by day draws the plan and what was
+spent as two lines on one graph (24 Dec, Rutvij), the plan for days gone too,
+one category at a time (stays, on the road, food...) or all.
 
 **Offline** (21 Dec, Rutvij): everything is saved on the phone first; what
 goes out waits for a signal. No internet is never a refusal: the Splitwise
 sync stops, keeps what it already sent, says offline in Udhari, and tries
-again every minute while the app is open and on every return to it. Dumps
+again every minute while the app is open and on every return to it. Each
+trip spend shows where it stands (24 Dec, Rutvij): on Splitwise, waiting,
+refused, or held because someone in it is not there; Settle up counts them,
+with Send now, and a message says once when spends have gone. One the signal
+cut off mid-send is looked for on Splitwise before it is sent again. Dumps
 and questions wait the same way (filing retries; the outbox shows sending).
 
 **Categories and photos on Splitwise** (21 Dec, Rutvij): a spend's name sets

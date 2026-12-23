@@ -11,6 +11,7 @@ import { owedOf, splitLeft, splitProblem, type Party, type SplitSpec } from '@co
 import { useLive } from '@ui/hooks';
 import { useToast } from '@ui/kit';
 import { BILL_CATEGORIES, makeBill, PAID_WITH, startCategory, type BillData, type PaidWith } from '@modules/finance';
+import { swQueued } from '@modules/finance/splitwise';
 import { FIRST_IC, icCards, icLabel, lastIcCard, rateFor, tripParties, type IcCardInfo, type TripData } from '@modules/travel';
 import { Anim } from './kit';
 import { C, money, symOf, TripHeader, tripRoutes, goTrip } from './shell';
@@ -213,10 +214,10 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
     if (edit) {
       const prev = { title: edit.title, data: edit.data };
       ctx.records.update<BillData>(edit.id, { title, data: { ...input, inr: rate ? Math.round(n * rate * 100) / 100 : undefined } }, 'user');
-      toast.show({ message: 'Saved', icon: 'check', undo: () => void ctx.records.update<BillData>(edit.id, prev, 'user') });
+      toast.show({ message: `Saved${swQueued(ctx, edit.id)}`, icon: 'check', undo: () => void ctx.records.update<BillData>(edit.id, prev, 'user') });
     } else {
       const b = makeBill(ctx, title, input);
-      toast.show({ message: `${title} saved to Settle up`, icon: 'check', undo: () => ctx.records.delete(b.id, 'user') });
+      toast.show({ message: `${title} saved to Settle up${swQueued(ctx, b.id)}`, icon: 'check', undo: () => ctx.records.delete(b.id, 'user') });
     }
     close();
   };
