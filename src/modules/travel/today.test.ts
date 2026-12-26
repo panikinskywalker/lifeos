@@ -11,7 +11,7 @@ import { placesModule } from '../places';
 import { healthModule } from '../health';
 import { assetsModule } from '../assets';
 import {
-  bringAndPack, cashNeed, departOf, hm, changeWallet, dayAgenda, dayTrack, halfOfDay, hourlyNormals, importTripApp, keepOf, lastConnection, leaveBy, legsOf, movesOf, nextLeg, nightsOf, packedClothes, PACKED_FOR, setKeep, settledOf,
+  bringAndPack, cashNeed, departOf, hm, changeWallet, dayAgenda, dayTrack, dueOnTrip, halfOfDay, hourlyNormals, importTripApp, keepOf, lastConnection, leaveBy, legsOf, movesOf, nextLeg, nightsOf, packedClothes, PACKED_FOR, setKeep, settledOf,
   spentByStop, stampsOf, stampToday, stopNormals, sunTimes, tempAt, toTheWash, travelModule, tripJourneys, tripLedger, tripSteps, walletOf, stopsOf, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData,
 } from '.';
 
@@ -117,6 +117,14 @@ describe('the day', () => {
     expect(a.items[4]!.sub).toBe('pay ¥18,000 in cash at the desk');
     expect(a.items[6]!.sub).toBe('we leave at 10:45 tomorrow');
     expect(a.done).toHaveLength(2);
+  });
+});
+
+describe('to do today', () => {
+  it('what came due on the trip and is open, and today’s once ticked; what was due before leaving stays in Prep', () => {
+    const task = (id: string, dueDate: string | undefined, status = 'todo') => ({ id, status, title: id, data: { dueDate } }) as never;
+    const items = [task('visa', '2026-12-01'), task('yesterday', '2026-12-19'), task('was done', '2026-12-19', 'done'), task('today', '2026-12-20'), task('ticked', '2026-12-20', 'done'), task('later', '2026-12-21'), task('no day', undefined)];
+    expect(dueOnTrip(items, '2026-12-17', '2026-12-20').map((t) => t.id)).toEqual(['yesterday', 'today', 'ticked']);
   });
 });
 

@@ -232,6 +232,35 @@ export function comingUpOf(os: LifeOSContext, trip: ObjectRecord<TripData>, now 
 }
 
 /* ------------------------------------------------------------------ */
+/* Before you fly: the one list                                         */
+/* ------------------------------------------------------------------ */
+
+export interface ToDoRow {
+  id: string;
+  /** A note or a checklist item is ticked; the rest open their booking. */
+  kind: 'note' | 'task' | 'seats' | 'cancel' | 'charge';
+  title: string;
+  sub: string | null;
+  day: string | null;
+  late: boolean;
+  critical: boolean;
+  amount?: { value: number; currency: string };
+}
+
+/** What waits on you before the flight, each once: critical notes, then what has a day in day order, then the other heads-ups. */
+export function beforeYouFly(os: LifeOSContext, trip: ObjectRecord<TripData>, now = Date.now()): ToDoRow[] {
+  const dated: ToDoRow[] = (comingUpOf(os, trip, now)?.items ?? [])
+    .filter((i) => i.kind !== 'flight')
+    .map((i) => ({ id: i.id, kind: i.kind as ToDoRow['kind'], title: i.title, sub: i.kind === 'task' ? null : i.sub, day: i.day, late: i.sub === 'overdue', critical: false, amount: i.amount }));
+  const notes: ToDoRow[] = needsAttention(os, trip.id).rows.map((r) => ({ id: r.id, kind: 'note', title: r.title, sub: r.body, day: null, late: false, critical: r.level === 'critical' }));
+  const critical = new Set(notes.filter((n) => n.critical).map((n) => n.id));
+  const seen = new Set(dated.map((r) => r.id));
+  for (const r of dated) if (critical.has(r.id)) r.critical = true;
+  const only = notes.filter((n) => !seen.has(n.id));
+  return [...only.filter((n) => n.critical), ...dated, ...only.filter((n) => !n.critical)];
+}
+
+/* ------------------------------------------------------------------ */
 /* Seats open (the departure board)                                     */
 /* ------------------------------------------------------------------ */
 

@@ -9,6 +9,7 @@ import { happeningOn, thingStatus } from './outings';
 import { normalsFor, type Normals, type Sky } from './weather';
 import { tripBalances, tripBills, type LedgerItem } from './money';
 import { PACKED_FOR } from './packing';
+import { isDone, type TaskLike } from './prep';
 
 /**
  * The trip while you are away and after (the trip template, JP-Today,
@@ -266,6 +267,11 @@ export function dayAgenda(os: LifeOSContext, trip: ObjectRecord<TripData>, day: 
     seen = true;
   }
   return { day, items: out, done: out.filter((x) => x.state === 'done'), rest: out.filter((x) => x.state !== 'done') };
+}
+
+/** The checklist items to do today: due since the trip began and still open, and those due today already ticked. What was due before you left is Prep's. */
+export function dueOnTrip(items: ObjectRecord<TaskLike>[], start: string, today: string): ObjectRecord<TaskLike>[] {
+  return items.filter((t) => !!t.data.dueDate && t.data.dueDate >= start && t.data.dueDate <= today && (!isDone(t) || t.data.dueDate === today));
 }
 
 /* ------------------------------------------------------------------ */

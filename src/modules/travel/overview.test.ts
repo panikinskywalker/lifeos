@@ -8,7 +8,7 @@ import { crmModule } from '../crm';
 import { financeModule } from '../finance';
 import { projectsModule } from '../projects';
 import { placesModule } from '../places';
-import { comingUpOf, durationWords, importTripApp, kanjiNumber, needsAttention, seatsOpenBoard, serviceName, stageOfTrip, stampsOfTrip, stopsLineOf, travelModule, wayThere, weatherOfStops, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
+import { beforeYouFly, comingUpOf, durationWords, importTripApp, kanjiNumber, needsAttention, seatsOpenBoard, serviceName, stageOfTrip, stampsOfTrip, stopsLineOf, travelModule, wayThere, weatherOfStops, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData } from '.';
 
 /**
  * The Overview before the trip: the stage, the way there, the notes that need
@@ -119,6 +119,21 @@ describe('the Overview before the trip', () => {
     expect([before.got, before.stops.map((s) => s.next), before.first?.title]).toEqual([0, [true, false], 'Tokyo']);
     expect(stampsOfTrip(line, at('2026-12-23T09:00:00')).got).toBe(2);
     expect(weatherOfStops(line, t).map((w) => [w.stop.title, w.normals.hi, w.normals.lo, w.normals.sky])).toEqual([['Tokyo', 12, 4, 'sun'], ['Kawaguchiko', 8, -3, 'sun']]);
+  });
+
+  it('before you fly: one list, critical notes first, then by day, then the other heads-ups; nothing done, resolved or twice', () => {
+    const t = load();
+    const rows = beforeYouFly(os, t, at('2026-11-20T10:00:00'));
+    expect(rows.map((r) => [r.kind, r.title])).toEqual([
+      ['note', 'Visa for all'],
+      ['seats', 'Book Tokyo → Kawaguchiko'],
+      ['task', 'Apply for the visa'],
+      ['cancel', expect.stringContaining('Inn A')],
+      ['note', 'Tight travel day'],
+    ]);
+    expect(rows[0]!.critical).toBe(true);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
+    expect(beforeYouFly(os, t, at('2026-11-28T10:00:00')).find((r) => r.title === 'Apply for the visa')!.late).toBe(true);
   });
 
   it('numbers in kanji', () => {
