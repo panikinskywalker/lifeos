@@ -14,7 +14,7 @@ import { RingBadges, useToast } from '@ui/kit';
 import { blocks } from '@ui/theme/tokens';
 import { BILL_CATEGORIES, makeBill, type BillData } from '@modules/finance';
 import { retryRefused, setSwConfig, SplitwiseClient, swConfig, swNewsLine, swStates, swWhen, syncSplitwise, type SwState } from '@modules/finance/splitwise';
-import { billInrOf, spendTotals, tripCsv, byCategory, checkIc, closeIcGap, IC_GAP, FIRST_IC, icCard, icCards, icLabel, saveIcCard, topUpIc, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, dayBudgetOf, dayMoney, daySpend, dayStands, lookThrough, paidBackBy, spendRows, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
+import { billInrOf, spendTotals, tripCsv, byCategory, checkIc, closeIcGap, IC_GAP, FIRST_IC, icCard, icCards, icLabel, saveIcCard, topUpIc, markRefunded, CATEGORY_LABEL, categoryLines, costByDay, dayBudgetOf, dayMoney, daySpend, dayStands, lookThrough, paidBackBy, spendRows, journeysTable, moneyInsights, notInSettleUp, pendingRefunds, projectedOf, rateFor, thingsCost, tripBalances, tripBills, tripLedger, tripParties, waitingReceipts, type DayCost, type Insight, type LedgerItem, type TripData } from '@modules/travel';
 import { Anim, bgImage, MONO, TopTabs } from './jp/kit';
 import { arrange, FLOW, flowOf, type SpendSort } from './flow';
 import { PeopleTable } from './jp/spends';
@@ -500,6 +500,7 @@ function Budget({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
 
 /** Log a spend, and the receipt button beside it. */
 function LogRow({ tripId }: { tripId: string }) {
+  const waiting = useLive((os) => waitingReceipts(os, tripId).length, [tripId]);
   const router = useRouter();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -507,8 +508,9 @@ function LogRow({ tripId }: { tripId: string }) {
         <Ic n="plus" size={17} color={C.ink} />
         <Text style={{ color: C.ink, fontSize: 16, lineHeight: 20, fontFamily: F.s }}>Log a spend</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Split a receipt photo" onPress={() => router.push(tripRoutes.receipt(tripId))} style={({ pressed }) => ({ justifyContent: 'center', alignItems: 'center', width: 52, height: 52, backgroundColor: C.raised, borderRadius: 26, transform: [{ scale: pressed ? 0.95 : 1 }] })}>
+      <Pressable accessibilityRole="button" accessibilityLabel={waiting ? `Split a receipt photo, ${waiting} waiting to be read` : 'Split a receipt photo'} onPress={() => router.push(tripRoutes.receipt(tripId))} style={({ pressed }) => ({ justifyContent: 'center', alignItems: 'center', width: 52, height: 52, backgroundColor: C.raised, borderRadius: 26, transform: [{ scale: pressed ? 0.95 : 1 }] })}>
         <Ic n="receipt" size={21} color={C.lime} />
+        {waiting ? <View style={{ position: 'absolute', top: 0, right: 0, alignItems: 'center', justifyContent: 'center', minWidth: 20, height: 20, paddingHorizontal: 5, backgroundColor: C.lime, borderRadius: 10 }}><Text style={{ color: C.ink, fontSize: 11, lineHeight: 14, fontFamily: F.b }}>{waiting}</Text></View> : null}
       </Pressable>
     </View>
   );
@@ -1259,6 +1261,7 @@ function RateRow({ trip, ctx, toast, lr, local }: { trip: ObjectRecord<TripData>
 /* ------------------------------------------------------------------ */
 
 function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeOSContext; names: Record<string, string> }) {
+  const waiting = useLive((os) => waitingReceipts(os, trip.id).length, [trip.id]);
   const router = useRouter();
   const toast = useToast();
   const show = useShow(trip);
@@ -1464,9 +1467,9 @@ function Settle({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
             <Text numberOfLines={2} accessibilityHint={sub} style={{ flexShrink: 1, minWidth: 0, color: C.white, fontSize: 14, lineHeight: 18, fontFamily: F.s }}>{label}</Text>
           </Pressable>
         ))}
-        <Pressable accessibilityRole="button" accessibilityLabel="Split a receipt photo" onPress={() => router.push(tripRoutes.receipt(trip.id))} style={({ pressed }) => ({ justifyContent: 'center', alignItems: 'center', width: 64, minHeight: 64, backgroundColor: C.tile, borderRadius: 22, gap: 2, opacity: pressed ? 0.8 : 1 })}>
+        <Pressable accessibilityRole="button" accessibilityLabel={waiting ? `Split a receipt photo, ${waiting} waiting to be read` : 'Split a receipt photo'} onPress={() => router.push(tripRoutes.receipt(trip.id))} style={({ pressed }) => ({ justifyContent: 'center', alignItems: 'center', width: 64, minHeight: 64, backgroundColor: C.tile, borderRadius: 22, gap: 2, opacity: pressed ? 0.8 : 1 })}>
           <Ic n="receipt" size={18} color={C.lime} />
-          <Text style={{ color: C.mid, fontSize: 10, lineHeight: 13, fontFamily: F.s }}>Receipt</Text>
+          <Text style={{ color: C.mid, fontSize: 10, lineHeight: 13, fontFamily: F.s }}>{waiting ? `${waiting} waiting` : 'Receipt'}</Text>
         </Pressable>
       </Anim>
 

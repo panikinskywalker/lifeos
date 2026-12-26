@@ -6,6 +6,7 @@ import { Image } from 'expo-image';
 import { File } from 'expo-file-system';
 import type { LifeOSContext } from '@core/registry/context';
 import { askWithPhoto } from '@core/brain';
+import type { BrainImage } from '@core/brain/model';
 import { PHOTO_MODEL } from '@core/ai/brainModel';
 import { photoForClaude } from '@ui/photo';
 import { useTheme } from '@ui/theme/ThemeProvider';
@@ -25,7 +26,7 @@ import { Card, Eyebrow, Hairline, HomeEmpty, Note, PillButton, RowButton, Sectio
  * leave (or take another).
  */
 
-type Phase = { at: 'ready' } | { at: 'reading'; uri: string } | { at: 'result'; uri: string; diff: FridgeDiff; when: number } | { at: 'failed'; uri?: string; why: string };
+type Phase = { at: 'ready' } | { at: 'reading'; uri: string } | { at: 'result'; uri: string; diff: FridgeDiff; when: number } | { at: 'failed'; uri?: string; /** Reads the same photo again. */ retry?: () => void; why: string };
 type Answer = { kind: 'missing' | 'found'; key: string; done: 'accepted' | 'fixed'; undo: StockUndo | null };
 
 /** About 5 MB once decoded: the API's limit for one image. */
@@ -73,13 +74,17 @@ export function FridgeSnap({ ctx }: { ctx: LifeOSContext; params: Record<string,
     if (uriRef.current) dropFile(uriRef.current);
     uriRef.current = a.uri;
     if (a.base64.length > MAX_BASE64) return setPhase({ at: 'failed', uri: a.uri, why: 'That photo is too big to send. Try again from a little further back.' });
+    await readPhoto(a.uri, a.mimeType === 'image/png' || a.mimeType === 'image/webp' ? a.mimeType : 'image/jpeg', a.base64);
+  };
+  /** Read this photo; when that fails (no internet), Try again reads the same one. */
+  const readPhoto = async (uri: string, mediaType: BrainImage['mediaType'], data: string) => {
+    if (!q) return;
     setAnswers({});
-    setPhase({ at: 'reading', uri: a.uri });
+    setPhase({ at: 'reading', uri });
     const model = (await ctx.device?.brain?.model(PHOTO_MODEL)) ?? null;
-    const mediaType = a.mimeType === 'image/png' || a.mimeType === 'image/webp' ? a.mimeType : 'image/jpeg';
-    const res = await askWithPhoto(ctx, model, { ...q.ask, image: { mediaType, data: a.base64 } });
-    if (!res.ok) return setPhase({ at: 'failed', uri: a.uri, why: WHY[res.note] ?? WHY.error! });
-    setPhase({ at: 'result', uri: a.uri, diff: fridgeDiff(ctx, q.spaceId, res.answer), when: Date.now() });
+    const res = await askWithPhoto(ctx, model, { ...q.ask, image: { mediaType, data } });
+    if (!res.ok) return setPhase({ at: 'failed', uri, retry: () => void readPhoto(uri, mediaType, data), why: res.error?.includes('network error') ? 'No internet, so it couldn’t be read. The photo is still here.' : WHY[res.note] ?? WHY.error! });
+    setPhase({ at: 'result', uri, diff: fridgeDiff(ctx, q.spaceId, res.answer), when: Date.now() });
   };
 
   const answer = (kind: Answer['kind'], key: string, done: Answer['done'], run: () => StockUndo | null, message: string) => {
@@ -161,7 +166,8 @@ export function FridgeSnap({ ctx }: { ctx: LifeOSContext; params: Record<string,
         {head(() => close(), 'Fridge')}
         {phase.uri ? thumb(phase.uri) : null}
         <HomeEmpty icon="info" title="Nothing changed" line={phase.why}>
-          <PillButton title="Try again" height={44} onPress={() => void snap()} />
+          <PillButton title="Try again" height={44} onPress={() => (phase.retry ? phase.retry() : void snap())} />
+          {phase.retry ? <PillButton title="New photo" height={44} onPress={() => void snap()} /> : null}
         </HomeEmpty>
       </Screen>
     );

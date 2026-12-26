@@ -19,6 +19,7 @@ export * from './booked';
 export * from './outings';
 export * from './money';
 export * from './prep';
+export * from './receiptPhotos';
 export * from './weather';
 export * from './overview';
 export * from './today';

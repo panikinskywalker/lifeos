@@ -345,7 +345,10 @@ export class SettingsRepo {
     }
   }
   set(key: string, value: unknown) {
-    this.db.run(`INSERT INTO settings(key,value,updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, [key, JSON.stringify(value), Date.now()]);
+    const json = JSON.stringify(value);
+    // The same value again (Splitwise retrying offline, every minute) changes nothing, so no screen refreshes.
+    if (this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key=?`, [key])?.value === json) return;
+    this.db.run(`INSERT INTO settings(key,value,updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, [key, json, Date.now()]);
     // Screens showing a setting (Today's layout, goals, styles…) refresh.
     bus.emit('data.changed', { table: 'settings', id: key });
   }

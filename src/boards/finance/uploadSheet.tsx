@@ -12,7 +12,7 @@ import { Icon, Sheet, Text, useToast } from '@ui/kit';
 import { photoForClaude } from '@ui/photo';
 import { proposeChanges, readStatement, statementAsk, type Proposal } from '@modules/finance/statementRead';
 
-type Phase = { at: 'pick' } | { at: 'reading' } | { at: 'review'; proposals: Proposal[]; on: Record<string, boolean>; pick: Record<string, string> } | { at: 'failed'; why: string };
+type Phase = { at: 'pick' } | { at: 'reading' } | { at: 'review'; proposals: Proposal[]; on: Record<string, boolean>; pick: Record<string, string> } | { at: 'failed'; why: string; /** Reads the same file again. */ retry?: () => void };
 
 /** About 9 MB of base64: a long PDF statement still fits one request. */
 const MAX_BASE64 = 9_000_000;
@@ -48,6 +48,7 @@ export function UploadSheet({ visible, onClose }: { visible: boolean; onClose: (
   };
 
   const read = async (file: { uri: string; mimeType?: string | null; base64?: string | null }) => {
+    const retry = () => void read(file);
     setPhase({ at: 'reading' });
     let data = file.base64 ?? null;
     try {
@@ -61,14 +62,14 @@ export function UploadSheet({ visible, onClose }: { visible: boolean; onClose: (
     if (data.length > limit) return setPhase({ at: 'failed', why: mediaType === 'application/pdf' ? 'That PDF is too big to send. Try the statement for one month.' : 'That image is too big to send. Crop it to the part with the balances, or take a smaller screenshot.' });
     const model = (await os.device?.brain?.model(STATEMENT_MODEL)) ?? null;
     const res = await askWithPhoto(os, model, { ...statementAsk(), image: { mediaType, data } });
-    if (!res.ok) return setPhase({ at: 'failed', why: `${WHY[res.note] ?? WHY.error!}${res.note === 'error' && res.error ? ` (${res.error.slice(0, 160)})` : ''}` });
+    if (!res.ok) return setPhase({ at: 'failed', retry, why: res.error?.includes('network error') ? 'No internet, so it couldn’t be read. The file is still here: tap Try again when you’re back online.' : `${WHY[res.note] ?? WHY.error!}${res.note === 'error' && res.error ? ` (${res.error.slice(0, 160)})` : ''}` });
     const proposals = proposeChanges(os, readStatement(res.answer));
     if (!proposals.length) {
       // Say what was read, so a screen with only returns or percentages is told apart from one Claude could not read.
       const raw = (res.answer ?? {}) as { accounts?: unknown[]; holdings?: unknown[]; subscriptions?: unknown[] };
       const n = (x?: unknown[]) => (Array.isArray(x) ? x.length : 0);
       const seen = [[n(raw.accounts), 'account'], [n(raw.holdings), 'fund'], [n(raw.subscriptions), 'subscription']].filter(([c]) => (c as number) > 0).map(([c, w]) => `${c} ${w}${c === 1 ? '' : 's'}`);
-      return setPhase({ at: 'failed', why: seen.length ? `Claude read ${seen.join(', ')}, but none had a rupee figure to update (a value, an amount invested, a SIP or a balance). Try the screen that shows current values or the SIP amounts.` : 'Claude found no balance, card bill, fund, SIP or subscription in that. Try the holdings or SIPs screen of your fund app, or the CAMS / KFintech statement PDF.' });
+      return setPhase({ at: 'failed', retry, why: seen.length ? `Claude read ${seen.join(', ')}, but none had a rupee figure to update (a value, an amount invested, a SIP or a balance). Try the screen that shows current values or the SIP amounts.` : 'Claude found no balance, card bill, fund, SIP or subscription in that. Try the holdings or SIPs screen of your fund app, or the CAMS / KFintech statement PDF.' });
     }
     // One that could be several accounts waits, unticked, until you pick which.
     setPhase({ at: 'review', proposals, on: Object.fromEntries(proposals.map((p) => [p.id, !p.choices])), pick: {} });
@@ -125,9 +126,14 @@ export function UploadSheet({ visible, onClose }: { visible: boolean; onClose: (
       {phase.at === 'failed' ? (
         <View style={{ gap: 14 }}>
           <Text style={{ fontSize: 15, lineHeight: 21 }}>{phase.why}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={() => setPhase({ at: 'pick' })} style={{ height: 48, borderRadius: 999, backgroundColor: t.c.bg.tileRaised, alignItems: 'center', justifyContent: 'center' }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={() => (phase.retry ? phase.retry() : setPhase({ at: 'pick' }))} style={{ height: 48, borderRadius: 999, backgroundColor: t.c.bg.tileRaised, alignItems: 'center', justifyContent: 'center' }}>
             <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: '700' }}>Try again</Text>
           </Pressable>
+          {phase.retry ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Use another file" onPress={() => setPhase({ at: 'pick' })} style={{ height: 48, alignItems: 'center', justifyContent: 'center' }}>
+              <Text color="secondary" style={{ fontSize: 15, lineHeight: 20, fontWeight: '600' }}>Use another file</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
       {phase.at === 'review' ? (

@@ -83,6 +83,8 @@ export function useMoneyUnit(): 'inr' | 'local' {
 const SYM: Record<string, string> = { JPY: '¥', INR: '₹', USD: '$', EUR: '€', GBP: '£', THB: '฿', SGD: 'S$', AED: 'AED ' };
 export const symOf = (cur?: string) => SYM[cur ?? 'INR'] ?? `${cur} `;
 
+const WHOLE = { INR: new Intl.NumberFormat('en-IN'), other: new Intl.NumberFormat('en-US') };
+
 /** ₹2,35,500 (or ¥ when asked); compact gives ₹2.36L / ₹61.5k / ¥39,100. */
 export function money(n: number, cur = 'INR', compact = false): string {
   const s = symOf(cur);
@@ -93,7 +95,7 @@ export function money(n: number, cur = 'INR', compact = false): string {
     if (a >= 1000) return `${neg}${s}${(a / 1000).toFixed(a >= 10000 ? 1 : 1).replace(/\.0$/, '')}k`;
   }
   if (compact && a >= 1000000) return `${neg}${s}${(a / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
-  return `${neg}${s}${Math.round(a).toLocaleString(cur === 'INR' ? 'en-IN' : 'en-US')}`;
+  return `${neg}${s}${(cur === 'INR' ? WHOLE.INR : WHOLE.other).format(Math.round(a))}`;
 }
 
 /** A ₹ amount shown in the unit the switch says, using the trip's rate. */

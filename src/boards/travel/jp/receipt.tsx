@@ -5,14 +5,14 @@ import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import type { LifeOSContext } from '@core/registry/context';
 import { askWithPhoto } from '@core/brain';
-import { photoForClaude } from '@ui/photo';
+import { photoForClaude, type PickedPhoto } from '@ui/photo';
 import { PHOTO_MODEL } from '@core/ai/brainModel';
 import type { Party } from '@core/money/split';
 import { useToast } from '@ui/kit';
 import { persistAttachment } from '@ui/lib/files';
 import { BILL_CATEGORIES, makeBill, parseReceipt, receiptQuestion, receiptShares, startCategory, type PaidWith, type ReceiptRead } from '@modules/finance';
 import { swQueued } from '@modules/finance/splitwise';
-import { checkIc, icCardFor, icCards, icUsedAfter, rateFor, saveIcCard, tripParties } from '@modules/travel';
+import { checkIc, dropReceipt, icCardFor, icCards, icUsedAfter, keepReceipt, rateFor, saveIcCard, tripParties, waitingReceipts } from '@modules/travel';
 import { Anim, JP_SANS } from './kit';
 import { C, isJapan, money, tripRoutes, goTrip } from './shell';
 import { CAT_ICON, F, Face, faceColor, Ic, Label, today, useNames, useTrip } from '../money';
@@ -27,7 +27,8 @@ import { PaidWithRow, SheetFrame } from './spend';
  * copy in the app's own folder). Who paid is a row of faces, you first. Shared
  * with a Splitwise group, the photo and the lines go there too. What it prints
  * of the payment (24 Dec) is filled in: the day, how it was paid, which of your
- * IC cards and what that had left, which becomes the card's balance.
+ * IC cards and what that had left, which becomes the card's balance. A photo
+ * that couldn't be read (no internet) stays, with Try again, until it is.
  */
 
 const MAX_BASE64 = 4_500_000;
@@ -37,6 +38,9 @@ const dayOk = (d: string) => {
   return age >= 0 && age < 60;
 };
 
+/** The photo in hand; `kept` once it is in the app's own folder, waiting to be read. */
+type ReceiptPhoto = PickedPhoto & { kept?: boolean };
+
 export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Record<string, string> }) {
   const router = useRouter();
   const toast = useToast();
@@ -45,7 +49,11 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [read, setRead] = useState<ReceiptRead | null>(null);
-  const [photo, setPhoto] = useState<{ uri: string; mime?: string } | null>(null);
+  const [photo, setPhoto] = useState<ReceiptPhoto | null>(() => {
+    // One that couldn't be read last time is here, ready to try again.
+    const w = waitingReceipts(ctx, params.trip ?? '')[0];
+    return w ? { ...w, kept: true } : null;
+  });
   const [who, setWho] = useState<string[][]>([]);
   const [payer, setPayer] = useState<Party>('me');
   const [saving, setSaving] = useState(false);
@@ -78,21 +86,38 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
         if (!perm.granted) return setError('LifeOS needs the camera for this. Allow it in Android’s settings.');
       }
       const r = camera ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.5, base64: true, exif: false }) : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.5, base64: true, exif: false });
-      const picked = r.canceled ? null : r.assets[0];
-      if (!picked?.base64) return;
+      const a = r.canceled ? null : r.assets[0];
+      if (!a) return;
+      setRead(null);
+      await readPhoto({ uri: a.uri, width: a.width, height: a.height, base64: a.base64, mimeType: a.mimeType });
+    } catch (e) {
+      setError(`Couldn’t open the camera or your photos (${(e as Error).message?.slice(0, 120) ?? 'unknown'}).`);
+    }
+  };
+  /** Read this photo; one that can't be read yet stays here, and in the app's own folder, to try again. */
+  const readPhoto = async (a: ReceiptPhoto) => {
+    setError(null);
+    setPhoto(a);
+    setBusy(true);
+    try {
       // A side over Claude's 8,000 px limit is shrunk first (src/ui/photo.ts).
-      const shrunk = await photoForClaude(picked);
-      if (!shrunk) return setError('Couldn’t make that photo small enough to send. Try another.');
-      const a = { ...picked, base64: shrunk.base64, mimeType: shrunk.mimeType };
-      if (a.base64.length > MAX_BASE64) return setError('That photo is too big to send. Try again a little further back.');
-      setPhoto({ uri: a.uri, mime: a.mimeType ?? undefined });
-      setBusy(true);
+      const image = await photoForClaude(a);
+      if (!image) return setError('Couldn’t make that photo small enough to send. Try another.');
+      if (image.base64.length > MAX_BASE64) return setError('That photo is too big to send. Take it again a little further back.');
       // Haiku reads receipts, as Money's + does (docs/MODEL.md, Photos and PDFs are read by Haiku).
       const model = (await ctx.device?.brain?.model(PHOTO_MODEL)) ?? null;
-      const res = await askWithPhoto(ctx, model, { ...receiptQuestion(parties.map(n)), image: { mediaType: a.mimeType === 'image/png' || a.mimeType === 'image/webp' ? a.mimeType : 'image/jpeg', data: a.base64 } });
-      if (!res.ok) return setError(res.note === 'no key' || res.note === 'off' ? 'Reading a receipt needs the brain on, with a key (You › Agent).' : res.note === 'over budget' ? 'Over today’s brain budget; try tomorrow or raise it in You › Agent.' : `Couldn’t read that receipt${res.error ? ` (${res.error.slice(0, 160)})` : ''}. Try again, or log it by hand.`);
+      const res = await askWithPhoto(ctx, model, { ...receiptQuestion(parties.map(n)), image: { mediaType: image.mimeType === 'image/png' || image.mimeType === 'image/webp' ? image.mimeType : 'image/jpeg', data: image.base64 } });
+      if (!res.ok) {
+        if (!a.kept) {
+          const uri = await persistAttachment(a.uri, a.mimeType === 'image/png' ? 'receipt.png' : 'receipt.jpg');
+          keepReceipt(ctx, { tripId: trip.id, uri, width: a.width, height: a.height });
+          setPhoto({ ...a, uri, kept: true });
+        }
+        const why = res.note === 'no key' || res.note === 'off' ? 'Reading a receipt needs the brain on, with a key (You › Agent).' : res.note === 'over budget' ? 'Over today’s brain budget; try tomorrow or raise it in You › Agent.' : res.error?.includes('network error') ? 'No internet, so it couldn’t be read.' : `Couldn’t read that receipt${res.error ? ` (${res.error.slice(0, 160)})` : ''}.`;
+        return setError(`${why} The photo is kept here, even if you leave: tap Try again when you’re ready.`);
+      }
       const rr = parseReceipt(res.answer);
-      if (!rr) return setError('That doesn’t look like a receipt.');
+      if (!rr) return setError('That doesn’t look like a receipt. Try again, or take another photo.');
       setRead(rr);
       setName(rr.shop ?? '');
       setCat(null);
@@ -102,10 +127,15 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
       setKeepBalance(null);
       setWho(rr.items.map(() => []));
     } catch (e) {
-      setError(`Couldn’t open the camera or your photos (${(e as Error).message?.slice(0, 120) ?? 'unknown'}).`);
+      setError(`Couldn’t open that photo (${(e as Error).message?.slice(0, 120) ?? 'unknown'}).`);
     } finally {
       setBusy(false);
     }
+  };
+  const removePhoto = () => {
+    if (photo) dropReceipt(ctx, photo.uri);
+    setPhoto(null);
+    setError(null);
   };
   const tap = (i: number, p: string) => setWho((w) => w.map((x, k) => (k !== i ? x : x.includes(p) ? x.filter((y) => y !== p) : [...x, p])));
   // The bill is the printed total, with tax and service; what is over the items is shared in proportion to what each had.
@@ -122,7 +152,7 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
     if (mine && !ic) return setError('Tap which IC card you paid with.');
     setSaving(true);
     // The picker's copy is in a cache Android may clear: the photo is kept in the app's own folder.
-    const kept = photo ? await persistAttachment(photo.uri, `receipt-${read.shop ?? 'photo'}.${photo.mime === 'image/png' ? 'png' : 'jpg'}`) : null;
+    const kept = photo?.kept ? photo.uri : photo ? await persistAttachment(photo.uri, `receipt-${read.shop ?? 'photo'}.${photo.mimeType === 'image/png' ? 'png' : 'jpg'}`) : null;
     const rate = rateFor(trip, read.currency);
     const notes = read.items.map((it, i) => `${it.name}${it.en ? ` (${it.en})` : ''}${it.qty > 1 ? ` ×${it.qty}` : ''} · ${money(it.price, read.currency)} · ${(who[i]?.length ? who[i]! : parties).map(n).join(', ')}`).join('\n');
     const title = name.trim() || read.shop || 'A receipt';
@@ -134,7 +164,8 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
       icCard = saved.id;
       undos.push(saved.undo);
     }
-    const b = makeBill(ctx, title, { amount: total, currency: read.currency, rate: rate ?? undefined, date, paidWith, icCard, category: cat, split: { payers: { [payer]: total }, method: 'exact', shares }, tripId: trip.id, groupId: trip.data.groupId, notes, receipt: photo && kept ? { uri: kept, name: title, mime: photo.mime } : undefined });
+    const b = makeBill(ctx, title, { amount: total, currency: read.currency, rate: rate ?? undefined, date, paidWith, icCard, category: cat, split: { payers: { [payer]: total }, method: 'exact', shares }, tripId: trip.id, groupId: trip.data.groupId, notes, receipt: photo && kept ? { uri: kept, name: title, mime: photo.mimeType ?? (kept.endsWith('.png') ? 'image/png' : 'image/jpeg') } : undefined });
+    if (kept) dropReceipt(ctx, kept);
     const check = icCard && printed != null && keep ? checkIc(ctx, trip, printed, Date.now(), icCard) : null;
     if (check) undos.push(check.undo);
     toast.show({ message: `${Object.keys(shares).length} shares saved to Settle up${check && check.gap > 0.5 ? ` · ${money(check.gap, read.currency)} on the card not logged` : ''}${swQueued(ctx, b.id)}`, icon: 'check', undo: () => { ctx.records.delete(b.id, 'user'); undos.reverse().forEach((u) => u()); } });
@@ -178,13 +209,24 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
             </View>
           ) : (
             <>
-              <Pressable accessibilityRole="button" onPress={() => pick(true)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 13, backgroundColor: C.lime, borderRadius: 999, opacity: pressed ? 0.85 : 1 })}>
-                <CameraIcon />
-                <Text style={{ color: C.ink, fontSize: 13, fontFamily: F.b }}>Take a photo</Text>
+              {photo ? (
+                <Pressable accessibilityRole="button" onPress={() => void readPhoto(photo)} style={({ pressed }) => ({ justifyContent: 'center', height: 34, paddingHorizontal: 15, backgroundColor: C.lime, borderRadius: 999, opacity: pressed ? 0.85 : 1 })}>
+                  <Text style={{ color: C.ink, fontSize: 13, fontFamily: F.b }}>Try again</Text>
+                </Pressable>
+              ) : null}
+              <Pressable accessibilityRole="button" onPress={() => pick(true)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 13, backgroundColor: photo ? 'rgba(11,11,13,0.66)' : C.lime, borderRadius: 999, opacity: pressed ? 0.85 : 1 })}>
+                <CameraIcon color={photo ? C.white : C.ink} />
+                <Text style={{ color: photo ? C.white : C.ink, fontSize: 13, fontFamily: F.b }}>{photo ? 'New photo' : 'Take a photo'}</Text>
               </Pressable>
+              {photo ? (
+                <Pressable accessibilityRole="button" onPress={removePhoto} style={({ pressed }) => ({ justifyContent: 'center', height: 34, paddingHorizontal: 13, backgroundColor: 'rgba(11,11,13,0.66)', borderRadius: 999, opacity: pressed ? 0.85 : 1 })}>
+                  <Text style={{ color: C.white, fontSize: 13, fontFamily: F.s }}>Remove</Text>
+                </Pressable>
+              ) : (
               <Pressable accessibilityRole="button" onPress={() => pick(false)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 13, backgroundColor: 'rgba(11,11,13,0.66)', borderRadius: 999, opacity: pressed ? 0.85 : 1 })}>
                 <Text style={{ color: C.white, fontSize: 13, fontFamily: F.s }}>From photos</Text>
               </Pressable>
+              )}
             </>
           )}
         </View>
@@ -308,8 +350,8 @@ const ImageIcon = () => (
     <Path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
   </Svg>
 );
-const CameraIcon = () => (
-  <Svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke={C.ink} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+const CameraIcon = ({ color }: { color: string }) => (
+  <Svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
     <Path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
     <Circle cx={12} cy={13} r={3} />
   </Svg>

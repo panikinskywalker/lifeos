@@ -1,3 +1,4 @@
+import { keepList } from '@core/db/keep';
 import type { ObjectRecord } from '@core/domain/types';
 import type { LifeOSContext } from '@core/registry/context';
 import type { TripData } from './types';
@@ -54,9 +55,11 @@ export function nextTrip(os: LifeOSContext, now = Date.now()): ObjectRecord<Trip
 
 /** Records of an Object linked to the trip by either word, once each. */
 export function linkedTo<T = Record<string, unknown>>(os: LifeOSContext, tripId: string, object: string): ObjectRecord<T>[] {
-  const ids = new Set<string>();
-  for (const w of TRIP_WORDS) for (const r of os.links.forEntity(tripId, w)) if (r.other.object === object) ids.add(r.other.id);
-  return [...ids].map((id) => os.records.get<T>(id)).filter((r): r is ObjectRecord<T> => !!r);
+  return keepList(os.db, `linked:${tripId}:${object}`, () => {
+    const ids = new Set<string>();
+    for (const w of TRIP_WORDS) for (const r of os.links.forEntity(tripId, w)) if (r.other.object === object) ids.add(r.other.id);
+    return os.records.getMany([...ids]) as ObjectRecord<T>[];
+  });
 }
 
 interface Txn {

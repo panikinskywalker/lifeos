@@ -836,7 +836,9 @@ sync stops, keeps what it already sent, says offline in Udhari, and tries
 again every minute while the app is open and on every return to it. Each
 trip spend shows where it stands (24 Dec, Rutvij): on Splitwise, waiting,
 refused, or held because someone in it is not there; Settle up counts them,
-with Send now, and a message says once when spends have gone. One the signal
+with Send now, and a message says once when spends have gone. A receipt photo
+that can't be read yet stays on the phone, by trip, with Try again (27 Dec,
+Rutvij); it is only sent when you press that. One the signal
 cut off mid-send is looked for on Splitwise before it is sent again. Dumps
 and questions wait the same way (filing retries; the outbox shows sending).
 

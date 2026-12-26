@@ -10,6 +10,9 @@ export interface LocaleSettings {
 
 export const DEFAULT_LOCALE: LocaleSettings = { locale: 'en-IN', currency: 'INR', dateFormat: 'dd/MM/yyyy', timeFormat: 'h:mm a' };
 
+/** Plain order for ISO days and names: localeCompare is very slow on the phone's engine. */
+export const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 function toDate(ts: number | string | Date): Date {
   return ts instanceof Date ? ts : new Date(ts);
 }
@@ -32,7 +35,11 @@ export function createFormatters(get: () => LocaleSettings): Formatters {
   return {
     defaultCurrency: () => get().currency,
     currency: (amount, c) => currencyFmt(c ?? get().currency, Number.isInteger(amount)).format(amount),
-    number: (n, digits = 0) => new Intl.NumberFormat(get().locale, { maximumFractionDigits: digits }).format(n),
+    number: (n, digits = 0) => {
+      const key = `${get().locale}:${digits}`;
+      if (!nf.has(key)) nf.set(key, new Intl.NumberFormat(get().locale, { maximumFractionDigits: digits }));
+      return nf.get(key)!.format(n);
+    },
     date: (ts, style = 'medium') => {
       const d = toDate(ts);
       if (Number.isNaN(d.getTime())) return '';

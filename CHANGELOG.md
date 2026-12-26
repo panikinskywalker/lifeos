@@ -7,6 +7,12 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.204 · 27 Dec 2026
+
+**Money is fast again.** To work out a trip's money, LifeOS read each booking and spend from the phone's storage one at a time, over and over: about 1,400 reads each time Budget refreshed. Now it's 3. Screens and trip tabs you aren't looking at no longer work everything out again on every change; they catch up when you open them. With no internet, the Splitwise retry each minute no longer refreshes every screen.
+
+**A receipt that couldn't be read stays.** With no internet, or if reading fails, the photo stays on the page with Try again. It's kept on the phone even if you leave or close the app, and the Receipt button on the trip's Money page shows how many are waiting. Try again now also reads the same photo in Money's +, Upload a statement and Snap the fridge.
+
 ## v0.0.203 · 24 Dec 2026
 
 **A payback that's already on Splitwise says so.** One was shown as waiting though it was there, because LifeOS kept trying to set a category on it. Paybacks have none, so it leaves them alone. The last date under Cost by day is no longer cut off.
