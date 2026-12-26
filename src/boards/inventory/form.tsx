@@ -8,8 +8,9 @@ import { useOS } from '@ui/hooks';
 import { useTheme } from '@ui/theme/ThemeProvider';
 import { fontForWeight } from '@ui/theme/tokens';
 import { DateField, FilterChip, IconButton, Text, Toggle, useToast } from '@ui/kit';
-import { buy, estimatedLife, guessSpaceName, isoDay, SHOPS, spaceNamed, spaces, STOCK_SOURCES, type StockData } from '@modules/inventory';
+import { buy, estimatedLife, defaultSpace, guessSpaceName, isoDay, SHOPS, spaces, STOCK_SOURCES, type StockData } from '@modules/inventory';
 import { Eyebrow, GuessChip, Hairline, Note, PillButton, PillCloud, RowButton } from './parts';
+import { SpaceSheet } from './spaces';
 
 /**
  * Add or edit one thing (NR-Home-Form, the board's form override for Stock):
@@ -72,11 +73,12 @@ export function StockForm({ id, initial, onSaved, linkTo }: RecordFormProps) {
   const [shop, setShop] = useState(was.shop);
   const [price, setPrice] = useState(was.price != null ? String(was.price) : '');
   const [onList, setOnList] = useState(!!was.onList);
+  const [addingSpace, setAddingSpace] = useState(false);
   const [notes, setNotes] = useState(was.notes ?? '');
 
   const choices = spaces(os).filter((s) => s.data.holds !== 'clothes');
   // New, with no space picked: the one its name suggests, until you pick.
-  const space = spaceId ?? (name.trim() ? spaceNamed(os, guessSpaceName(name))?.id : undefined);
+  const space = spaceId ?? (name.trim() ? defaultSpace(os, guessSpaceName(name))?.id : undefined);
   const guess = name.trim() ? estimatedLife(name) : null;
   const yours = was.lifeBy === 'yours';
   const shownLife = keeps ?? (existing ? (was.lifeDays != null ? String(was.lifeDays) : '') : guess != null ? String(guess) : '');
@@ -145,6 +147,7 @@ export function StockForm({ id, initial, onSaved, linkTo }: RecordFormProps) {
             {choices.map((s) => (
               <FilterChip key={s.id} label={s.title} selected={space === s.id} onPress={() => setSpaceId(s.id)} />
             ))}
+            <FilterChip label="New space" icon="plus" onPress={() => setAddingSpace(true)} />
           </PillCloud>
         </View>
 
@@ -210,6 +213,7 @@ export function StockForm({ id, initial, onSaved, linkTo }: RecordFormProps) {
         <Note>How long one lasts you is learned, not typed: it shows on the page once you’ve bought it twice.</Note>
         <PillButton title="Save" height={52} onPress={save} />
       </ScrollView>
+      <SpaceSheet visible={addingSpace} onClose={() => setAddingSpace(false)} onSaved={(s) => setSpaceId(s.id)} />
     </View>
   );
 }

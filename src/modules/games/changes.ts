@@ -462,6 +462,25 @@ export function editMatch(os: LifeOSContext, gameId: string, m: MatchInput) {
   return item;
 }
 
+/**
+ * Delete a match: it and its shares go, here and on Turf web for everyone. Turf
+ * web deletes it, so there is no undo, and refuses while it holds money.
+ */
+export function deleteMatch(os: LifeOSContext, gameId: string) {
+  const { g, id } = game(os, gameId);
+  const apps = liveApps(os, g.id);
+  const holding = apps.find((a) => (a.data.amountPaid ?? 0) !== 0);
+  if (holding) throw new Error(`${os.records.get(holding.data.personId)?.title ?? 'Someone'} has ${rupees(Math.abs(holding.data.amountPaid ?? 0) * 100)} on this match: record a refund first`);
+  return change(os, {
+    label: `Match deleted · ${shortDay(g.data.date)} · ${g.data.venueName}`,
+    recordId: g.id,
+    touches: [g.id, ...apps.map((a) => a.id)],
+    method: 'DELETE',
+    body: { gameId: id },
+    apply: () => [g, ...apps].forEach((r) => os.records.update(r.id, { archived: true }, ACTOR)),
+  });
+}
+
 /** Where money goes when its owner is taken off a match (as Turf web picks it): any other match of theirs that isn't tentative or one they fronted. */
 function otherMatchOf(os: LifeOSContext, personId: string, gameId: string) {
   return os.records.query<AppearanceData>('appearance', { filter: { and: [{ field: 'data.personId', op: 'eq', value: personId }] } }, { limit: 500 })
@@ -646,6 +665,22 @@ export function editPlayer(os: LifeOSContext, profileId: string, input: PlayerIn
       if (person) os.records.update(person.id, { data: { ...person.data, phone: input.phone || undefined, email: input.email || undefined, upi: input.upi || undefined } }, ACTOR);
     },
   });
+}
+
+/** Has this player any match behind or ahead of them? */
+export const hasMatches = (os: LifeOSContext, personId: string) => os.records.query<AppearanceData>('appearance', { filter: { and: [{ field: 'data.personId', op: 'eq', value: personId }] } }, { limit: 1 }).length > 0;
+
+/**
+ * Take off a player added by mistake; their Person stays. Only someone with no
+ * matches: Turf web deletes a player's matches with them, so anyone who has
+ * played is marked as not playing instead (setAvailability).
+ */
+export function removePlayer(os: LifeOSContext, profileId: string) {
+  const p = os.records.get<PlayerProfileData>(profileId);
+  const id = p ? turfPlayerId(p.data) : null;
+  if (!p || !id) throw new Error('That player isn’t in Turf web');
+  if (hasMatches(os, p.data.personId)) throw new Error(`${p.data.name} has matches: mark them as not playing instead`);
+  return change(os, { label: `${p.data.name} · removed`, recordId: p.id, touches: [p.id], method: 'DELETE', body: { playerId: id }, apply: () => os.records.update(p.id, { archived: true }, ACTOR) });
 }
 
 export interface AvailabilityInput {

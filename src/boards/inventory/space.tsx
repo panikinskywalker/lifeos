@@ -7,10 +7,11 @@ import { useLive } from '@ui/hooks';
 import { useTheme } from '@ui/theme/ThemeProvider';
 import { blocks } from '@ui/theme/tokens';
 import { IconButton, Screen, Text } from '@ui/kit';
-import { stockState, useByWords, type SpaceData, type StockData, type StockState } from '@modules/inventory';
+import { fridgeSpace, stockState, useByWords, type SpaceData, type StockData, type StockState } from '@modules/inventory';
 import { AddSheet, usePillActions } from './actions';
 import { ClothesSpace } from './clothes';
 import { HomeEmpty, Note, PillButton, PillCloud, SectionHead, SnapFridge, StockPill } from './parts';
+import { SpaceSheet } from './spaces';
 
 /**
  * A space (NR-Home-Space, NR-Home-States): every thing as a pill, in sections
@@ -41,6 +42,7 @@ export function SpaceScreen({ ctx, params }: { ctx: LifeOSContext; params: Recor
   const t = useTheme();
   const pills = usePillActions(ctx);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [unfolded, setUnfolded] = useState(false);
   const id = params.space ?? '';
 
@@ -53,20 +55,20 @@ export function SpaceScreen({ ctx, params }: { ctx: LifeOSContext; params: Recor
       .filter((s) => s.data.quantity > 0)
       .map((s) => ({ s, st: stockState(s.data, now) }))
       .sort((a, b) => ORDER[a.st.state] - ORDER[b.st.state] || (a.st.daysLeft ?? 999) - (b.st.daysLeft ?? 999) || a.s.title.localeCompare(b.s.title));
-    return { space, here };
+    return { space, here, fridge: fridgeSpace(os)?.id === id };
   }, [id]);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/module/inventory/index' as never));
   if (!d) return <Screen title="Not found" onBack={back}><HomeEmpty title="That space isn’t here" line="It may have been removed." /></Screen>;
 
-  const { space, here } = d;
+  const { space, here, fridge } = d;
   if (space.data.holds === 'clothes') return <ClothesSpace ctx={ctx} space={space} onBack={back} />;
 
   const gone = here.filter((x) => x.st.state === 'probably gone');
   const soon = here.filter((x) => x.st.state === 'use soon');
   const fresh = here.filter((x) => x.st.state === 'fresh');
   const subtitle = [`${here.length} ${here.length === 1 ? 'thing' : 'things'}`, soon.length ? `${soon.length} to use soon` : null, gone.length ? `${gone.length} probably gone` : null].filter(Boolean).join(' · ');
-  const right = <IconButton icon="plus" filled={t.c.accent.mustard} color={t.c.fg.onAccent} accessibilityLabel={`Add to ${space.title}`} onPress={() => setAdding(true)} />;
+  const right = <><IconButton icon="edit" filled accessibilityLabel={`Edit ${space.title}`} onPress={() => setEditing(true)} /><IconButton icon="plus" filled={t.c.accent.mustard} color={t.c.fg.onAccent} accessibilityLabel={`Add to ${space.title}`} onPress={() => setAdding(true)} /></>;
 
   const pill = ({ s, st }: (typeof here)[number], size: 'lg' | 'sm' = 'lg') => <StockPill key={s.id} title={s.title} state={st.state} quantity={s.data.quantity} guess={st.estimated} size={size} onPress={() => pills.tap(s as ObjectRecord<StockData>)} onLongPress={() => pills.menu(s as ObjectRecord<StockData>)} />;
   const many = here.length > MANY;
@@ -115,8 +117,9 @@ export function SpaceScreen({ ctx, params }: { ctx: LifeOSContext; params: Recor
         </>
       )}
       {here.length ? <Note>Tap when it’s used up · hold for half left, still good, move. ~ is LifeOS’s guess: it can’t see you eat it, so it waits for you.</Note> : null}
-      {space.title === 'Fridge' ? <SnapFridge /> : null}
+      {fridge ? <SnapFridge /> : null}
       {pills.sheets}
+      <SpaceSheet space={space} visible={editing} onClose={() => setEditing(false)} onRemoved={back} />
       <AddSheet ctx={ctx} visible={adding} onClose={() => setAdding(false)} spaceId={space.id} />
     </Screen>
   );

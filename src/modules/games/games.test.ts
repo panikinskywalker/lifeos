@@ -10,7 +10,7 @@ import { bus } from '@core/events/bus';
 import { groupType, personType } from '../crm/types';
 import { placeType } from '../places/types';
 import { accountType, debtType, transactionType } from '../finance/types';
-import { gamesModule, applyTurfSync, fetchTurfSync, syncTurf, whoOwes, currentGame, statsFor, leaders, lineup, moneyAtAGlance, recordPayment, markPaid, isSending, turfChanges, setAttendance, setStats, setScore, followGoals, toggleCaptain, setMotm, createMatch, editMatch, matchDefaults, suggestTeams, saveTeams, setFormation, squadRatings, matchRating, kitsOf, kitName, validFormation, shuffleTeams, createPlayer, editPlayer, setAvailability, saveVenue, pendingSubmissions, submissionChanges, auditLog, turfDues, duesTexts, matchTexts, leaderTables, rankLeaders, confirmSmsAsk, settleSmsAsk, undoSmsPayment, matchVenuePayment, undoVenuePayment, TURF_BOOKING, SMS_ASK, SMS_PAID, SETTING_ME, SETTING_REV, TURF_KEY, TURF_URL, fetchTurfInbox, decideTurf, payPart, owedOn, autoPick, startedSeasons, currentSeason, type TurfSyncPage } from './index';
+import { gamesModule, applyTurfSync, fetchTurfSync, syncTurf, whoOwes, currentGame, statsFor, leaders, lineup, moneyAtAGlance, recordPayment, markPaid, isSending, turfChanges, setAttendance, setStats, setScore, followGoals, toggleCaptain, setMotm, createMatch, editMatch, deleteMatch, removePlayer, allGames, allPlayers, matchDefaults, suggestTeams, saveTeams, setFormation, squadRatings, matchRating, kitsOf, kitName, validFormation, shuffleTeams, createPlayer, editPlayer, setAvailability, saveVenue, pendingSubmissions, submissionChanges, auditLog, turfDues, duesTexts, matchTexts, leaderTables, rankLeaders, confirmSmsAsk, settleSmsAsk, undoSmsPayment, matchVenuePayment, undoVenuePayment, TURF_BOOKING, SMS_ASK, SMS_PAID, SETTING_ME, SETTING_REV, TURF_KEY, TURF_URL, fetchTurfInbox, decideTurf, payPart, owedOn, autoPick, startedSeasons, currentSeason, type TurfSyncPage } from './index';
 import { sampleSync } from './fixtures/sampleSync';
 
 const modules: ModuleManifest[] = [
@@ -583,6 +583,19 @@ describe('matches changed in LifeOS (R9c.3)', () => {
     expect(turfChanges(os).refused.map((i) => i.error)).toEqual(['The match it belongs to wasn’t made in Turf web', 'Complete the game and select its players.']);
   });
 
+  it('deleting a match takes its shares and debts with it; one holding money is refused before it is queued', async () => {
+    const taken = turfWeb();
+    expect(() => deleteMatch(os, game('2026-10-17').id)).toThrow(/on this match: record a refund first/);
+    const { gameId } = createMatch(os, { date: '2026-10-29', venueId: venue('Playground Arena'), totalCost: 1800, paymentTerms: 'postpaid', playerIds: [profile('Rutvij'), profile('Karan')], frontedById: profile('Rutvij') });
+    expect(debt('Karan', '2026-10-29').data.amount).toBe(900);
+    deleteMatch(os, gameId);
+    expect(allGames(os).some((g) => g.id === gameId)).toBe(false);
+    expect(live<{ gameDate: string }>('appearance').filter((a) => a.data.gameDate === '2026-10-29')).toHaveLength(0);
+    expect(live<{ date: string }>('debt').filter((d) => d.data.date === '2026-10-29')).toHaveLength(0);
+    await runSource(os, src());
+    expect(taken.map((a) => [a.method, a.body.gameId ?? null])).toEqual([['POST', null], ['DELETE', 'g_new']]);
+  });
+
   it('an edit splits the shares again, keeps who stays as they were, adds and takes off; money with nowhere to go needs a refund first', () => {
     const sat = game('2026-10-17');
     const base = { date: '2026-10-17', time: '20:00', venueId: venue('Playground Arena'), totalCost: 1800, paymentTerms: 'postpaid' as const, sideSize: 6, frontedById: profile('Rutvij') };
@@ -719,6 +732,24 @@ describe('players, venues, friends and the money texts (R9c.5)', () => {
     expect(taken.map((a) => a.body.action)).toEqual(['player']);
     expect(os.records.get<{ sourceKey: string }>(profileId)!.data.sourceKey).toBe('turf:players:p_new');
     expect(q('player').filter((p) => p.title === 'Dev Patel')).toHaveLength(1);
+  });
+
+  it('an existing Person becomes a player without a second Person', () => {
+    const maya = os.records.create({ object: 'person', title: 'Maya', data: { relationship: 'friend' } });
+    const { profileId } = createPlayer(os, { name: 'Maya' }, maya.id);
+    expect(os.records.get<{ personId: string }>(profileId)!.data.personId).toBe(maya.id);
+    expect(q('person').filter((p) => p.title === 'Maya')).toHaveLength(1);
+  });
+
+  it('a player with no matches can be removed and stays a Person; one who has played can’t', async () => {
+    const taken = turfWeb();
+    const { profileId } = createPlayer(os, { name: 'Dev Patel' });
+    removePlayer(os, profileId);
+    expect(allPlayers(os).some((p) => p.id === profileId)).toBe(false);
+    expect(q('person').some((p) => p.title === 'Dev Patel')).toBe(true);
+    expect(() => removePlayer(os, q('player').find((p) => p.title === 'Karan')!.id)).toThrow(/has matches/);
+    await runSource(os, src());
+    expect(taken.map((a) => [a.method, a.body.playerId ?? null])).toEqual([['POST', null], ['DELETE', 'p_new']]);
   });
 
   it('editing a player sends every field as Turf web’s form does; availability replaces the periods', () => {

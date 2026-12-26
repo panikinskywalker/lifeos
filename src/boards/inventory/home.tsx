@@ -6,19 +6,20 @@ import type { LifeOSContext } from '@core/registry/context';
 import { useLive } from '@ui/hooks';
 import { useTheme } from '@ui/theme/ThemeProvider';
 import { blocks } from '@ui/theme/tokens';
-import { IconButton, Screen, Sheet, Text } from '@ui/kit';
+import { IconButton, Screen, Text } from '@ui/kit';
 import { dayWords, goingOffCandidates, isoDay, justCameIn, runningLow, useByWords, runningOutCandidates, spaces, stockState, type SpaceData, type StockData } from '@modules/inventory';
 import { clothesByState } from '@modules/assets';
 import { ToCheckBell } from '../../screens/ToCheckBell';
 import { AddSheet, usePillActions } from './actions';
 import { Card, CookTonight, Hairline, HomeEmpty, Note, PillButton, PillCloud, SectionHead, SourceChip, SpaceTile, StockPill } from './parts';
+import { SpacesSheet } from './spaces';
 
 /**
  * Home (the inventory board's index; NR-Home-Home, its empty state from
  * NR-Home-States): the header with what's in it, the bell and +; Use soon, a
  * strip of cards that bleeds to the edge, what goes off today first and what
  * is past it last; Cook tonight; Running low with why and the way into the
- * shopping list; Spaces, Clothes as the wide tile, with Reorder; Just came in.
+ * shopping list; Spaces, Clothes as the wide tile, with Edit (./spaces); Just came in.
  * Snap the fridge is on the Fridge. ?add=1 opens the add sheet (a To check
  * card's Add by hand).
  */
@@ -29,7 +30,7 @@ export function HomeScreen({ ctx, params }: { ctx: LifeOSContext; params: Record
   const router = useRouter();
   const t = useTheme();
   const [adding, setAdding] = useState(params.add === '1');
-  const [reorder, setReorder] = useState(false);
+  const [editSpaces, setEditSpaces] = useState(false);
   const pills = usePillActions(ctx);
 
   const d = useLive((os) => {
@@ -71,6 +72,26 @@ export function HomeScreen({ ctx, params }: { ctx: LifeOSContext; params: Record
   const header = { title: 'Home', subtitle: `${d.count} ${d.count === 1 ? 'thing' : 'things'} · ${d.spaces.length} spaces`, onBack: () => (router.canGoBack() ? router.back() : router.replace('/browse' as never)) };
   const add = <AddSheet ctx={ctx} visible={adding} onClose={() => setAdding(false)} />;
 
+  const regular = d.spaces.filter((s) => s.space.data.holds !== 'clothes');
+  const wide = d.spaces.filter((s) => s.space.data.holds === 'clothes');
+  const spaceTiles = (
+    <>
+      <View style={{ marginTop: 6 }}>
+        <SectionHead title="Spaces" action="Edit" plain onAction={() => setEditSpaces(true)} />
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+        {regular.map((s) => (
+          <SpaceTile key={s.space.id} name={s.space.title} icon={s.space.data.icon ?? 'box'} count={s.count} hints={s.hints} onPress={() => openSpace(router, s.space.id)} />
+        ))}
+        {regular.length % 2 ? <View style={{ flexBasis: '46%', flexGrow: 1 }} /> : null}
+      </View>
+      {wide.map((s) => (
+        <SpaceTile key={s.space.id} wide name={s.space.title} icon={s.space.data.icon ?? 'shirt'} count={s.count} hints={s.hints} onPress={() => openSpace(router, s.space.id)} />
+      ))}
+      <SpacesSheet visible={editSpaces} onClose={() => setEditSpaces(false)} />
+    </>
+  );
+
   if (!d.all.length) {
     return (
       <Screen {...header} right={plus} contentStyle={{ gap: 14 }}>
@@ -78,14 +99,13 @@ export function HomeScreen({ ctx, params }: { ctx: LifeOSContext; params: Record
           <PillButton title="Add by hand" height={44} onPress={() => setAdding(true)} />
           <PillButton title="Data sources" icon="inbox" raised height={44} onPress={() => router.push('/settings/sources' as never)} />
         </HomeEmpty>
+        {spaceTiles}
         {add}
       </Screen>
     );
   }
 
   const stock = (id: string) => d.byId.get(id) as ObjectRecord<StockData>;
-  const regular = d.spaces.filter((s) => s.space.data.holds !== 'clothes');
-  const wide = d.spaces.filter((s) => s.space.data.holds === 'clothes');
   return (
     <Screen
       {...header}
@@ -143,18 +163,7 @@ export function HomeScreen({ ctx, params }: { ctx: LifeOSContext; params: Record
         </Card>
       ) : null}
 
-      <View style={{ marginTop: 6 }}>
-        <SectionHead title="Spaces" action="Reorder" plain onAction={() => setReorder(true)} />
-      </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-        {regular.map((s) => (
-          <SpaceTile key={s.space.id} name={s.space.title} icon={s.space.data.icon ?? 'box'} count={s.count} hints={s.hints} onPress={() => openSpace(router, s.space.id)} />
-        ))}
-        {regular.length % 2 ? <View style={{ flexBasis: '46%', flexGrow: 1 }} /> : null}
-      </View>
-      {wide.map((s) => (
-        <SpaceTile key={s.space.id} wide name={s.space.title} icon={s.space.data.icon ?? 'shirt'} count={s.count} hints={s.hints} onPress={() => openSpace(router, s.space.id)} />
-      ))}
+      {spaceTiles}
 
       {d.arrival ? (
         <>
@@ -181,31 +190,6 @@ export function HomeScreen({ ctx, params }: { ctx: LifeOSContext; params: Record
       <Note center>Tap a pill when it’s used up · hold it for half left, still good, move. ~ is LifeOS’s guess.</Note>
       {pills.sheets}
       {add}
-      <ReorderSheet ctx={ctx} visible={reorder} onClose={() => setReorder(false)} />
     </Screen>
-  );
-}
-
-/** Reorder on Spaces: up and down on each space, kept as its order. */
-function ReorderSheet({ ctx, visible, onClose }: { ctx: LifeOSContext; visible: boolean; onClose: () => void }) {
-  const t = useTheme();
-  const list = useLive((os) => spaces(os), []);
-  const swap = (i: number, j: number) => {
-    const next = [...list];
-    [next[i], next[j]] = [next[j]!, next[i]!];
-    ctx.db.transaction(() => next.forEach((s, order) => ctx.records.update<SpaceData>(s.id, { data: { order } }, 'user')));
-  };
-  return (
-    <Sheet visible={visible} onClose={onClose} title="Reorder spaces">
-      <View style={{ gap: 4 }}>
-        {list.map((s, i) => (
-          <View key={s.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52 }}>
-            <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, lineHeight: 21, fontWeight: '500', color: t.c.fg.primary }}>{s.title}</Text>
-            <IconButton icon="chevron-up" filled accessibilityLabel={`Move ${s.title} up`} disabled={i === 0} onPress={() => swap(i, i - 1)} />
-            <IconButton icon="chevron-down" filled accessibilityLabel={`Move ${s.title} down`} disabled={i === list.length - 1} onPress={() => swap(i, i + 1)} />
-          </View>
-        ))}
-      </View>
-    </Sheet>
   );
 }

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import * as Haptics from 'expo-haptics';
 import { Animated, Platform, Pressable, ScrollView, Text, View, type ScrollViewProps } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
@@ -6,6 +6,8 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ObjectRecord } from '@core/domain/types';
 import type { TripData } from '@modules/travel';
+import { useOS } from '@ui/hooks';
+import { ActionSheet, useToast } from '@ui/kit';
 import { Anim, JP_SANS, JP_SERIF, MONO } from './kit';
 
 /**
@@ -140,19 +142,32 @@ export function RoundButton({ label, onPress, children, size = 44, bg = C.raised
   );
 }
 
-/** The trip header: back to Travel, a mono label over the trip's name, search and ₹ / local. */
+/** The trip header: back to Travel, a mono label over the trip's name (tap it to edit, archive or delete the trip), search and ₹ / local. */
 export function TripHeader({ trip, label, onBack, dot = C.vermilion, viewOnly }: { trip: ObjectRecord<TripData>; label: string; onBack?: () => void; dot?: string; viewOnly?: boolean }) {
   const router = useRouter();
   const u = useMoneyUnit();
   const local = trip.data.localCurrency && trip.data.localCurrency !== 'INR' ? trip.data.localCurrency : null;
   const script = scriptName(trip);
   const back = onBack ?? (() => (router.canGoBack() ? router.back() : router.replace(tripRoutes.travel)));
+  const os = useOS();
+  const toast = useToast();
+  const [menu, setMenu] = useState(false);
+  const archive = () => {
+    const was = trip.archived;
+    os.records.update(trip.id, { archived: !was });
+    toast.show({ message: was ? 'Trip unarchived' : 'Trip archived', icon: 'archive', undo: () => void os.records.update(trip.id, { archived: was }) });
+  };
+  const remove = () => {
+    router.replace(tripRoutes.travel);
+    os.records.delete(trip.id);
+    toast.show({ message: 'Trip deleted. Its spends and bookings stay', icon: 'trash', undo: () => os.records.restore(trip.id) });
+  };
   return (
     <Anim k="jr" delay={50} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 12, paddingBottom: 2 }}>
       <RoundButton label="Back" onPress={back}>
         <Icon d={['m12 19-7-7 7-7', 'M19 12H5']} />
       </RoundButton>
-      <View style={{ flexGrow: 1, flexShrink: 1, gap: 1, minWidth: 0 }}>
+      <Pressable disabled={viewOnly} accessibilityRole={viewOnly ? undefined : 'button'} accessibilityLabel={viewOnly ? undefined : `${trip.data.destination || trip.title}. Edit or delete the trip`} onPress={() => setMenu(true)} hitSlop={4} style={({ pressed }) => ({ flexGrow: 1, flexShrink: 1, gap: 1, minWidth: 0, opacity: pressed ? 0.7 : 1 })}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dot }} />
           <Text numberOfLines={1} style={{ flexShrink: 1, color: C.mid, fontSize: 10, letterSpacing: 1.5, fontFamily: MONO }}>{label.toUpperCase()}</Text>
@@ -160,8 +175,9 @@ export function TripHeader({ trip, label, onBack, dot = C.vermilion, viewOnly }:
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0 }}>
           <Text numberOfLines={1} style={{ flexShrink: 1, color: C.white, fontSize: 22, lineHeight: 26, letterSpacing: -0.4, fontFamily: 'PlusJakartaSans_700Bold' }}>{trip.data.destination || trip.title}</Text>
           {script ? <Text style={{ marginLeft: 4, color: C.mid, fontSize: 13, fontFamily: JP_SANS, fontWeight: '700' }}>{script}</Text> : null}
+          {viewOnly ? null : <Icon d={['m6 9 6 6 6-6']} size={14} color={C.mid} />}
         </View>
-      </View>
+      </Pressable>
       {viewOnly ? null : (
         <RoundButton label="Search the trip" onPress={() => router.push(tripRoutes.search(trip.id))}>
           <Icon d={['m21 21-4.3-4.3']}>
@@ -170,6 +186,16 @@ export function TripHeader({ trip, label, onBack, dot = C.vermilion, viewOnly }:
         </RoundButton>
       )}
       <UnitSwitch trip={trip} />
+      <ActionSheet
+        visible={menu}
+        onClose={() => setMenu(false)}
+        title={trip.title}
+        actions={[
+          { label: 'Edit trip', icon: 'edit', onPress: () => router.push(`/entity/trip/${trip.id}/edit` as never) },
+          { label: trip.archived ? 'Unarchive' : 'Archive', icon: 'archive', onPress: archive },
+          { label: 'Delete', icon: 'trash', destructive: true, onPress: remove },
+        ]}
+      />
     </Anim>
   );
 }

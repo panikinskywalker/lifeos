@@ -289,6 +289,11 @@ export function DateBox({ label, value, onChange, icon = 'calendar', iconColor, 
         <Text numberOfLines={1} color={valid ? 'primary' : 'tertiary'} style={{ flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '500' }}>
           {valid ? format(valid, 'd MMM yyyy') : placeholder}
         </Text>
+        {valid ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Clear ${label.toLowerCase()}`} hitSlop={12} onPress={() => onChange(undefined)}>
+            <Icon name="x" size={14} color={t.c.fg.secondary} />
+          </Pressable>
+        ) : null}
       </Pressable>
       {open && Platform.OS === 'web' ? (
         <Sheet visible onClose={() => setOpen(false)} title={label}>

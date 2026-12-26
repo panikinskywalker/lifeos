@@ -1,7 +1,7 @@
 import { keyHash, type Ask, type BrainDef, type Candidate, type Nudge } from '@core/brain/contract';
 import type { LifeOSContext } from '@core/registry/context';
 import type { StockData } from './types';
-import { productKey, setOnList, spaces, stillGood, stockState, undoStock, useUp, type StockUndo } from './stock';
+import { defaultSpace, productKey, setOnList, stillGood, stockState, undoStock, useUp, type StockUndo } from './stock';
 import { dayWords, goingOffCandidates, runningOutCandidates, useByWords } from './nudges';
 
 /**
@@ -11,7 +11,7 @@ import { dayWords, goingOffCandidates, runningOutCandidates, useByWords } from '
  * mustard. Built on R7e's candidate functions.
  */
 
-const COOK_SPACES = new Set(['Fridge', 'Freezer', 'Kitchen']);
+const COOK_SPACES = ['Fridge', 'Freezer', 'Kitchen'];
 
 function goingOff(os: LifeOSContext, now: number): Candidate[] {
   return goingOffCandidates(os, now).map((n) => {
@@ -55,7 +55,7 @@ function runningOut(os: LifeOSContext, now: number): Candidate[] {
 
 /** Cook tonight: one dish from what is fresh and what to use soon in the Fridge, Freezer and Kitchen; null with fewer than 3 things. */
 export function dishAsk(os: LifeOSContext, now = Date.now()): Ask | null {
-  const where = new Set(spaces(os).filter((s) => COOK_SPACES.has(s.title)).map((s) => s.id));
+  const where = new Set(COOK_SPACES.map((name) => defaultSpace(os, name)?.id));
   const soon: string[] = [];
   const fresh: string[] = [];
   for (const s of os.records.query<StockData>('stock', {}, { limit: 5000 })) {

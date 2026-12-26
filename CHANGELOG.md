@@ -7,6 +7,18 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.207 · 27 Dec 2026
+
+**Trips can be edited and deleted.** Tap the trip's name at the top for Edit, Archive and Delete. Archive and Delete have Undo, and a deleted trip's spends and bookings stay.
+
+**Organisations have a home.** Places lists them under your places, and its + adds a place or an organisation.
+
+**Spaces are yours to change.** Edit on Home adds, renames, reorders or deletes them. What's in a deleted space moves to one you pick, with Undo. You can also make a new space while adding a thing or an asset. A renamed Fridge still gets the milk.
+
+**Turf.** A match can be deleted from its edit page: it asks first, goes for everyone on Turf web, can't be undone, and is refused while anyone has paid towards it. Add a player can start from someone in People. A player with no matches can be removed. New match offers to add a venue or player when there are none.
+
+**An asset's date can be cleared.** Tap the × on it.
+
 ## v0.0.206 · 27 Dec 2026
 
 **Adding a spend is a normal form.** Type the amount and what it was, then Save. Category, who paid, the split, the date, how it was paid, and a note or photo are one line each, already filled in; tap a line to change it. The amount uses your phone's own keyboard, and Save stays at the bottom. Every way of splitting is still there, under Split, with what's left as you type.

@@ -102,6 +102,12 @@ export function spaceNamed(os: LifeOSContext, name: string): ObjectRecord<SpaceD
   return spaces(os).find((s) => s.title.toLowerCase() === n);
 }
 
+/** One of the default spaces ("Fridge") however you've renamed it: by name, else by its icon. */
+export function defaultSpace(os: LifeOSContext, name: string): ObjectRecord<SpaceData> | undefined {
+  const icon = DEFAULT_SPACES.find((d) => d.title === name)?.icon;
+  return spaceNamed(os, name) ?? (icon ? spaces(os).find((s) => s.data.icon === icon) : undefined);
+}
+
 /** The seven default spaces, made when there are none (once, on first open). */
 export function ensureSpaces(os: LifeOSContext): void {
   if (os.records.count('space')) return;
@@ -114,10 +120,34 @@ export function addSpace(os: LifeOSContext, name: string, icon = 'box'): ObjectR
   return os.records.create<SpaceData>({ object: 'space', title: name.trim(), data: { icon, order, holds: 'stock' } });
 }
 
+/** Everything kept in a space: Stock (used up too) and Assets. */
+const keptIn = (os: LifeOSContext, id: string) =>
+  ['stock', 'asset']
+    .filter((o) => os.registry.objects.has(o))
+    .flatMap((o) => os.records.query<{ spaceId?: string; quantity?: number }>(o, { includeArchived: true, filter: { and: [{ field: 'data.spaceId', op: 'eq', value: id }] } }, { limit: 5000 }));
+
+/** How many things you'd have to find another space for: what's used up doesn't count. */
+export const thingsIn = (os: LifeOSContext, id: string) => keptIn(os, id).filter((r) => r.object === 'asset' || (r.data.quantity ?? 0) > 0).length;
+
+/** Remove a space; what's kept in it moves to `toId`. Returns how to undo it. */
+export function removeSpace(os: LifeOSContext, id: string, toId?: string): () => void {
+  const kept = keptIn(os, id).map((r) => r.id);
+  const put = (spaceId: string | undefined) => kept.forEach((k) => os.records.get(k) && os.records.update<{ spaceId?: string }>(k, { data: { spaceId } }, 'user'));
+  os.db.transaction(() => {
+    put(toId);
+    os.records.delete(id);
+  });
+  return () =>
+    os.db.transaction(() => {
+      os.records.restore(id);
+      put(id);
+    });
+}
+
 /** The space a thing goes in: the one given, else its name's guess, else Kitchen, else the first. */
 function spaceIdFor(os: LifeOSContext, name: string, given?: string): string | undefined {
   if (given && os.records.get(given)) return given;
-  return spaceNamed(os, guessSpaceName(name))?.id ?? spaceNamed(os, 'Kitchen')?.id ?? spaces(os)[0]?.id;
+  return defaultSpace(os, guessSpaceName(name))?.id ?? defaultSpace(os, 'Kitchen')?.id ?? spaces(os).find((s) => s.data.holds !== 'clothes')?.id;
 }
 
 /* ------------------------------------------------------------------ */

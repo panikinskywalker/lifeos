@@ -18,6 +18,7 @@ import {
   HOME_UNREAD,
   noteUnreadInvoice,
   addFromLine,
+  addSpace,
   addToList,
   buy,
   estimatedLife,
@@ -35,10 +36,12 @@ import {
   productKey,
   purchases,
   runningLow,
+  removeSpace,
   runningOutCandidates,
   shoppingList,
   spaceNamed,
   spaces,
+  thingsIn,
   stillGood,
   stockFromInvoice,
   stockState,
@@ -67,6 +70,27 @@ describe('Stock and spaces', () => {
   it('the seven spaces are made once, Fridge and Kitchen first; Clothes holds Assets', () => {
     expect(spaces(os).map((s) => s.title)).toEqual(['Fridge', 'Kitchen', 'Freezer', 'Cabinets', 'Bathroom', 'Cleaning', 'Clothes']);
     expect(spaceNamed(os, 'clothes')!.data.holds).toBe('clothes');
+  });
+
+  it('a renamed Fridge is still where milk goes', () => {
+    const fridge = spaceNamed(os, 'Fridge')!;
+    os.records.update(fridge.id, { title: 'Big fridge' });
+    addFromLine(os, 'milk');
+    expect(stock('milk').data.spaceId).toBe(fridge.id);
+  });
+
+  it('a removed space’s things move to the one picked, and Undo puts both back', () => {
+    const balcony = addSpace(os, 'Balcony');
+    const kitchen = spaceNamed(os, 'Kitchen')!;
+    addFromLine(os, 'soap, rope', { spaceId: balcony.id });
+    useOne(os, stock('rope').id);
+    expect(thingsIn(os, balcony.id)).toBe(1); // what's used up doesn't count
+    const undo = removeSpace(os, balcony.id, kitchen.id);
+    expect(spaceNamed(os, 'Balcony')).toBeUndefined();
+    expect([stock('soap').data.spaceId, stock('rope').data.spaceId]).toEqual([kitchen.id, kitchen.id]);
+    undo();
+    expect(spaceNamed(os, 'Balcony')!.id).toBe(balcony.id);
+    expect([stock('soap').data.spaceId, stock('rope').data.spaceId]).toEqual([balcony.id, balcony.id]);
   });
 
   it('a product is the same with sizes, case and plurals ignored', () => {

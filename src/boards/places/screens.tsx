@@ -3,19 +3,23 @@ import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { ObjectRecord } from '@core/domain/types';
 import type { LifeOSContext } from '@core/registry/context';
-import { allOrgs, allPlaces, mapsLink, parentChain, visitsOf, PLACE_KINDS, type PlaceData } from '@modules/places';
+import { allOrgs, allPlaces, mapsLink, parentChain, visitsOf, ORG_KINDS, PLACE_KINDS, type PlaceData } from '@modules/places';
 import { useLive } from '@ui/hooks';
-import { Button, ChipRow, EmptyState, FilterChip, Screen } from '@ui/kit';
+import { ActionSheet, ChipRow, EmptyState, FilterChip, IconButton, RowItem, RowList, Screen, Section } from '@ui/kit';
+import { useTheme } from '@ui/theme/ThemeProvider';
 import { kindIcon, kindLabel, PlaceCard, PlaceHeader } from './art';
 import { placeLine } from './sections';
 
 /**
  * Places (the board's home, R3): your places by city — a Header · a place
  * for each city, then its Place · cards, most visited first — with a chip
- * per kind. Countries, cities and areas are the headers, not cards.
+ * per kind, then your organisations. Countries, cities and areas are the
+ * headers, not cards. + adds either.
  */
 
 type Props = { ctx: LifeOSContext; params: Record<string, string> };
+/** Organisations shown before All. */
+const ORGS_SHOWN = 6;
 const CONTAINERS = new Set(['city', 'country']);
 
 interface Group {
@@ -25,6 +29,9 @@ interface Group {
 
 export function PlacesHome({ ctx }: Props) {
   const router = useRouter();
+  const t = useTheme();
+  const [adding, setAdding] = useState(false);
+  const [allShown, setAllShown] = useState(false);
   const [kind, setKind] = useState<string | null>(null);
   const data = useLive(
     (os) => {
@@ -41,14 +48,15 @@ export function PlacesHome({ ctx }: Props) {
       for (const g of list) g.places.sort((a, b) => b.visits - a.visits || a.p.title.localeCompare(b.p.title));
       list.sort((a, b) => (a.city ? 0 : 1) - (b.city ? 0 : 1) || b.places.reduce((n, x) => n + x.visits, 0) - a.places.reduce((n, x) => n + x.visits, 0));
       const kinds = PLACE_KINDS.filter((k) => !CONTAINERS.has(k.value) && places.some((p) => p.data.kind === k.value));
-      return { groups: list, kinds, places: places.length, orgs: allOrgs(os).length };
+      return { groups: list, kinds, places: places.length, orgs: allOrgs(os) };
     },
     [kind],
   );
   const back = () => (router.canGoBack() ? router.back() : router.replace('/browse'));
+  const add = (object: 'place' | 'org') => router.push(`/entity/${object}/new` as never);
   const open = (id: string) => router.push(`/entity/place/${id}` as never);
   return (
-    <Screen title="Places" subtitle={`${data.places} places · ${data.orgs} organisations`} onBack={back}>
+    <Screen title="Places" subtitle={`${data.places} places · ${data.orgs.length} organisations`} onBack={back} right={<IconButton icon="plus" filled={t.c.accent.mustard} color={t.c.fg.onAccent} accessibilityLabel="Add a place or organisation" onPress={() => setAdding(true)} />}>
       {data.kinds.length > 1 ? (
         <ChipRow>
           <FilterChip label="All" selected={!kind} onPress={() => setKind(null)} />
@@ -58,10 +66,7 @@ export function PlacesHome({ ctx }: Props) {
         </ChipRow>
       ) : null}
       {!data.groups.length ? (
-        <View style={{ gap: 12 }}>
-          <EmptyState icon="location" line="Places come from your calendar, booking mails and what you say (“dinner at Toit in Indiranagar”)." />
-          <Button title="Add a place" icon="plus" onPress={() => router.push('/entity/place/new' as never)} />
-        </View>
+        <EmptyState icon="location" line="Places come from your calendar, booking mails and what you say (“dinner at Toit in Indiranagar”)." action="Add a place" onAction={() => add('place')} />
       ) : (
         data.groups.map((g) => (
           <View key={g.city?.id ?? 'elsewhere'} style={{ gap: 10 }}>
@@ -72,6 +77,29 @@ export function PlacesHome({ ctx }: Props) {
           </View>
         ))
       )}
+      {kind ? null : (
+        <Section title="Organisations" meta={data.orgs.length ? String(data.orgs.length) : undefined} action={data.orgs.length > ORGS_SHOWN ? (allShown ? 'Fewer' : 'All') : undefined} onAction={() => setAllShown((x) => !x)}>
+          {data.orgs.length ? (
+            <RowList>
+              {(allShown ? data.orgs : data.orgs.slice(0, ORGS_SHOWN)).map((o) => {
+                const k = ORG_KINDS.find((x) => x.value === o.data.kind);
+                return <RowItem key={o.id} icon={k?.icon ?? 'briefcase'} tint="finance" title={o.title} subtitle={k?.label ?? null} chevron onPress={() => router.push(`/entity/org/${o.id}` as never)} />;
+              })}
+            </RowList>
+          ) : (
+            <EmptyState icon="briefcase" line="Shops, banks and companies you pay or deal with." action="Add an organisation" onAction={() => add('org')} />
+          )}
+        </Section>
+      )}
+      <ActionSheet
+        visible={adding}
+        onClose={() => setAdding(false)}
+        title="Add"
+        actions={[
+          { label: 'Place', icon: 'location', onPress: () => add('place') },
+          { label: 'Organisation', icon: 'briefcase', onPress: () => add('org') },
+        ]}
+      />
     </Screen>
   );
 }

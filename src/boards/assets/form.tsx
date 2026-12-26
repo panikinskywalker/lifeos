@@ -9,6 +9,7 @@ import { useLive, useOS } from '@ui/hooks';
 import { useTheme } from '@ui/theme/ThemeProvider';
 import { Button, Icon, IconButton, PickerSheet, Text, useToast } from '@ui/kit';
 import { ASSET_CATEGORIES, CLOTHES_STATES, clothesSpaces, clothesStateOf, FUELS, VEHICLE_SERVICE, type AssetData, type ClothesState } from '@modules/assets';
+import { addSpace } from '@modules/inventory';
 import { Caps, DateBox, Input, Labelled, LetterBadge, NumberInput, TagChip } from './parts';
 
 /**
@@ -314,6 +315,10 @@ export function AssetForm({ id, initial, onSaved, linkTo }: RecordFormProps) {
         selected={spaceId ? [spaceId] : []}
         onSelect={(sid) => {
           set('spaceId', sid);
+          setPicker(null);
+        }}
+        onCreate={(q) => {
+          set('spaceId', addSpace(os, q).id);
           setPicker(null);
         }}
       />
