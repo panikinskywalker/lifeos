@@ -7,6 +7,16 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.205 · 27 Dec 2026
+
+**Log a spend is near the top.** On the trip's Budget page it sat at the very bottom. Now it's right under what's left today, with the receipt button beside it.
+
+**Settle up is easier to scan.** Sorting, people, categories and the colour key are behind one Filter button, which says what's on, with Clear beside it. All the same choices are there. What was paid back and the bookings not split yet are no longer cut off.
+
+**Today says it plainly.** "You can spend ₹8,112 a day for 12 days and stay under ₹2.5L", with the working behind a tap.
+
+**One word for each thing.** On a trip, what you pay is a spend and what settles it is a payback. The buttons that open the list all say All spends. If a receipt can't be read, the reason comes right under the photo. Small grey text on the Money pages is brighter.
+
 ## v0.0.204 · 27 Dec 2026
 
 **Money is fast again.** To work out a trip's money, LifeOS read each booking and spend from the phone's storage one at a time, over and over: about 1,400 reads each time Budget refreshed. Now it's 3. Screens and trip tabs you aren't looking at no longer work everything out again on every change; they catch up when you open them. With no internet, the Splitwise retry each minute no longer refreshes every screen.

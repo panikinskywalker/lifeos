@@ -322,8 +322,8 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
       {left ? <Text accessibilityLiveRegion="polite" style={{ color: left.done ? C.lime : C.white, fontSize: 14, lineHeight: 18, textAlign: 'center', fontVariant: ['tabular-nums'], fontFamily: F.s }}>{left.text}</Text> : null}
 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 46, paddingHorizontal: 18, backgroundColor: C.tile, borderWidth: 1, borderColor: C.line, borderRadius: 999 }}>
-        <Ic n="file" size={18} color="rgba(245,245,247,0.42)" />
-        <TextInput value={what} onChangeText={setWhat} placeholder="What was it?" placeholderTextColor="rgba(245,245,247,0.42)" accessibilityLabel="What was it" style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, color: C.white, fontSize: 16, fontFamily: F.m, padding: 0 }} />
+        <Ic n="file" size={18} color="rgba(245,245,247,0.55)" />
+        <TextInput value={what} onChangeText={setWhat} placeholder="What was it?" placeholderTextColor="rgba(245,245,247,0.55)" accessibilityLabel="What was it" style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, color: C.white, fontSize: 16, fontFamily: F.m, padding: 0 }} />
       </View>
 
       {method === 'adjust' ? (
@@ -345,7 +345,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
       </ScrollView>
 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <TextInput value={note} onChangeText={setNote} placeholder="Add a note" placeholderTextColor="rgba(245,245,247,0.42)" accessibilityLabel="Note" style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, height: 40, paddingHorizontal: 16, color: C.white, fontSize: 14, fontFamily: F.m, backgroundColor: C.tile, borderWidth: 1, borderColor: C.line, borderRadius: 20 }} />
+        <TextInput value={note} onChangeText={setNote} placeholder="Add a note" placeholderTextColor="rgba(245,245,247,0.55)" accessibilityLabel="Note" style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, height: 40, paddingHorizontal: 16, color: C.white, fontSize: 14, fontFamily: F.m, backgroundColor: C.tile, borderWidth: 1, borderColor: C.line, borderRadius: 20 }} />
         <Pressable accessibilityRole="button" accessibilityLabel={photo ? 'Remove the photo' : 'Add a photo of the bill'} onPress={() => (photo ? setPhoto(null) : void pickPhoto())} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingLeft: photo ? 4 : 14, paddingRight: 14, backgroundColor: C.raised, borderRadius: 20 }}>
           {photo ? <Image source={{ uri: photo.uri }} style={{ width: 32, height: 32, borderRadius: 16 }} /> : <Ic n="plus" size={14} />}
           <Text style={{ color: C.white, fontSize: 13, fontFamily: F.s }}>{photo ? 'Remove' : 'Photo'}</Text>

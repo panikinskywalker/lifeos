@@ -232,13 +232,14 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
         </View>
       </View>
 
+      {error && !read ? <Text accessibilityLiveRegion="polite" style={{ color: C.coral, fontSize: 14, lineHeight: 19, textAlign: 'center', fontFamily: F.s }}>{error}</Text> : null}
       {!read ? (
-        <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.r }}>The photo goes to Claude only because you pressed this, and isn’t kept there. Its lines come back for you to tap who had each; a line nobody tapped is shared by all. Saved, the photo stays with the spend and goes to the trip’s Splitwise group with it.</Text>
+        <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.r }}>Take a photo, then tap who had each line. A line nobody taps is shared by everyone. The photo goes to Claude to be read only when you press a button here. When you save, it stays with the spend and goes to the trip’s Splitwise group.</Text>
       ) : (
         <>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 46, paddingHorizontal: 18, backgroundColor: C.tile, borderWidth: 1, borderColor: C.line, borderRadius: 999 }}>
-            <Ic n="file" size={18} color="rgba(245,245,247,0.42)" />
-            <TextInput value={name} onChangeText={setName} placeholder="What was it?" placeholderTextColor="rgba(245,245,247,0.42)" accessibilityLabel="Name of this receipt" style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, color: C.white, fontSize: 16, fontFamily: F.m, padding: 0 }} />
+            <Ic n="file" size={18} color="rgba(245,245,247,0.55)" />
+            <TextInput value={name} onChangeText={setName} placeholder="What was it?" placeholderTextColor="rgba(245,245,247,0.55)" accessibilityLabel="Name of this receipt" style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, color: C.white, fontSize: 16, fontFamily: F.m, padding: 0 }} />
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ flexDirection: 'row', gap: 6, paddingHorizontal: 20 }}>
             {[...BILL_CATEGORIES].filter((c) => c.value !== 'flights' || suggested === 'flights').sort((a, b) => Number(b.value === suggested) - Number(a.value === suggested)).map((c) => {
@@ -336,12 +337,12 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
           </Pressable>
         </>
       )}
-      {error ? <Text style={{ color: C.coral, fontSize: 13, textAlign: 'center', fontFamily: F.s }}>{error}</Text> : null}
+      {error && read ? <Text style={{ color: C.coral, fontSize: 13, textAlign: 'center', fontFamily: F.s }}>{error}</Text> : null}
     </SheetFrame>
   );
 }
 
-const MUTED = 'rgba(245,245,247,0.42)';
+const MUTED = 'rgba(245,245,247,0.55)';
 
 const ImageIcon = () => (
   <Svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke={C.white} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">

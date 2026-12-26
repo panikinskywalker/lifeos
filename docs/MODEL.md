@@ -875,7 +875,10 @@ printed balance counts as a check, unless the card was used on a later day.
 
 **Settle up sorts and filters** (19 Dec): newest or oldest first, by day with
 each day's total, or biggest first; a person (what they paid or had a part in)
-or a category.
+or a category. They sit behind one Filter button that says what is on (27 Dec).
+
+**Words on a trip's Money** (27 Dec): what you pay is a **spend** (Log a spend,
+All spends), what settles it is a **payback**. Log a spend sits under Today.
 
 Derived, not Fields:
 - **Everyone's balance** in the Group: what they paid minus their share, over

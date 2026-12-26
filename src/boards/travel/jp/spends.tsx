@@ -214,8 +214,8 @@ export function PeopleTable({ people, parties, faces, n, show, on, onPick, net, 
         {cell(show(all.share))}
         {cell(show(all.paid))}
       </View>
-      {net && backs.length ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 17, paddingBottom: 4, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`Already paid back: ${backs.map(([p, v]) => `${n(p)} ${show(v)}`).join(', ')}. That is counted in who owes, not in Paid.`}</Text> : null}
-      {all.share - all.paid > 1 ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>{`${show(all.share - all.paid)} of bookings don’t say who paid, so it is in nobody’s Paid.`}</Text> : null}
+      {net && backs.length ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 17, paddingBottom: 4, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`Paid back so far: ${backs.map(([p, v]) => `${n(p)} ${show(v)}`).join(', ')}. It counts towards who owes, not Paid.`}</Text> : null}
+      {all.share - all.paid > 1 ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>{`${show(all.share - all.paid)} paid on bookings has no payer yet, so it isn’t in anyone’s Paid. Open the booking to say who paid.`}</Text> : null}
     </View>
   );
 }
