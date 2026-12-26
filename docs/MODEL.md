@@ -784,7 +784,7 @@ had), the rate and the ₹ value, what it did to each person's balance, and what
 it is linked to (your bank Transaction, the booking, the receipt photo, which
 opens in the phone's viewer). The same for a Bill made by the fold from an old split.
 
-**Split a receipt asks who paid** as a row of faces, you first (18 Dec).
+**Split a receipt asks who paid**, starting on you (18 Dec).
 
 **A trip day's spends, as a record** (18 Dec, Rutvij): under Cost by day on the
 Budget page, the chosen day's spends in ₹ value: the group's total, each
@@ -879,6 +879,13 @@ or a category. They sit behind one Filter button that says what is on (27 Dec).
 
 **Words on a trip's Money** (27 Dec): what you pay is a **spend** (Log a spend,
 All spends), what settles it is a **payback**. Log a spend sits under Today.
+
+**Adding a spend is a plain form** (27 Dec, Rutvij: "simplify the UI and UX and
+make it like normalish"): the amount and what it was, then one line each for
+category, paid by, split, date, paid with, note and photo, filled in already and
+opened by a tap (`src/boards/travel/jp/form.tsx`). Save stays at the bottom. A
+scanned receipt is the same form filled in from the photo, then who had what.
+This replaces the layouts drawn in JP-AddExpense and JP-Receipt.
 
 Derived, not Fields:
 - **Everyone's balance** in the Group: what they paid minus their share, over

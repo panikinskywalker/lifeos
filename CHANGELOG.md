@@ -7,6 +7,12 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.206 · 27 Dec 2026
+
+**Adding a spend is a normal form.** Type the amount and what it was, then Save. Category, who paid, the split, the date, how it was paid, and a note or photo are one line each, already filled in; tap a line to change it. The amount uses your phone's own keyboard, and Save stays at the bottom. Every way of splitting is still there, under Split, with what's left as you type.
+
+**Scan a receipt starts from the same place.** Log a spend has a button for it. Once it's read you see the total, the shop and the same lines filled in from the receipt, then who had what. If everyone shared it, just save.
+
 ## v0.0.205 · 27 Dec 2026
 
 **Log a spend is near the top.** On the trip's Budget page it sat at the very bottom. Now it's right under what's left today, with the receipt button beside it.

@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import { ActivityIndicator, Image, Pressable, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import type { LifeOSContext } from '@core/registry/context';
@@ -10,21 +9,21 @@ import { PHOTO_MODEL } from '@core/ai/brainModel';
 import type { Party } from '@core/money/split';
 import { useToast } from '@ui/kit';
 import { persistAttachment } from '@ui/lib/files';
-import { BILL_CATEGORIES, makeBill, parseReceipt, receiptQuestion, receiptShares, startCategory, type PaidWith, type ReceiptRead } from '@modules/finance';
+import { makeBill, PAID_WITH, parseReceipt, receiptQuestion, receiptShares, startCategory, type PaidWith, type ReceiptRead } from '@modules/finance';
 import { swQueued } from '@modules/finance/splitwise';
-import { checkIc, dropReceipt, icCardFor, icCards, icUsedAfter, keepReceipt, rateFor, saveIcCard, tripParties, waitingReceipts } from '@modules/travel';
-import { Anim, JP_SANS } from './kit';
-import { C, isJapan, money, tripRoutes, goTrip } from './shell';
-import { CAT_ICON, F, Face, faceColor, Ic, Label, today, useNames, useTrip } from '../money';
+import { checkIc, dropReceipt, icCardFor, icCards, icLabel, icUsedAfter, keepReceipt, rateFor, saveIcCard, tripParties, waitingReceipts } from '@modules/travel';
+import { C, money, tripRoutes, goTrip } from './shell';
+import { catName, CategoryChips, Chips, DayChips, FormError, FormRow, HINT, PayerChips, SaveButton } from './form';
+import { dayMonth, F, faceColor, Ic, today, useNames, useTrip } from '../money';
 import { PaidWithRow, SheetFrame } from './spend';
 
 /**
- * Split a receipt, drawn to JP-Receipt: a photo you take on purpose goes to
+ * Split a receipt, the same plain form as Log a spend (27 Dec): a photo you take on purpose goes to
  * Claude (askWithPhoto with receiptQuestion), comes back as its lines
  * (parseReceipt), and you tap faces to say who had each; a line nobody tapped
  * is shared by all (receiptShares). Saved to Settle up as one Bill, split
  * exactly, with the lines kept as its notes and the photo as its receipt (a
- * copy in the app's own folder). Who paid is a row of faces, you first. Shared
+ * copy in the app's own folder). Who paid starts on you. Shared
  * with a Splitwise group, the photo and the lines go there too. What it prints
  * of the payment (24 Dec) is filled in: the day, how it was paid, which of your
  * IC cards and what that had left, which becomes the card's balance. A photo
@@ -40,6 +39,8 @@ const dayOk = (d: string) => {
 
 /** The photo in hand; `kept` once it is in the app's own folder, waiting to be read. */
 type ReceiptPhoto = PickedPhoto & { kept?: boolean };
+
+type Row = 'cat' | 'payer' | 'day' | 'with';
 
 export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Record<string, string> }) {
   const router = useRouter();
@@ -67,6 +68,7 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
   const [ic, setIc] = useState<string | null>(null);
   const [keepBalance, setKeepBalance] = useState<boolean | null>(null);
   const [date, setDate] = useState(today());
+  const [open, setOpen] = useState<Row | null>(null);
   const close = () => (router.canGoBack() ? router.back() : trip ? goTrip(router, tripRoutes.money(trip.id, 'settle')) : router.replace(tripRoutes.travel));
   if (!trip) {
     return (
@@ -126,6 +128,7 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
       setIc(rr.paidWith === 'ic' ? icCardFor(ctx, trip, { last4: rr.icLast4, balance: rr.icBalance, amount: rr.total }) : null);
       setKeepBalance(null);
       setWho(rr.items.map(() => []));
+      setOpen(null);
     } catch (e) {
       setError(`Couldn’t open that photo (${(e as Error).message?.slice(0, 120) ?? 'unknown'}).`);
     } finally {
@@ -149,7 +152,10 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
   const keep = keepBalance ?? !(ic && icUsedAfter(ctx, trip, ic, date));
   const save = async () => {
     if (!read || saving) return;
-    if (mine && !ic) return setError('Tap which IC card you paid with.');
+    if (mine && !ic) {
+      setOpen('with');
+      return setError('Tap which IC card you paid with.');
+    }
     setSaving(true);
     // The picker's copy is in a cache Android may clear: the photo is kept in the app's own folder.
     const kept = photo?.kept ? photo.uri : photo ? await persistAttachment(photo.uri, `receipt-${read.shop ?? 'photo'}.${photo.mimeType === 'image/png' ? 'png' : 'jpg'}`) : null;
@@ -171,189 +177,116 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
     toast.show({ message: `${Object.keys(shares).length} shares saved to Settle up${check && check.gap > 0.5 ? ` · ${money(check.gap, read.currency)} on the card not logged` : ''}${swQueued(ctx, b.id)}`, icon: 'check', undo: () => { ctx.records.delete(b.id, 'user'); undos.reverse().forEach((u) => u()); } });
     close();
   };
-  return (
-    <SheetFrame
-      trip={trip}
-      title="Split a receipt"
-      onClose={close}
-      right={
-        <Pressable accessibilityRole="button" accessibilityLabel={read ? 'Pick another photo' : 'From your photos'} onPress={() => pick(false)} style={{ justifyContent: 'center', alignItems: 'center', width: 40, height: 40, backgroundColor: C.raised, borderRadius: 20 }}>
-          <ImageIcon />
-        </Pressable>
-      }
-    >
-      <View style={{ height: 150, backgroundColor: '#3A332A', borderRadius: 24, overflow: 'hidden' }}>
-        {photo ? (
-          <Image source={{ uri: photo.uri }} resizeMode="cover" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0.85 }} />
-        ) : (
-          <View style={{ gap: 6, width: 150, height: 170, top: 16, alignSelf: 'center', padding: 12, position: 'absolute', backgroundColor: '#F6F1E7', borderRadius: 4, boxShadow: '0 10px 24px rgba(0,0,0,0.5)', transform: [{ rotate: '-4deg' }] }}>
-            <Text style={{ color: C.ink, fontSize: 11, textAlign: 'center', fontFamily: isJapan(trip) ? JP_SANS : F.x, fontWeight: '900' }}>{isJapan(trip) ? 'レシート' : 'RECEIPT'}</Text>
-            {[60, 44, 52, 38, 48, 30].map((w) => (
-              <View key={w} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <View style={{ width: `${w}%`, height: 4, marginTop: 3, backgroundColor: 'rgba(11,11,13,0.35)', borderRadius: 2 }} />
-                <View style={{ width: '18%', height: 4, marginTop: 3, backgroundColor: 'rgba(11,11,13,0.5)', borderRadius: 2 }} />
-              </View>
-            ))}
+  const toggle = (r: Row) => setOpen((x) => (x === r ? null : r));
+  const printedDay = read?.date && dayOk(read.date) ? read.date : null;
+  const dayWords = (d: string) => (d === today() ? 'Today' : dayMonth(d)) + (d === printedDay && d !== today() ? ', as printed' : '');
+  const card = cards.find((c) => c.id === ic);
+  const withWords = !paidWith ? 'Not set' : mine ? (card ? icLabel(card) : 'Which IC card?') : PAID_WITH.find((o) => o.value === paidWith)?.label ?? 'Not set';
+  if (!read) {
+    return (
+      <SheetFrame trip={trip} title="Scan a receipt" onClose={close}>
+        {photo ? <Image source={{ uri: photo.uri }} resizeMode="cover" accessibilityLabel="The receipt’s photo" style={{ height: 220, borderRadius: 20, backgroundColor: C.raised }} /> : null}
+        {busy ? (
+          <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, minHeight: 52 }}>
+            <ActivityIndicator size="small" color={C.lime} />
+            <Text style={{ color: C.white, fontSize: 15, fontFamily: F.s }}>Reading the receipt…</Text>
           </View>
+        ) : (
+          <>
+            <FormError>{error}</FormError>
+            {photo ? <SaveButton label="Try again" onPress={() => void readPhoto(photo)} /> : <SaveButton label="Take a photo" onPress={() => void pick(true)} />}
+            {photo ? <Quiet label="Take a new photo" onPress={() => void pick(true)} /> : null}
+            <Quiet label="Choose from photos" a11y="From your photos" onPress={() => void pick(false)} />
+            {photo ? <Quiet label="Remove this photo" onPress={removePhoto} /> : null}
+            <Quiet label="Type it in instead" plain onPress={() => router.replace(tripRoutes.spend(trip.id))} />
+            <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, textAlign: 'center', fontFamily: F.r }}>The photo goes to Claude to be read only when you press a button here. When you save, it stays with the spend and goes to the trip’s Splitwise group.</Text>
+          </>
         )}
-        <View style={{ bottom: 12, left: 12, right: 12, position: 'absolute', flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-          {busy ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 30, paddingHorizontal: 11, backgroundColor: 'rgba(11,11,13,0.66)', borderRadius: 999 }}>
-              <ActivityIndicator size="small" color={C.lime} />
-              <Text style={{ color: C.white, fontSize: 12, fontFamily: F.s }}>Reading the receipt…</Text>
-            </View>
-          ) : read ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 30, paddingHorizontal: 11, backgroundColor: 'rgba(11,11,13,0.66)', borderRadius: 999 }}>
-              <Ic n="spark" size={13} />
-              <Text style={{ color: C.white, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{`Read ${read.items.length} ${read.items.length === 1 ? 'item' : 'items'} · ${money(total, read.currency)}`}</Text>
-            </View>
-          ) : (
-            <>
-              {photo ? (
-                <Pressable accessibilityRole="button" onPress={() => void readPhoto(photo)} style={({ pressed }) => ({ justifyContent: 'center', height: 34, paddingHorizontal: 15, backgroundColor: C.lime, borderRadius: 999, opacity: pressed ? 0.85 : 1 })}>
-                  <Text style={{ color: C.ink, fontSize: 13, fontFamily: F.b }}>Try again</Text>
-                </Pressable>
-              ) : null}
-              <Pressable accessibilityRole="button" onPress={() => pick(true)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 13, backgroundColor: photo ? 'rgba(11,11,13,0.66)' : C.lime, borderRadius: 999, opacity: pressed ? 0.85 : 1 })}>
-                <CameraIcon color={photo ? C.white : C.ink} />
-                <Text style={{ color: photo ? C.white : C.ink, fontSize: 13, fontFamily: F.b }}>{photo ? 'New photo' : 'Take a photo'}</Text>
-              </Pressable>
-              {photo ? (
-                <Pressable accessibilityRole="button" onPress={removePhoto} style={({ pressed }) => ({ justifyContent: 'center', height: 34, paddingHorizontal: 13, backgroundColor: 'rgba(11,11,13,0.66)', borderRadius: 999, opacity: pressed ? 0.85 : 1 })}>
-                  <Text style={{ color: C.white, fontSize: 13, fontFamily: F.s }}>Remove</Text>
-                </Pressable>
-              ) : (
-              <Pressable accessibilityRole="button" onPress={() => pick(false)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 13, backgroundColor: 'rgba(11,11,13,0.66)', borderRadius: 999, opacity: pressed ? 0.85 : 1 })}>
-                <Text style={{ color: C.white, fontSize: 13, fontFamily: F.s }}>From photos</Text>
-              </Pressable>
-              )}
-            </>
-          )}
+      </SheetFrame>
+    );
+  }
+  return (
+    <SheetFrame trip={trip} title="Check the receipt" onClose={close} foot={<><FormError>{error}</FormError><SaveButton disabled={saving} onPress={() => void save()} /></>}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 4 }}>
+        {photo ? <Image source={{ uri: photo.uri }} resizeMode="cover" accessibilityLabel="The receipt’s photo" style={{ width: 60, height: 76, borderRadius: 12, backgroundColor: C.raised }} /> : null}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: C.white, fontSize: 38, lineHeight: 46, letterSpacing: -1.2, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{money(total, read.currency)}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Pick another photo" onPress={() => void pick(false)} hitSlop={8} style={{ alignSelf: 'flex-start', minHeight: 26, justifyContent: 'center' }}>
+            <Text style={{ color: C.lime, fontSize: 13, fontFamily: F.s }}>Use another photo</Text>
+          </Pressable>
         </View>
       </View>
 
-      {error && !read ? <Text accessibilityLiveRegion="polite" style={{ color: C.coral, fontSize: 14, lineHeight: 19, textAlign: 'center', fontFamily: F.s }}>{error}</Text> : null}
-      {!read ? (
-        <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.r }}>Take a photo, then tap who had each line. A line nobody taps is shared by everyone. The photo goes to Claude to be read only when you press a button here. When you save, it stays with the spend and goes to the trip’s Splitwise group.</Text>
-      ) : (
-        <>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 46, paddingHorizontal: 18, backgroundColor: C.tile, borderWidth: 1, borderColor: C.line, borderRadius: 999 }}>
-            <Ic n="file" size={18} color="rgba(245,245,247,0.55)" />
-            <TextInput value={name} onChangeText={setName} placeholder="What was it?" placeholderTextColor="rgba(245,245,247,0.55)" accessibilityLabel="Name of this receipt" style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, color: C.white, fontSize: 16, fontFamily: F.m, padding: 0 }} />
-          </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ flexDirection: 'row', gap: 6, paddingHorizontal: 20 }}>
-            {[...BILL_CATEGORIES].filter((c) => c.value !== 'flights' || suggested === 'flights').sort((a, b) => Number(b.value === suggested) - Number(a.value === suggested)).map((c) => {
-              const on = c.value === cat;
-              const icon = c.value === 'other' ? null : CAT_ICON[c.value];
-              return (
-                <Pressable key={c.value} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setCat(c.value)} style={{ flexDirection: 'row', alignItems: 'center', gap: 7, height: 36, paddingHorizontal: 16, backgroundColor: on ? C.white : C.raised, borderRadius: 999 }}>
-                  {icon ? <Ic n={icon} size={15} color={on ? C.ink : C.white} /> : null}
-                  <Text style={{ color: on ? C.ink : C.white, fontSize: 14, lineHeight: 18, fontFamily: F.s }}>{c.label}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-          <View style={{ gap: 8 }}>
-            <Label>PAID BY</Label>
-            <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {parties.map((p) => {
-                const on = p === payer;
-                return (
-                  <Pressable key={p} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={`Paid by ${n(p)}`} onPress={() => setPayer(p)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 7, height: 36, paddingLeft: 5, paddingRight: 14, backgroundColor: on ? C.white : C.raised, borderRadius: 999, opacity: pressed ? 0.85 : 1 })}>
-                    <Face name={n(p)} color={faceColor(parties, p)} size={26} font={9} />
-                    <Text numberOfLines={1} style={{ color: on ? C.ink : C.white, fontSize: 14, lineHeight: 18, fontFamily: F.s }}>{n(p)}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-          <View style={{ gap: 8 }}>
-            <Label>PAID WITH</Label>
-            <PaidWithRow value={paidWith} card={ic} cards={payer === 'me' ? cards : []} onPick={(w, c) => { setPaidWith(w); setIc(c ?? null); setKeepBalance(null); setError(null); }} />
-            {mine && !ic ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.s }}>Paid with an IC card. Tap which one.</Text> : null}
-            {mine && ic && printed != null ? (
-              <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: keep }} onPress={() => setKeepBalance(!keep)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36 }}>
-                <View style={{ justifyContent: 'center', alignItems: 'center', width: 22, height: 22, backgroundColor: keep ? C.lime : 'transparent', borderWidth: keep ? 0 : 1.5, borderColor: MUTED, borderRadius: 11 }}>{keep ? <Ic n="check" size={13} color={C.ink} /> : null}</View>
-                <Text style={{ flexShrink: 1, color: C.white, fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{`Set its balance to ${money(printed, read.currency)}, as printed`}</Text>
-              </Pressable>
-            ) : null}
-          </View>
-          {read.date && dayOk(read.date) && read.date !== today() ? (
-            <View style={{ gap: 8 }}>
-              <Label>DAY</Label>
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                {[read.date, today()].map((d) => (
-                  <Pressable key={d} accessibilityRole="button" accessibilityState={{ selected: d === date }} onPress={() => setDate(d)} style={{ justifyContent: 'center', height: 36, paddingHorizontal: 14, backgroundColor: d === date ? C.white : C.raised, borderRadius: 18 }}>
-                    <Text style={{ color: d === date ? C.ink : C.white, fontSize: 13, fontFamily: F.s }}>{d === today() ? 'Today' : `${new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, as printed`}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          ) : null}
-          <Label>TAP FACES TO SAY WHO HAD EACH</Label>
-          <View>
-            {read.items.map((it, i) => (
-              <Anim key={i} k="jr" delay={i * 50} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, borderTopWidth: 1, borderTopColor: C.line }}>
-                <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ color: C.white, fontSize: 14, fontFamily: F.s }}>{`${it.en ?? it.name}${it.qty > 1 ? ` ×${it.qty}` : ''}`}</Text>
-                  <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, fontVariant: ['tabular-nums'], fontFamily: F.r }}>{[money(it.price, read.currency), (who[i]?.length ?? 0) > 1 ? `${money(it.price / who[i]!.length, read.currency)} each` : null, it.en ? it.name : null].filter(Boolean).join(' · ')}</Text>
-                </View>
-                <View style={{ flexDirection: 'row', gap: 4 }}>
-                  {parties.map((p) => {
-                    const on = who[i]?.includes(p);
-                    return (
-                      <Pressable key={p} accessibilityRole="checkbox" accessibilityState={{ checked: !!on }} accessibilityLabel={`${n(p)} had ${it.en ?? it.name}`} onPress={() => tap(i, p)} hitSlop={2} style={{ justifyContent: 'center', alignItems: 'center', width: 30, height: 30, backgroundColor: on ? faceColor(parties, p) : 'transparent', borderWidth: on ? 0 : 1.5, borderColor: 'rgba(245,245,247,0.25)', borderStyle: 'dashed', borderRadius: 15 }}>
-                        <Text style={{ color: on ? C.ink : MUTED, fontSize: 11, fontFamily: F.x }}>{n(p).slice(0, 1).toUpperCase()}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </Anim>
-            ))}
-            {Math.abs(extra) >= 1 ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, borderTopWidth: 1, borderTopColor: C.line }}>
-                <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ color: C.white, fontSize: 14, fontFamily: F.s }}>{extra > 0 ? 'Tax and service' : 'Discount'}</Text>
-                  <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, fontFamily: F.r }}>shared in proportion to what each had</Text>
-                </View>
-                <Text style={{ color: C.white, fontSize: 14, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{`${extra > 0 ? '' : '−'}${money(Math.abs(extra), read.currency)}`}</Text>
-              </View>
-            ) : null}
-          </View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {parties.map((p) => (
-              <View key={p} style={{ flexDirection: 'row', alignItems: 'center', flexGrow: 1, flexShrink: 1, flexBasis: parties.length > 3 ? '30%' : 0, gap: 8, minWidth: 0, paddingVertical: 8, paddingHorizontal: 10, backgroundColor: C.raised, borderRadius: 16 }}>
-                <Face name={n(p)} color={faceColor(parties, p)} size={26} font={9} />
-                <View style={{ minWidth: 0, flexShrink: 1 }}>
-                  <Text numberOfLines={1} style={{ color: C.white, fontSize: 12, fontFamily: F.s }}>{n(p)}</Text>
-                  <Text numberOfLines={1} style={{ color: C.white, fontSize: 13, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{money(shares[p] ?? 0, read.currency)}</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-          <Pressable accessibilityRole="button" disabled={saving} onPress={() => void save()} style={({ pressed }) => ({ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, height: 52, backgroundColor: C.lime, borderRadius: 999, transform: [{ scale: pressed ? 0.98 : 1 }] })}>
-            <Ic n="check" size={17} color={C.ink} />
-            <Text style={{ color: C.ink, fontSize: 16, lineHeight: 20, fontFamily: F.s }}>{`Save · ${Object.keys(shares).length} ${Object.keys(shares).length === 1 ? 'share' : 'shares'} to Settle up`}</Text>
+      <TextInput value={name} onChangeText={setName} placeholder="What was it?" placeholderTextColor={HINT} accessibilityLabel="Name of this receipt" style={{ height: 50, paddingHorizontal: 18, color: C.white, fontSize: 16, fontFamily: F.m, backgroundColor: C.raised, borderRadius: 16 }} />
+
+      <View>
+        <FormRow label="Category" value={catName(cat)} open={open === 'cat'} onToggle={() => toggle('cat')}>
+          <CategoryChips value={cat} flights={suggested === 'flights'} onPick={(c) => { setCat(c); setOpen(null); }} />
+        </FormRow>
+        {parties.length > 1 ? (
+          <FormRow label="Paid by" value={n(payer)} open={open === 'payer'} onToggle={() => toggle('payer')}>
+            <Chips><PayerChips parties={parties} names={names} value={payer} onPick={(p) => { setPayer(p); setOpen(null); }} /></Chips>
+          </FormRow>
+        ) : null}
+        <FormRow label="Date" value={dayWords(date)} open={open === 'day'} onToggle={() => toggle('day')}>
+          <DayChips days={[...new Set([...(printedDay ? [printedDay] : []), today()])]} value={date} label={dayWords} onPick={(d) => { setDate(d); setOpen(null); }} />
+        </FormRow>
+        <FormRow label="Paid with" value={withWords} open={open === 'with'} onToggle={() => toggle('with')}>
+          <PaidWithRow value={paidWith} card={ic} cards={payer === 'me' ? cards : []} onPick={(w, c) => { setPaidWith(w); setIc(c ?? null); setKeepBalance(null); setError(null); }} />
+        </FormRow>
+        {mine && ic && printed != null ? (
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: keep }} onPress={() => setKeepBalance(!keep)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 54, borderTopWidth: 1, borderTopColor: C.line }}>
+            <Text style={{ flex: 1, color: C.mid, fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`Set the card’s balance to ${money(printed, read.currency)}`}</Text>
+            <View style={{ justifyContent: 'center', alignItems: 'center', width: 24, height: 24, backgroundColor: keep ? C.lime : 'transparent', borderWidth: keep ? 0 : 1.5, borderColor: HINT, borderRadius: 12 }}>{keep ? <Ic n="check" size={14} color={C.ink} /> : null}</View>
           </Pressable>
-        </>
-      )}
-      {error && read ? <Text style={{ color: C.coral, fontSize: 13, textAlign: 'center', fontFamily: F.s }}>{error}</Text> : null}
+        ) : null}
+      </View>
+
+      <View style={{ gap: 2, paddingTop: 8 }}>
+        <Text style={{ color: C.white, fontSize: 17, lineHeight: 22, fontFamily: F.s }}>{parties.length > 1 ? 'Who had what' : 'What was on it'}</Text>
+        {parties.length > 1 ? <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.m }}>Everyone shares it all. Tap a name’s letter where only some did.</Text> : null}
+      </View>
+      <View>
+        {read.items.map((it, i) => (
+          <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 58, borderTopWidth: 1, borderTopColor: C.line }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={{ color: C.white, fontSize: 15, lineHeight: 20, fontFamily: F.s }}>{`${it.en ?? it.name}${it.qty > 1 ? ` ×${it.qty}` : ''}`}</Text>
+              <Text numberOfLines={1} style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{[money(it.price, read.currency), (who[i]?.length ?? 0) > 1 ? `${money(it.price / who[i]!.length, read.currency)} each` : null, it.en ? it.name : null].filter(Boolean).join(' · ')}</Text>
+            </View>
+            {parties.length > 1 ? (
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {parties.map((p) => {
+                  const on = who[i]?.includes(p);
+                  return (
+                    <Pressable key={p} accessibilityRole="checkbox" accessibilityState={{ checked: !!on }} accessibilityLabel={`${n(p)} had ${it.en ?? it.name}`} onPress={() => tap(i, p)} hitSlop={3} style={{ justifyContent: 'center', alignItems: 'center', width: 36, height: 36, backgroundColor: on ? faceColor(parties, p) : C.raised, borderRadius: 18 }}>
+                      <Text style={{ color: on ? C.ink : C.mid, fontSize: 13, fontFamily: F.b }}>{n(p).slice(0, 1).toUpperCase()}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+          </View>
+        ))}
+        {Math.abs(extra) >= 1 ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 58, borderTopWidth: 1, borderTopColor: C.line }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={{ color: C.white, fontSize: 15, lineHeight: 20, fontFamily: F.s }}>{extra > 0 ? 'Tax and service' : 'Discount'}</Text>
+              {parties.length > 1 ? <Text numberOfLines={1} style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontFamily: F.m }}>shared by what each had</Text> : null}
+            </View>
+            <Text style={{ color: C.white, fontSize: 15, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{`${extra > 0 ? '' : '−'}${money(Math.abs(extra), read.currency)}`}</Text>
+          </View>
+        ) : null}
+        {parties.length > 1 ? (
+          <Text style={{ paddingTop: 12, color: C.white, fontSize: 14, lineHeight: 20, borderTopWidth: 1, borderTopColor: C.line, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{parties.map((p) => `${n(p)} ${money(shares[p] ?? 0, read.currency)}`).join(' · ')}</Text>
+        ) : null}
+      </View>
     </SheetFrame>
   );
 }
 
-const MUTED = 'rgba(245,245,247,0.55)';
-
-const ImageIcon = () => (
-  <Svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke={C.white} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-    <Rect width={18} height={18} x={3} y={3} rx={2} ry={2} />
-    <Circle cx={9} cy={9} r={2} />
-    <Path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-  </Svg>
-);
-const CameraIcon = ({ color }: { color: string }) => (
-  <Svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-    <Path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
-    <Circle cx={12} cy={13} r={3} />
-  </Svg>
+/** A second choice under the main button. */
+const Quiet = ({ label, a11y, plain, onPress }: { label: string; a11y?: string; plain?: boolean; onPress: () => void }) => (
+  <Pressable accessibilityRole="button" accessibilityLabel={a11y ?? label} onPress={onPress} style={({ pressed }) => ({ justifyContent: 'center', alignItems: 'center', height: plain ? 40 : 48, backgroundColor: plain ? 'transparent' : C.raised, borderRadius: 999, opacity: pressed ? 0.75 : 1 })}>
+    <Text style={{ color: plain ? C.lime : C.white, fontSize: 15, fontFamily: F.s }}>{label}</Text>
+  </Pressable>
 );
