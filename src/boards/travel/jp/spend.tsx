@@ -14,16 +14,15 @@ import { swQueued } from '@modules/finance/splitwise';
 import { FIRST_IC, icCards, icLabel, lastIcCard, rateFor, tripParties, type IcCardInfo, type TripData } from '@modules/travel';
 import { Anim } from './kit';
 import { C, money, symOf, TripHeader, tripRoutes, goTrip } from './shell';
-import { catName, CategoryChips, Chip, Chips, DayChips, FormError, FormRow, HINT, num, NumBox, PayerChips, PersonLine, SaveButton } from './form';
+import { catName, CategoryChips, Chip, Chips, DayChips, FormError, HINT, Hint, num, NumBox, OWN, PaidBy, paidSum, Part, payersOf, PersonLine, SaveButton, SEVERAL } from './form';
 import { dayMonth, F, faceColor, Ic, today, useNames, useTrip } from '../money';
 
 /**
- * Log a spend: a plain form (27 Dec, Rutvij: "simplify the UI and UX and make
- * it like normalish"). The amount and what it was, then a line each for the
- * category, who paid, the split, the day, how it was paid and a note, already
- * filled in and opened by a tap. Saved to Settle up as finance's Bill, with
- * Undo. With `bill` it edits that Bill; `amount` starts it at an amount;
- * `split=exact` starts on each person's amount.
+ * Log a spend: a plain form (27 Dec, Rutvij). The amount and what it was, then
+ * who paid (one, several, each their own), the split, the category, how it was
+ * paid, the day, a note and a photo: every choice on screen, none behind a tap.
+ * Saved to Settle up as finance's Bill, with Undo. With `bill` it edits that
+ * Bill; `amount` starts it at an amount; `split=exact` starts on amounts.
  */
 
 /** The sheet over the trip's Money page that Log a spend and Split a receipt are drawn as. */
@@ -37,7 +36,7 @@ export function SheetFrame({ trip, title, onClose, right, foot, children }: { tr
       <Pressable accessibilityLabel="Close" onPress={onClose} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.62)' }} />
       <Anim k="jr" style={{ position: 'absolute', top: insets.top + 40, right: 0, bottom: 0, left: 0, backgroundColor: C.tile, borderTopLeftRadius: 32, borderTopRightRadius: 32, boxShadow: '0 -16px 40px rgba(0,0,0,0.5)', overflow: 'hidden' }}>
         <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={insets.top + 40} style={{ flex: 1 }}>
-        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingTop: 10, paddingHorizontal: 20, paddingBottom: foot ? 20 : 28 + insets.bottom }}>
+        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 18, paddingTop: 10, paddingHorizontal: 20, paddingBottom: foot ? 20 : 28 + insets.bottom }}>
           <View style={{ alignSelf: 'center', width: 36, height: 5, backgroundColor: 'rgba(245,245,247,0.25)', borderRadius: 3 }} />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={{ justifyContent: 'center', alignItems: 'center', width: 40, height: 40, backgroundColor: C.raised, borderRadius: 20 }}>
@@ -72,8 +71,7 @@ export function CurSwitch({ local, value, onChange, more = [] }: { local: string
 type Method = 'equal' | 'shares' | 'exact' | 'percent' | 'adjust' | 'me' | 'own';
 /** The ways typed per person. */
 const TYPED: Method[] = ['exact', 'percent', 'adjust'];
-const METHODS: Array<[Method, string]> = [['equal', 'Equally'], ['exact', 'By amount'], ['shares', 'By shares'], ['percent', 'By percent'], ['adjust', 'Equal, plus or minus']];
-type Row = 'cat' | 'payer' | 'split' | 'day' | 'with' | 'note';
+const METHODS: Array<[Method, string]> = [['equal', 'Equally'], ['exact', 'Amounts'], ['shares', 'Shares'], ['percent', 'Percent'], ['adjust', 'Plus or minus']];
 
 export function SpendScreen({ ctx, params }: { ctx: LifeOSContext; params: Record<string, string> }) {
   const router = useRouter();
@@ -92,9 +90,6 @@ export function SpendScreen({ ctx, params }: { ctx: LifeOSContext; params: Recor
   }
   return <SpendForm key={edit?.id ?? 'new'} ctx={ctx} trip={trip} edit={edit} params={params} close={close} />;
 }
-
-/** Paid by: several people, each their part. */
-const SEVERAL = '+several';
 
 function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; trip: ObjectRecord<TripData>; edit: ObjectRecord<BillData> | null; params: Record<string, string>; close: () => void }) {
   const toast = useToast();
@@ -129,8 +124,6 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
   const [date, setDate] = useState(edit?.data.date ?? today());
   const [note, setNote] = useState(edit?.data.notes ?? '');
   const [photo, setPhoto] = useState<{ uri: string; mime?: string; kept?: boolean } | null>(edit?.data.receipt ? { uri: edit.data.receipt.uri, mime: edit.data.receipt.mime, kept: true } : null);
-  const [open, setOpen] = useState<Row | null>(params.split === 'exact' && !edit ? 'split' : null);
-  const toggle = (r: Row) => setOpen((x) => (x === r ? null : r));
   const router = useRouter();
   const several = payer === SEVERAL;
   const [what, setWhat] = useState(edit?.title ?? '');
@@ -153,7 +146,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
       const each = Object.fromEntries(ownIn.map((p) => [p, per]));
       return { payers: each, method: 'exact', shares: each };
     }
-    const payers = several ? Object.fromEntries(parties.filter((p) => Number(paid[p]) > 0).map((p) => [p, Number(paid[p])])) : { [payer]: n };
+    const payers = several ? payersOf(parties, paid) : { [payer]: n };
     if (method === 'me') return { payers, method: 'equal', shares: { [several ? 'me' : payer]: 1 } };
     if (method === 'shares') return { payers, method: 'shares', shares: Object.fromEntries(parties.map((p) => [p, counts[p] ?? 0])) };
     if (method === 'exact' || method === 'percent' || method === 'adjust') return { payers, method, shares: Object.fromEntries(parties.map((p) => [p, Number(exact[p]) || 0])) };
@@ -161,7 +154,6 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
   }, [payer, paid, n, per, method, parties, counts, exact, inc]); // eslint-disable-line react-hooks/exhaustive-deps
   const owed = n ? owedOf(n, spec) : {};
   const left = method === 'own' ? null : splitLeft(n, spec, (v) => money(v, cur));
-  const paidSum = parties.reduce((a, p) => a + (Number(paid[p]) || 0), 0);
   const inrOf = (v: number) => (cur === 'INR' ? v : rate ? v * rate : null);
   const tot = inrOf(n);
   const people = Object.values(owed).filter((v) => v > 0.005).length;
@@ -170,15 +162,20 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
     : [cur !== 'INR' ? (tot != null ? `≈ ${money(tot)}` : 'no rate for this currency yet') : null, method === 'own' ? `${ownIn.length} × ${money(per, cur)} · each paid their own, nobody owes` : null, method !== 'own' && tot != null && people > 1 && method === 'equal' ? `${money(tot / people)} each` : tot != null && owed.me ? `your share ${money(inrOf(owed.me)!)}` : null].filter(Boolean).join(' · ');
   const setHow = (m: Method) => {
     if (TYPED.includes(m) && m !== method) setExact({});
-    if (m === 'own') setPayer('me');
     setMethod(m);
     setError(null);
   };
+  const pickPayer = (p: Party) => {
+    setError(null);
+    if (p === OWN) {
+      setPayer('me');
+      setMethod('own');
+    } else {
+      setPayer(p);
+      if (method === 'own') setMethod('equal');
+    }
+  };
   const name = (p: Party) => names[p] ?? 'Someone';
-  const inCount = ownIn.length;
-  const splitWords = method === 'own' ? 'Each paid their own' : method === 'me' ? `Just ${name(several ? 'me' : payer)}` : method === 'equal' ? (inCount === parties.length ? 'Equally' : `Equally, ${inCount} of ${parties.length}`) : METHODS.find(([m]) => m === method)![1];
-  const icName = cards.find((c) => c.id === ic);
-  const withWords = !paidWith ? 'Not set' : paidWith === 'ic' && myIc && icName ? icLabel(icName) : PAID_WITH.find((o) => o.value === paidWith)?.label ?? 'Not set';
   const dayWords = (d: string) => (d === today() ? 'Today' : d === yesterday ? 'Yesterday' : dayMonth(d));
   // Today and yesterday first, then the trip's days (and the spend's own, when it was outside them).
   const yesterday = new Date(Date.parse(`${today()}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
@@ -198,10 +195,7 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
     const title = what.trim() || catName(cat);
     if (!(n > 0)) return setError(method === 'own' ? 'Type the amount each paid, and tick who.' : 'Type the amount.');
     const problem = splitProblem(n, spec);
-    if (problem) {
-      setOpen(several && Math.abs(paidSum - n) > 0.009 ? 'payer' : 'split');
-      return setError(problem);
-    }
+    if (problem) return setError(several && Math.abs(paidSum(parties, paid) - n) > 0.009 ? `What each person paid must add up to ${money(n, cur)}.` : problem);
     // A new photo is kept in the app's own folder (the picker's copy is in a cache Android may clear).
     const uri = photo && !photo.kept ? await persistAttachment(photo.uri, `bill-${title}.${photo.mime === 'image/png' ? 'png' : 'jpg'}`) : photo?.uri;
     const receipt = photo && uri ? { uri, name: title, mime: photo.mime } : undefined;
@@ -241,100 +235,81 @@ function SpendForm({ ctx, trip, edit, params, close }: { ctx: LifeOSContext; tri
         </Pressable>
       )}
 
-      <View>
-        <FormRow label="Category" value={catName(cat)} open={open === 'cat'} onToggle={() => toggle('cat')}>
-          <CategoryChips value={cat} flights={cat === 'flights'} onPick={(c) => { setCat(c); setOpen(null); }} />
-        </FormRow>
-
-        {parties.length > 1 ? (
-          <>
-            <FormRow label="Paid by" value={method === 'own' ? 'Each their own' : several ? 'More than one' : name(payer)} open={open === 'payer'} onToggle={() => toggle('payer')}>
-              <Chips>
-                <PayerChips parties={parties} names={names} value={method === 'own' || several ? null : payer} onPick={(p) => { setPayer(p); if (method === 'own') setMethod('equal'); setError(null); setOpen(null); }} />
-                <Chip label="More than one" a11y="Several people paid" on={several && method !== 'own'} onPress={() => { if (method === 'own') setMethod('equal'); setPayer(SEVERAL); setError(null); }} />
-              </Chips>
-              {several && method !== 'own' ? (
-                <View>
-                  {parties.map((p) => (
-                    <PersonLine key={p} name={name(p)} color={faceColor(parties, p)}>
-                      <NumBox label={`${name(p)} paid`} unit={symOf(cur).trim()} value={paid[p] ?? ''} onChange={(v) => { setPaid((x) => ({ ...x, [p]: v })); setError(null); }} />
-                    </PersonLine>
-                  ))}
-                  <Hint done={!!n && Math.abs(paidSum - n) < 0.01}>{!n ? 'Type the total first, then what each paid' : Math.abs(paidSum - n) < 0.01 ? `Adds up to ${money(n, cur)}` : paidSum < n ? `${money(n - paidSum, cur)} left of ${money(n, cur)}` : `${money(paidSum - n, cur)} over ${money(n, cur)}`}</Hint>
-                </View>
-              ) : null}
-            </FormRow>
-
-            <FormRow label="Split" value={splitWords} open={open === 'split'} onToggle={() => toggle('split')}>
+      {parties.length > 1 ? (
+        <>
+          <PaidBy parties={parties} names={names} value={method === 'own' ? OWN : payer} onPick={pickPayer} paid={paid} onPaid={(p, v) => { setPaid((x) => ({ ...x, [p]: v })); setError(null); }} total={n} cur={cur} />
+          <Part label={method === 'own' ? 'Who paid for themselves' : 'Split'}>
+            {method === 'own' ? null : (
               <Chips>
                 {METHODS.map(([m, l]) => <Chip key={m} label={l} on={method === m} onPress={() => setHow(m)} />)}
                 <Chip label={`Just ${payer === 'me' || several ? 'me' : name(payer)}`} on={method === 'me'} onPress={() => setHow('me')} />
-                <Chip label="Each paid their own" on={method === 'own'} onPress={() => setHow('own')} />
               </Chips>
-              {method === 'me' ? null : (
-                <View>
-                  {parties.map((p) => {
-                    const ticks = method === 'equal' || method === 'own';
-                    const owes = <Text style={{ color: C.white, fontSize: 15, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{money(owed[p] ?? 0, cur)}</Text>;
-                    if (ticks)
-                      return (
-                        <Pressable key={p} accessibilityRole="checkbox" accessibilityState={{ checked: !!inc[p] }} accessibilityLabel={`${name(p)} is in it`} onPress={() => { setInc((x) => ({ ...x, [p]: !x[p] })); setError(null); }}>
-                          <PersonLine name={name(p)} color={faceColor(parties, p)} dim={!inc[p]}>
-                            {inc[p] ? owes : null}
-                            <View style={{ justifyContent: 'center', alignItems: 'center', width: 24, height: 24, backgroundColor: inc[p] ? C.lime : 'transparent', borderWidth: inc[p] ? 0 : 1.5, borderColor: HINT, borderRadius: 12 }}>{inc[p] ? <Ic n="check" size={14} color={C.ink} /> : null}</View>
-                          </PersonLine>
+            )}
+            {method === 'me' ? null : (
+          <View>
+            {parties.map((p) => {
+              const ticks = method === 'equal' || method === 'own';
+              const owes = <Text style={{ color: C.white, fontSize: 15, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{money(owed[p] ?? 0, cur)}</Text>;
+              if (ticks)
+                return (
+                  <Pressable key={p} accessibilityRole="checkbox" accessibilityState={{ checked: !!inc[p] }} accessibilityLabel={`${name(p)} is in it`} onPress={() => { setInc((x) => ({ ...x, [p]: !x[p] })); setError(null); }}>
+                    <PersonLine name={name(p)} color={faceColor(parties, p)} dim={!inc[p]}>
+                      {inc[p] ? owes : null}
+                      <View style={{ justifyContent: 'center', alignItems: 'center', width: 24, height: 24, backgroundColor: inc[p] ? C.lime : 'transparent', borderWidth: inc[p] ? 0 : 1.5, borderColor: HINT, borderRadius: 12 }}>{inc[p] ? <Ic n="check" size={14} color={C.ink} /> : null}</View>
+                    </PersonLine>
+                  </Pressable>
+                );
+              if (method === 'shares')
+                return (
+                  <PersonLine key={p} name={name(p)} color={faceColor(parties, p)} dim={!counts[p]}>
+                    {owes}
+                    {([['−', -1, 'Fewer'], ['+', 1, 'More']] as const).map(([sign, by, word], i) => (
+                      <React.Fragment key={sign}>
+                        {i ? <Text style={{ minWidth: 16, textAlign: 'center', color: C.white, fontSize: 16, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{counts[p] ?? 0}</Text> : null}
+                        <Pressable accessibilityRole="button" accessibilityLabel={`${word} shares for ${name(p)}`} onPress={() => setCounts((x) => ({ ...x, [p]: Math.min(20, Math.max(0, (x[p] ?? 0) + by)) }))} hitSlop={4} style={{ justifyContent: 'center', alignItems: 'center', width: 36, height: 36, backgroundColor: C.raised, borderRadius: 18 }}>
+                          <Text style={{ color: C.white, fontSize: 18, lineHeight: 22, fontFamily: F.s }}>{sign}</Text>
                         </Pressable>
-                      );
-                    if (method === 'shares')
-                      return (
-                        <PersonLine key={p} name={name(p)} color={faceColor(parties, p)} dim={!counts[p]}>
-                          {owes}
-                          {([['−', -1, 'Fewer'], ['+', 1, 'More']] as const).map(([sign, by, word], i) => (
-                            <React.Fragment key={sign}>
-                              {i ? <Text style={{ minWidth: 16, textAlign: 'center', color: C.white, fontSize: 16, fontVariant: ['tabular-nums'], fontFamily: F.b }}>{counts[p] ?? 0}</Text> : null}
-                              <Pressable accessibilityRole="button" accessibilityLabel={`${word} shares for ${name(p)}`} onPress={() => setCounts((x) => ({ ...x, [p]: Math.min(20, Math.max(0, (x[p] ?? 0) + by)) }))} hitSlop={4} style={{ justifyContent: 'center', alignItems: 'center', width: 36, height: 36, backgroundColor: C.raised, borderRadius: 18 }}>
-                                <Text style={{ color: C.white, fontSize: 18, lineHeight: 22, fontFamily: F.s }}>{sign}</Text>
-                              </Pressable>
-                            </React.Fragment>
-                          ))}
-                        </PersonLine>
-                      );
-                    return (
-                      <PersonLine key={p} name={name(p)} color={faceColor(parties, p)}>
-                        {method === 'exact' ? null : owes}
-                        <NumBox label={`${name(p)}, ${method === 'percent' ? 'percent' : method === 'adjust' ? 'plus or minus' : 'amount'}`} unit={method === 'percent' ? '%' : method === 'adjust' ? '±' : symOf(cur).trim()} minus={method === 'adjust'} value={exact[p] ?? ''} onChange={(v) => { setExact((x) => ({ ...x, [p]: v })); setError(null); }} />
-                      </PersonLine>
-                    );
-                  })}
-                  {left ? <Hint done={left.done}>{left.text}</Hint> : null}
-                  {method === 'own' ? <Hint>The amount is what each person paid for themselves. Nobody owes anyone.</Hint> : null}
-                </View>
-              )}
-            </FormRow>
-          </>
-        ) : null}
-
-        <FormRow label="Date" value={dayWords(date)} open={open === 'day'} onToggle={() => toggle('day')}>
-          <DayChips days={days} value={date} label={dayWords} onPick={(d) => { setDate(d); setOpen(null); }} />
-        </FormRow>
-
-        <FormRow label="Paid with" value={withWords} open={open === 'with'} onToggle={() => toggle('with')}>
-          <PaidWithRow value={paidWith} card={ic} cards={myIc ? cards : []} onPick={(w, c) => { setPaidWith(w); if (c) setIcPick(c); setOpen(null); }} />
-        </FormRow>
-
-        <FormRow label="Note and photo" value={[note.trim() || null, photo ? 'Photo added' : null].filter(Boolean).join(' · ') || 'None'} open={open === 'note'} onToggle={() => toggle('note')}>
-          <TextInput value={note} onChangeText={setNote} placeholder="Add a note" placeholderTextColor={HINT} accessibilityLabel="Note" style={{ height: 46, paddingHorizontal: 16, color: C.white, fontSize: 15, fontFamily: F.m, backgroundColor: C.raised, borderRadius: 14 }} />
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            {photo ? <Image source={{ uri: photo.uri }} style={{ width: 40, height: 40, borderRadius: 10 }} /> : null}
-            <Chip label={photo ? 'Remove the photo' : 'Add a photo'} on={false} onPress={() => (photo ? setPhoto(null) : void pickPhoto())} />
+                      </React.Fragment>
+                    ))}
+                  </PersonLine>
+                );
+              return (
+                <PersonLine key={p} name={name(p)} color={faceColor(parties, p)}>
+                  {method === 'exact' ? null : owes}
+                  <NumBox label={`${name(p)}, ${method === 'percent' ? 'percent' : method === 'adjust' ? 'plus or minus' : 'amount'}`} unit={method === 'percent' ? '%' : method === 'adjust' ? '±' : symOf(cur).trim()} minus={method === 'adjust'} value={exact[p] ?? ''} onChange={(v) => { setExact((x) => ({ ...x, [p]: v })); setError(null); }} />
+                </PersonLine>
+              );
+            })}
+            {left ? <Hint done={left.done}>{left.text}</Hint> : null}
+            {method === 'own' ? <Hint>The amount is what each person paid for themselves. Nobody owes anyone.</Hint> : null}
           </View>
-        </FormRow>
-      </View>
+            )}
+          </Part>
+        </>
+      ) : null}
+
+      <Part label="Category">
+        <CategoryChips value={cat} flights={cat === 'flights'} onPick={setCat} />
+      </Part>
+
+      <Part label="Paid with">
+        <PaidWithRow value={paidWith} card={ic} cards={myIc ? cards : []} onPick={(w, c) => { setPaidWith(w); if (c) setIcPick(c); }} />
+      </Part>
+
+      <Part label="Date">
+        <DayChips days={days} value={date} label={dayWords} onPick={setDate} />
+      </Part>
+
+      <Part label="Note and photo">
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <TextInput value={note} onChangeText={setNote} placeholder="Add a note" placeholderTextColor={HINT} accessibilityLabel="Note" style={{ flex: 1, minWidth: 0, height: 44, paddingHorizontal: 16, color: C.white, fontSize: 15, fontFamily: F.m, backgroundColor: C.raised, borderRadius: 14 }} />
+          {photo ? <Image source={{ uri: photo.uri }} style={{ width: 40, height: 40, borderRadius: 10 }} /> : null}
+          <Chip label={photo ? 'Remove' : 'Add photo'} a11y={photo ? 'Remove the photo' : 'Add a photo'} on={false} onPress={() => (photo ? setPhoto(null) : void pickPhoto())} />
+        </View>
+      </Part>
     </SheetFrame>
   );
 }
-
-const Hint = ({ done, children }: { done?: boolean; children: string }) => <Text accessibilityLiveRegion="polite" style={{ paddingTop: 6, color: done ? C.lime : C.mid, fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{children}</Text>;
 
 /**
  * How it was paid, one tap: Cash, each of your IC cards by name, Card, Forex

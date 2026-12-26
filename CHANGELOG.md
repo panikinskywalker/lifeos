@@ -7,6 +7,12 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.208 · 27 Dec 2026
+
+**Every option is back on screen when you add a spend.** v0.0.206 hid them behind closed lines. Who paid, several people, each their own, every way to split, category, paid with, date, note and photo are all there again without opening anything. The phone's own keyboard and the Save button at the bottom stay.
+
+**Several people can pay a receipt.** A scanned receipt now has Several people, with what each paid and what's left, and Each their own, where everyone paid for what they had.
+
 ## v0.0.207 · 27 Dec 2026
 
 **Trips can be edited and deleted.** Tap the trip's name at the top for Edit, Archive and Delete. Archive and Delete have Undo, and a deleted trip's spends and bookings stay.

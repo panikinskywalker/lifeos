@@ -75,7 +75,7 @@ const LINT = () => {
   // Several paid: each one's part, typed.
   try {
     await pg.getByLabel('Amount', { exact: true }).last().fill('1600');
-    await pg.getByRole('button', { name: /^Paid by: / }).last().click(); await pg.getByLabel('Several people paid').last().click();
+    await pg.getByRole('button', { name: 'Several people', exact: true }).last().click();
     await pg.getByLabel('You paid', { exact: true }).last().fill('1000');
     await shot('AddExpenseSeveral');
   } catch (e) { console.log('no several', e.message.split('\n')[0]); }

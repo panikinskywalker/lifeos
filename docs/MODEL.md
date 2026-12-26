@@ -881,10 +881,13 @@ or a category. They sit behind one Filter button that says what is on (27 Dec).
 All spends), what settles it is a **payback**. Log a spend sits under Today.
 
 **Adding a spend is a plain form** (27 Dec, Rutvij: "simplify the UI and UX and
-make it like normalish"): the amount and what it was, then one line each for
-category, paid by, split, date, paid with, note and photo, filled in already and
-opened by a tap (`src/boards/travel/jp/form.tsx`). Save stays at the bottom. A
-scanned receipt is the same form filled in from the photo, then who had what.
+make it like normalish"): the amount on the phone's own keyboard and what it
+was, then every choice on screen, none behind a tap (the same day: "no options
+to select multiple payers and all that we had previously"): paid by (one,
+several, each their own), split, category, paid with, date, note and photo
+(`src/boards/travel/jp/form.tsx`). Save stays at the bottom. A scanned receipt
+is the same form filled in from the photo, with the same payers, then who had
+what.
 This replaces the layouts drawn in JP-AddExpense and JP-Receipt.
 
 Derived, not Fields:

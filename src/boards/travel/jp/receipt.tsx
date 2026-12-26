@@ -9,11 +9,11 @@ import { PHOTO_MODEL } from '@core/ai/brainModel';
 import type { Party } from '@core/money/split';
 import { useToast } from '@ui/kit';
 import { persistAttachment } from '@ui/lib/files';
-import { makeBill, PAID_WITH, parseReceipt, receiptQuestion, receiptShares, startCategory, type PaidWith, type ReceiptRead } from '@modules/finance';
+import { makeBill, parseReceipt, receiptQuestion, receiptShares, startCategory, type PaidWith, type ReceiptRead } from '@modules/finance';
 import { swQueued } from '@modules/finance/splitwise';
-import { checkIc, dropReceipt, icCardFor, icCards, icLabel, icUsedAfter, keepReceipt, rateFor, saveIcCard, tripParties, waitingReceipts } from '@modules/travel';
+import { checkIc, dropReceipt, icCardFor, icCards, icUsedAfter, keepReceipt, rateFor, saveIcCard, tripParties, waitingReceipts } from '@modules/travel';
 import { C, money, tripRoutes, goTrip } from './shell';
-import { catName, CategoryChips, Chips, DayChips, FormError, FormRow, HINT, PayerChips, SaveButton } from './form';
+import { CategoryChips, DayChips, FormError, HINT, OWN, PaidBy, paidSum, Part, payersOf, SaveButton, SEVERAL } from './form';
 import { dayMonth, F, faceColor, Ic, today, useNames, useTrip } from '../money';
 import { PaidWithRow, SheetFrame } from './spend';
 
@@ -39,8 +39,6 @@ const dayOk = (d: string) => {
 
 /** The photo in hand; `kept` once it is in the app's own folder, waiting to be read. */
 type ReceiptPhoto = PickedPhoto & { kept?: boolean };
-
-type Row = 'cat' | 'payer' | 'day' | 'with';
 
 export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Record<string, string> }) {
   const router = useRouter();
@@ -68,7 +66,8 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
   const [ic, setIc] = useState<string | null>(null);
   const [keepBalance, setKeepBalance] = useState<boolean | null>(null);
   const [date, setDate] = useState(today());
-  const [open, setOpen] = useState<Row | null>(null);
+  /** What each paid, when several did. */
+  const [paid, setPaid] = useState<Record<Party, string>>({});
   const close = () => (router.canGoBack() ? router.back() : trip ? goTrip(router, tripRoutes.money(trip.id, 'settle')) : router.replace(tripRoutes.travel));
   if (!trip) {
     return (
@@ -128,7 +127,7 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
       setIc(rr.paidWith === 'ic' ? icCardFor(ctx, trip, { last4: rr.icLast4, balance: rr.icBalance, amount: rr.total }) : null);
       setKeepBalance(null);
       setWho(rr.items.map(() => []));
-      setOpen(null);
+      setPaid({});
     } catch (e) {
       setError(`Couldn’t open that photo (${(e as Error).message?.slice(0, 120) ?? 'unknown'}).`);
     } finally {
@@ -146,16 +145,16 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
   const total = read ? read.total : 0;
   const extra = Math.round((total - itemsTotal) * 100) / 100;
   const shares = read ? receiptShares(read.items, who, parties, total) : {};
-  const mine = payer === 'me' && paidWith === 'ic';
+  // You are the one paying, or one of them: your IC card can be asked for.
+  const iPay = payer === 'me' || payer === OWN || (payer === SEVERAL && Number(paid.me) > 0);
+  const mine = iPay && paidWith === 'ic';
   const cards = [...icCards(ctx, trip.id), ...(read?.icLast4 && !icCards(ctx, trip.id).some((c) => c.last4 === read.icLast4) ? [{ id: 'new', name: `New card ··${read.icLast4}`, last4: read.icLast4 }] : [])];
   const printed = mine && read?.paidWith === 'ic' && read.currency === (trip.data.localCurrency ?? 'JPY') ? read.icBalance : undefined;
   const keep = keepBalance ?? !(ic && icUsedAfter(ctx, trip, ic, date));
   const save = async () => {
     if (!read || saving) return;
-    if (mine && !ic) {
-      setOpen('with');
-      return setError('Tap which IC card you paid with.');
-    }
+    if (mine && !ic) return setError('Tap which IC card you paid with.');
+    if (payer === SEVERAL && Math.abs(paidSum(parties, paid) - total) > 0.009) return setError(`What each person paid must add up to ${money(total, read.currency)}.`);
     setSaving(true);
     // The picker's copy is in a cache Android may clear: the photo is kept in the app's own folder.
     const kept = photo?.kept ? photo.uri : photo ? await persistAttachment(photo.uri, `receipt-${read.shop ?? 'photo'}.${photo.mimeType === 'image/png' ? 'png' : 'jpg'}`) : null;
@@ -170,18 +169,15 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
       icCard = saved.id;
       undos.push(saved.undo);
     }
-    const b = makeBill(ctx, title, { amount: total, currency: read.currency, rate: rate ?? undefined, date, paidWith, icCard, category: cat, split: { payers: { [payer]: total }, method: 'exact', shares }, tripId: trip.id, groupId: trip.data.groupId, notes, receipt: photo && kept ? { uri: kept, name: title, mime: photo.mimeType ?? (kept.endsWith('.png') ? 'image/png' : 'image/jpeg') } : undefined });
+    const b = makeBill(ctx, title, { amount: total, currency: read.currency, rate: rate ?? undefined, date, paidWith, icCard, category: cat, split: { payers: payer === OWN ? shares : payer === SEVERAL ? payersOf(parties, paid) : { [payer]: total }, method: 'exact', shares }, tripId: trip.id, groupId: trip.data.groupId, notes, receipt: photo && kept ? { uri: kept, name: title, mime: photo.mimeType ?? (kept.endsWith('.png') ? 'image/png' : 'image/jpeg') } : undefined });
     if (kept) dropReceipt(ctx, kept);
     const check = icCard && printed != null && keep ? checkIc(ctx, trip, printed, Date.now(), icCard) : null;
     if (check) undos.push(check.undo);
     toast.show({ message: `${Object.keys(shares).length} shares saved to Settle up${check && check.gap > 0.5 ? ` · ${money(check.gap, read.currency)} on the card not logged` : ''}${swQueued(ctx, b.id)}`, icon: 'check', undo: () => { ctx.records.delete(b.id, 'user'); undos.reverse().forEach((u) => u()); } });
     close();
   };
-  const toggle = (r: Row) => setOpen((x) => (x === r ? null : r));
   const printedDay = read?.date && dayOk(read.date) ? read.date : null;
   const dayWords = (d: string) => (d === today() ? 'Today' : dayMonth(d)) + (d === printedDay && d !== today() ? ', as printed' : '');
-  const card = cards.find((c) => c.id === ic);
-  const withWords = !paidWith ? 'Not set' : mine ? (card ? icLabel(card) : 'Which IC card?') : PAID_WITH.find((o) => o.value === paidWith)?.label ?? 'Not set';
   if (!read) {
     return (
       <SheetFrame trip={trip} title="Scan a receipt" onClose={close}>
@@ -219,28 +215,31 @@ export function ReceiptScreen({ ctx, params }: { ctx: LifeOSContext; params: Rec
 
       <TextInput value={name} onChangeText={setName} placeholder="What was it?" placeholderTextColor={HINT} accessibilityLabel="Name of this receipt" style={{ height: 50, paddingHorizontal: 18, color: C.white, fontSize: 16, fontFamily: F.m, backgroundColor: C.raised, borderRadius: 16 }} />
 
-      <View>
-        <FormRow label="Category" value={catName(cat)} open={open === 'cat'} onToggle={() => toggle('cat')}>
-          <CategoryChips value={cat} flights={suggested === 'flights'} onPick={(c) => { setCat(c); setOpen(null); }} />
-        </FormRow>
-        {parties.length > 1 ? (
-          <FormRow label="Paid by" value={n(payer)} open={open === 'payer'} onToggle={() => toggle('payer')}>
-            <Chips><PayerChips parties={parties} names={names} value={payer} onPick={(p) => { setPayer(p); setOpen(null); }} /></Chips>
-          </FormRow>
-        ) : null}
-        <FormRow label="Date" value={dayWords(date)} open={open === 'day'} onToggle={() => toggle('day')}>
-          <DayChips days={[...new Set([...(printedDay ? [printedDay] : []), today()])]} value={date} label={dayWords} onPick={(d) => { setDate(d); setOpen(null); }} />
-        </FormRow>
-        <FormRow label="Paid with" value={withWords} open={open === 'with'} onToggle={() => toggle('with')}>
-          <PaidWithRow value={paidWith} card={ic} cards={payer === 'me' ? cards : []} onPick={(w, c) => { setPaidWith(w); setIc(c ?? null); setKeepBalance(null); setError(null); }} />
-        </FormRow>
+      {parties.length > 1 ? (
+        <View style={{ gap: 6 }}>
+          <PaidBy parties={parties} names={names} value={payer} onPick={(p) => { setPayer(p); setError(null); }} paid={paid} onPaid={(p, v) => { setPaid((x) => ({ ...x, [p]: v })); setError(null); }} total={total} cur={read.currency} />
+          {payer === OWN ? <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: F.s }}>Each paid for what they had. Nobody owes anyone.</Text> : null}
+        </View>
+      ) : null}
+
+      <Part label="Paid with">
+        <PaidWithRow value={paidWith} card={ic} cards={iPay ? cards : []} onPick={(w, c) => { setPaidWith(w); setIc(c ?? null); setKeepBalance(null); setError(null); }} />
+        {mine && !ic ? <Text style={{ color: C.white, fontSize: 13, lineHeight: 18, fontFamily: F.s }}>Paid with an IC card. Tap which one.</Text> : null}
         {mine && ic && printed != null ? (
-          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: keep }} onPress={() => setKeepBalance(!keep)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 54, borderTopWidth: 1, borderTopColor: C.line }}>
-            <Text style={{ flex: 1, color: C.mid, fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`Set the card’s balance to ${money(printed, read.currency)}`}</Text>
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: keep }} onPress={() => setKeepBalance(!keep)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40 }}>
             <View style={{ justifyContent: 'center', alignItems: 'center', width: 24, height: 24, backgroundColor: keep ? C.lime : 'transparent', borderWidth: keep ? 0 : 1.5, borderColor: HINT, borderRadius: 12 }}>{keep ? <Ic n="check" size={14} color={C.ink} /> : null}</View>
+            <Text style={{ flex: 1, color: C.white, fontSize: 14, lineHeight: 19, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{`Set the card’s balance to ${money(printed, read.currency)}, as printed`}</Text>
           </Pressable>
         ) : null}
-      </View>
+      </Part>
+
+      <Part label="Category">
+        <CategoryChips value={cat} flights={suggested === 'flights'} onPick={setCat} />
+      </Part>
+
+      <Part label="Date">
+        <DayChips days={[...new Set([...(printedDay ? [printedDay] : []), today()])]} value={date} label={dayWords} onPick={setDate} />
+      </Part>
 
       <View style={{ gap: 2, paddingTop: 8 }}>
         <Text style={{ color: C.white, fontSize: 17, lineHeight: 22, fontFamily: F.s }}>{parties.length > 1 ? 'Who had what' : 'What was on it'}</Text>
