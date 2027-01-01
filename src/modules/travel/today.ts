@@ -2,7 +2,7 @@ import type { ObjectRecord } from '@core/domain/types';
 import type { LifeOSContext } from '@core/registry/context';
 import type { Party } from '@core/money/split';
 import type { StopData, TripData } from './types';
-import { DAY, isoOf } from './trips';
+import { DAY, isoOf, linkedTo } from './trips';
 import { nightsOf, stopMark, stopsOf, stopSpan, type Night, type NightKind } from './stops';
 import { dayView, moneyOf, statusOf, stepsOf, tripStays, type TravelEvent } from './booked';
 import { happeningOn, thingStatus } from './outings';
@@ -272,6 +272,43 @@ export function dayAgenda(os: LifeOSContext, trip: ObjectRecord<TripData>, day: 
 /** The checklist items to do today: due since the trip began and still open, and those due today already ticked. What was due before you left is Prep's. */
 export function dueOnTrip(items: ObjectRecord<TaskLike>[], start: string, today: string): ObjectRecord<TaskLike>[] {
   return items.filter((t) => !!t.data.dueDate && t.data.dueDate >= start && t.data.dueDate <= today && (!isDone(t) || t.data.dueDate === today));
+}
+
+/** What you need to do a thing in the day: where to go, its ticket, or the page to book it. */
+export interface Handy {
+  /** What to ask a map for, or null when the words name no place. */
+  place: string | null;
+  /** Its own link on a map, when it has one. */
+  mapUrl: string | null;
+  ticket: { uri: string; mime: string } | null;
+  /** A page to book it, while it isn't booked. */
+  book: string | null;
+}
+
+export function handyFor(os: LifeOSContext, x: Pick<AgendaItem, 'kind' | 'ref' | 'title' | 'time'>, here: string | null, there: string | null): Handy {
+  const r = x.ref ? os.records.get<TravelEvent & { booked?: boolean; link?: string }>(x.ref) : null;
+  const paper = r && os.registry.objects.has('document') ? linkedTo<{ file?: { uri?: string; mime?: string } }>(os, r.id, 'document').find((d) => !d.archived && d.data.file?.uri)?.data.file : undefined;
+  const near = (q: string, town: string | null) => (town && !q.toLowerCase().includes(town.toLowerCase()) ? `${q}, ${town}` : q);
+  let place: string | null = null;
+  if (x.kind === 'check-in' && r) place = near(stayName(r), there);
+  // An errand ("Buy a ticket") is not somewhere to go.
+  else if (x.kind === 'thing' && /^(buy|call|pay|book|pack|meet|ask|send|get|pick up|collect|return|check|charge|download|print|email|message|withdraw|top up|find|try)\b/i.test(x.title)) place = null;
+  else if (x.kind === 'thing') place = near(x.title.replace(/\s*\([^)]*\)/g, '').trim(), there);
+  else if (x.kind === 'flight') place = r?.data.location?.split(/\s*(?:→|->)\s*/)[0]?.trim() || null;
+  else if (x.kind === 'step' && r) {
+    const walk = /\b(?:walk|taxi)\b[^,]*?\bto\s+(?:the\s+)?([^,(|]+)/i.exec(x.title)?.[1]?.trim();
+    const leg = legsOf(r).find((l) => x.title.includes('→') && l.time === x.time);
+    if (walk) place = /^(guest ?house|hotel|inn|stay|ryokan|hostel|apartment)$/i.test(walk) ? null : near(walk, there);
+    else if (leg?.from) place = /\b(station|terminal|stop|airport)\b/i.test(leg.from) ? leg.from : `${leg.from} ${leg.mode === 'bus' ? 'bus stop' : 'station'}`;
+    else if (!leg && here && /\b(line|train|express|railway|jr)\b/i.test(x.title)) place = `${here} station`;
+  }
+  const booked = r ? r.data.booked || r.data.plan === 'booked' || !!paper : true;
+  return {
+    place,
+    mapUrl: x.kind === 'check-in' ? r?.data.mapUrl ?? null : null,
+    ticket: paper?.uri ? { uri: paper.uri, mime: paper.mime ?? 'application/octet-stream' } : null,
+    book: !booked && (x.kind === 'thing' || x.title.includes('→')) ? r?.data.book?.[0]?.url ?? null : null,
+  };
 }
 
 /* ------------------------------------------------------------------ */

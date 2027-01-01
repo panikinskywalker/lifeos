@@ -499,7 +499,7 @@ function Budget({ trip, ctx, names }: { trip: ObjectRecord<TripData>; ctx: LifeO
 }
 
 /** Log a spend, and the receipt button beside it. */
-export function LogRow({ tripId }: { tripId: string }) {
+function LogRow({ tripId }: { tripId: string }) {
   const waiting = useLive((os) => waitingReceipts(os, tripId).length, [tripId]);
   const router = useRouter();
   return (

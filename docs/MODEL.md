@@ -939,10 +939,11 @@ for Overview, Money and Recap):
 card is there to act on. *Before the trip*: the hero with the countdown, your ticket, **Before you fly** (one
 list: critical notes, seats opening, checklist items due, free cancellation ending; ticked in place), **The
 route** (each stop once, with its dates, stay, usual weather and event) and money (left in your budget, who
-owes whom). *While away* (rebuilt 1 Jan, Rutvij: "I am only using it for Money"), money comes first: what is
-**left for today**, **Log a spend** and the receipt button, **who owes whom** (yours, tapped to record the
-payback), the **latest spends** (who paid, the whole, your part). One row, "Today in <town>", says what is
-next and opens the rest: leave by, your day, tonight, tomorrow. Gone: the cash battery, the small-spends
+owes whom). *While away* (rebuilt 1 Jan, Rutvij: nothing but Money was worth opening), each part does what
+you would open another app for: **Next** (what is on or next, how long until it, Directions, its ticket or the
+page to book it; with nothing left, the way back to your stay), **Money** (left for today, Log a spend, the
+receipt button, who owes whom), **Your day** (each line with directions; type to add to today; what is due to
+tick), **Find near you** (food, an ATM, toilets... on the map), **Tonight** and Tomorrow. Gone: the cash battery, the small-spends
 slider, the second cash and IC card (it is on Budget), the four tiles, the ready-to-fly gauge, the seats
 board, the temperature curve, the bring-and-pack chips. This replaces what is
 said of the Overview and Today below and on the `JP-Overview`, `JP-Today` and `JP-TodayPM` artboards.

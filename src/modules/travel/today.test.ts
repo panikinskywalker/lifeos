@@ -11,7 +11,7 @@ import { placesModule } from '../places';
 import { healthModule } from '../health';
 import { assetsModule } from '../assets';
 import {
-  bringAndPack, cashNeed, departOf, hm, changeWallet, dayAgenda, dayTrack, dueOnTrip, halfOfDay, hourlyNormals, importTripApp, keepOf, lastConnection, leaveBy, legsOf, movesOf, nextLeg, nightsOf, packedClothes, PACKED_FOR, setKeep, settledOf,
+  bringAndPack, cashNeed, departOf, hm, changeWallet, dayAgenda, dayTrack, dueOnTrip, handyFor, halfOfDay, hourlyNormals, importTripApp, keepOf, lastConnection, leaveBy, legsOf, movesOf, nextLeg, nightsOf, packedClothes, PACKED_FOR, setKeep, settledOf,
   spentByStop, stampsOf, stampToday, stopNormals, sunTimes, tempAt, toTheWash, travelModule, tripJourneys, tripLedger, tripSteps, walletOf, stopsOf, TRIP_APP_FORMAT, type TripAppSnapshot, type TripData,
 } from '.';
 
@@ -117,6 +117,22 @@ describe('the day', () => {
     expect(a.items[4]!.sub).toBe('pay ¥18,000 in cash at the desk');
     expect(a.items[6]!.sub).toBe('we leave at 10:45 tomorrow');
     expect(a.done).toHaveLength(2);
+  });
+});
+
+describe('doing a line of the day', () => {
+  it('names where to go: a station to board at, the walk’s end, a thing by its name, a stay by its name; null when the words name no place', () => {
+    const rec = (object: string, title: string, data: object) => os.records.create({ object, title, data } as never).id;
+    const j = rec('event', 'Lake → Castle', { kind: 'journey', startAt: new Date('2026-12-20T09:40:00').getTime(), book: [{ label: 'Seats', url: 'https://example.com/seats' }], steps: '09:40 Lakeside line to Otsuki | local\n10:50 Limited express Azusa Otsuki → Matsumoto\n13:10 Matsumoto Station, walk 15 min to the guesthouse' });
+    const at = (title: string, time: string) => handyFor(os, { kind: 'step', ref: j, title, time }, 'Kawaguchiko', 'Matsumoto');
+    expect(at('Lakeside line to Otsuki', '09:40').place).toBe('Kawaguchiko station');
+    expect(at('Limited express Azusa Otsuki → Matsumoto', '10:50')).toMatchObject({ place: 'Otsuki station', book: 'https://example.com/seats', ticket: null });
+    expect(at('Matsumoto Station, walk 15 min to the guesthouse', '13:10').place).toBeNull();
+    const s1 = rec('event', 'Stay · Inn A', { kind: 'stay', startAt: 1, mapUrl: 'https://maps.example.com/inn' });
+    expect(handyFor(os, { kind: 'check-in', ref: s1, title: 'Check in at Inn A', time: '15:00' }, null, 'Matsumoto')).toMatchObject({ place: 'Inn A, Matsumoto', mapUrl: 'https://maps.example.com/inn' });
+    expect(handyFor(os, { kind: 'thing', title: 'Buy a museum ticket', time: null }, null, 'Tokyo').place).toBeNull();
+    const t1 = rec('outing', 'Tower (timed entry)', { kind: 'see', book: [{ label: 'Tickets', url: 'https://example.com/tower' }] });
+    expect(handyFor(os, { kind: 'thing', ref: t1, title: 'Tower (timed entry)', time: null }, null, 'Tokyo')).toMatchObject({ place: 'Tower, Tokyo', book: 'https://example.com/tower' });
   });
 });
 
