@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { File } from 'expo-file-system';
 import { askWithPhoto } from '@core/brain';
+import type { BrainImage } from '@core/brain/model';
 import { PHOTO_MODEL } from '@core/ai/brainModel';
 import { photoForClaude } from '@ui/photo';
 import { useLive, useOS } from '@ui/hooks';
@@ -17,7 +18,7 @@ import { applySplit } from '@modules/finance/split';
 import { catColor } from './moneyColors';
 import { ExpenseSheet } from './ExpenseSheet';
 
-type Phase = { at: 'pick' } | { at: 'reading' } | { at: 'review'; p: QuickPayment; account: string | 'cash' | null } | { at: 'failed'; why: string };
+type Phase = { at: 'pick' } | { at: 'reading' } | { at: 'review'; p: QuickPayment; account: string | 'cash' | null } | { at: 'failed'; why: string; /** Reads the same photo again. */ retry?: () => void };
 
 const MAX_BASE64 = 6_900_000;
 const WHY: Record<string, string> = {
@@ -87,14 +88,18 @@ export function AddSheet({ visible, onClose, onUpload }: { visible: boolean; onC
       if (camera) dropFile(a.uri);
       return setPhase({ at: 'failed', why: 'That photo is too big to send. Try a closer one.' });
     }
+    await readPhoto(a.mimeType === 'image/png' || a.mimeType === 'image/webp' ? a.mimeType : 'image/jpeg', a.base64);
+    if (camera) dropFile(a.uri);
+  };
+  /** Read this photo; when that fails (no internet), Try again reads the same one. */
+  const readPhoto = async (mediaType: BrainImage['mediaType'], data: string) => {
+    const retry = () => void readPhoto(mediaType, data);
     setPhase({ at: 'reading' });
     const model = (await os.device?.brain?.model(PHOTO_MODEL)) ?? null;
-    const mediaType = a.mimeType === 'image/png' || a.mimeType === 'image/webp' ? a.mimeType : 'image/jpeg';
-    const res = await askWithPhoto(os, model, { ...billAsk(), image: { mediaType, data: a.base64 } });
-    if (camera) dropFile(a.uri);
-    if (!res.ok) return setPhase({ at: 'failed', why: `${WHY[res.note] ?? WHY.error!}${res.note === 'error' && res.error ? ` (${res.error.slice(0, 160)})` : ''}` });
+    const res = await askWithPhoto(os, model, { ...billAsk(), image: { mediaType, data } });
+    if (!res.ok) return setPhase({ at: 'failed', retry, why: res.error?.includes('network error') ? 'No internet, so the bill couldn’t be read. The photo is still here: tap Try again when you’re back online.' : `${WHY[res.note] ?? WHY.error!}${res.note === 'error' && res.error ? ` (${res.error.slice(0, 160)})` : ''}` });
     const p = readBill(os, res.answer);
-    if (!p) return setPhase({ at: 'failed', why: 'That doesn’t look like a bill. Try again, or type it.' });
+    if (!p) return setPhase({ at: 'failed', retry, why: 'That doesn’t look like a bill. Try again, or type it.' });
     setPhase({ at: 'review', p, account: accountFor(p) });
   };
   const save = () => {
@@ -163,9 +168,14 @@ export function AddSheet({ visible, onClose, onUpload }: { visible: boolean; onC
       {phase.at === 'failed' ? (
         <View style={{ gap: 14 }}>
           <Text style={{ fontSize: 15, lineHeight: 21 }}>{phase.why}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={() => setPhase({ at: 'pick' })} style={{ height: 48, borderRadius: 999, backgroundColor: t.c.bg.tileRaised, alignItems: 'center', justifyContent: 'center' }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={() => (phase.retry ? phase.retry() : setPhase({ at: 'pick' }))} style={{ height: 48, borderRadius: 999, backgroundColor: t.c.bg.tileRaised, alignItems: 'center', justifyContent: 'center' }}>
             <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: '700' }}>Try again</Text>
           </Pressable>
+          {phase.retry ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Use another photo or type it" onPress={() => setPhase({ at: 'pick' })} style={{ height: 48, alignItems: 'center', justifyContent: 'center' }}>
+              <Text color="secondary" style={{ fontSize: 15, lineHeight: 20, fontWeight: '600' }}>Use another photo or type it</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
 

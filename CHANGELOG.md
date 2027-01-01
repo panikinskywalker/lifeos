@@ -7,6 +7,58 @@ number: **v1** first, then v2, …; changes after v1 are 1.0.1, 1.0.2, …. Each
 version is a git tag and the app's version in `app.json`.
 Turf web has its own numbers and notes (`~/Projects/turf-web/CHANGELOG.md`).
 
+## v0.0.208 · 27 Dec 2026
+
+**Every option is back on screen when you add a spend.** v0.0.206 hid them behind closed lines. Who paid, several people, each their own, every way to split, category, paid with, date, note and photo are all there again without opening anything. The phone's own keyboard and the Save button at the bottom stay.
+
+**Several people can pay a receipt.** A scanned receipt now has Several people, with what each paid and what's left, and Each their own, where everyone paid for what they had.
+
+## v0.0.207 · 27 Dec 2026
+
+**Trips can be edited and deleted.** Tap the trip's name at the top for Edit, Archive and Delete. Archive and Delete have Undo, and a deleted trip's spends and bookings stay.
+
+**Organisations have a home.** Places lists them under your places, and its + adds a place or an organisation.
+
+**Spaces are yours to change.** Edit on Home adds, renames, reorders or deletes them. What's in a deleted space moves to one you pick, with Undo. You can also make a new space while adding a thing or an asset. A renamed Fridge still gets the milk.
+
+**Turf.** A match can be deleted from its edit page: it asks first, goes for everyone on Turf web, can't be undone, and is refused while anyone has paid towards it. Add a player can start from someone in People. A player with no matches can be removed. New match offers to add a venue or player when there are none.
+
+**An asset's date can be cleared.** Tap the × on it.
+
+## v0.0.206 · 27 Dec 2026
+
+**Adding a spend is a normal form.** Type the amount and what it was, then Save. Category, who paid, the split, the date, how it was paid, and a note or photo are one line each, already filled in; tap a line to change it. The amount uses your phone's own keyboard, and Save stays at the bottom. Every way of splitting is still there, under Split, with what's left as you type.
+
+**Scan a receipt starts from the same place.** Log a spend has a button for it. Once it's read you see the total, the shop and the same lines filled in from the receipt, then who had what. If everyone shared it, just save.
+
+## v0.0.205 · 27 Dec 2026
+
+**Log a spend is near the top.** On the trip's Budget page it sat at the very bottom. Now it's right under what's left today, with the receipt button beside it.
+
+**Settle up is easier to scan.** Sorting, people, categories and the colour key are behind one Filter button, which says what's on, with Clear beside it. All the same choices are there. What was paid back and the bookings not split yet are no longer cut off.
+
+**Today says it plainly.** "You can spend ₹8,112 a day for 12 days and stay under ₹2.5L", with the working behind a tap.
+
+**One word for each thing.** On a trip, what you pay is a spend and what settles it is a payback. The buttons that open the list all say All spends. If a receipt can't be read, the reason comes right under the photo. Small grey text on the Money pages is brighter.
+
+## v0.0.204 · 27 Dec 2026
+
+**Money is fast again.** To work out a trip's money, LifeOS read each booking and spend from the phone's storage one at a time, over and over: about 1,400 reads each time Budget refreshed. Now it's 3. Screens and trip tabs you aren't looking at no longer work everything out again on every change; they catch up when you open them. With no internet, the Splitwise retry each minute no longer refreshes every screen.
+
+**A receipt that couldn't be read stays.** With no internet, or if reading fails, the photo stays on the page with Try again. It's kept on the phone even if you leave or close the app, and the Receipt button on the trip's Money page shows how many are waiting. Try again now also reads the same photo in Money's +, Upload a statement and Snap the fridge.
+
+## v0.0.203 · 24 Dec 2026
+
+**A payback that's already on Splitwise says so.** One was shown as waiting though it was there, because LifeOS kept trying to set a category on it. Paybacks have none, so it leaves them alone. The last date under Cost by day is no longer cut off.
+
+## v0.0.202 · 24 Dec 2026
+
+**Cost by day shows both lines.** What you planned is the dashed lilac line and what you spent is the lime one, on one graph. The day you pick shows both amounts and how far over or under the plan it was. The two tabs are gone. Days gone keep their plan, so you can compare them. The calendar under it is lime for days gone and lilac for days ahead.
+
+**See what's on Splitwise.** Each trip spend has a tick once it's on Splitwise. If it isn't, it says why: waiting, refused, or someone in it isn't on Splitwise. Settle up counts them and has Send now. With no internet, the saved message says the spend goes when you're back online, and a message tells you once it has gone.
+
+**Never sent twice on a bad signal.** If the internet drops just as a trip spend is being sent, the next try looks for it on Splitwise first.
+
 ## v0.0.201 · 24 Dec 2026
 
 **A receipt fills in how you paid.** Split a receipt now reads the payment line: cash, card or IC card, and the day printed on it. For an IC card it also reads the last 4 digits and what the card had left, and sets that card's balance to it. If you used the card on a later day, it leaves the balance alone unless you tick it.

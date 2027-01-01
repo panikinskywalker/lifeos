@@ -16,6 +16,7 @@ import { gradients } from '@ui/theme/tokens';
 import { ActionSheet, Icon, IconButton, PickerSheet, ScreenHeader, Segmented, Text, useToast } from '@ui/kit';
 import { CyclesSection, MeterSheet } from '@ui/components/cycles';
 import { assetType, categoryLabel, CLOTHES_STATES, clothesStateOf, FUELS, setClothesState, type AssetData, type ClothesState } from '@modules/assets';
+import { addSpace } from '@modules/inventory';
 import { KIND_OPTIONS, type DocumentData } from '@modules/documents';
 import { Action, Bar, BigCard, CapsHead, Caps, categoryIcon, compact, Disc, doneWord, dueLine, Group, Hairline, isInsurance, isService, isWarranty, kmText, LetterBadge, needsLook, Pill, TagChip, useCycleActions, useDash, type Due } from './parts';
 
@@ -260,6 +261,10 @@ function Details({ entity, pickSpace }: { entity: ObjectRecord<AssetData>; pickS
         items={r.spaces.map((s) => ({ id: s.id, title: s.title, icon: 'home' }))}
         onSelect={(id) => {
           os.records.update<AssetData>(entity.id, { data: { ...entity.data, spaceId: id } }, 'user');
+          setPicking(false);
+        }}
+        onCreate={(q) => {
+          os.records.update<AssetData>(entity.id, { data: { ...entity.data, spaceId: addSpace(os, q).id } }, 'user');
           setPicking(false);
         }}
       />

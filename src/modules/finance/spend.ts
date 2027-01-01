@@ -1,3 +1,4 @@
+import { byText } from '@core/format';
 import type { LifeOSContext } from '@core/registry/context';
 import type { ObjectRecord } from '@core/domain/types';
 import type { TransactionData } from './types';
@@ -76,8 +77,10 @@ export interface SpendResult {
  * to what Money home says.
  */
 export function tripSpendRows(os: LifeOSContext, from: string, to: string): Array<ObjectRecord<TransactionData>> {
-  return tripShares(os, from, to).flatMap((t) => {
-    const b = os.records.get(t.id);
+  const shares = tripShares(os, from, to);
+  const bills = new Map(os.records.getMany([...new Set(shares.map((t) => t.id))]).map((b) => [b.id, b]));
+  return shares.flatMap((t) => {
+    const b = bills.get(t.id);
     return b ? [{ ...b, data: { kind: 'expense', amount: t.amount, category: t.category, date: t.date, ...billTags(b.data as BillTags) } as TransactionData }] : [];
   });
 }
@@ -136,7 +139,7 @@ export function spendQuery(os: LifeOSContext, q: SpendQuery, now = new Date()): 
   let items = q.categories?.length ? cur.filter((e) => q.categories!.includes(e.data.category ?? 'other')) : cur;
   const sort = q.sort ?? 'newest';
   items = [...items].sort((a, b) =>
-    sort === 'largest' ? b.data.amount - a.data.amount : sort === 'smallest' ? a.data.amount - b.data.amount : sort === 'oldest' ? a.data.date.localeCompare(b.data.date) || a.createdAt - b.createdAt : b.data.date.localeCompare(a.data.date) || b.createdAt - a.createdAt,
+    sort === 'largest' ? b.data.amount - a.data.amount : sort === 'smallest' ? a.data.amount - b.data.amount : sort === 'oldest' ? byText(a.data.date, b.data.date) || a.createdAt - b.createdAt : byText(b.data.date, a.data.date) || b.createdAt - a.createdAt,
   );
   const sum = (xs: Array<ObjectRecord<TransactionData>>) => xs.reduce((s, e) => s + valueOf(e.data, q.kind), 0);
   const total = sum(items);

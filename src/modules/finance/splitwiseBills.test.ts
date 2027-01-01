@@ -6,7 +6,7 @@ import type { LifeOSContext } from '@core/registry/context';
 import { bus } from '@core/events/bus';
 import { crmModule } from '../crm';
 import { billBalanceWith, financeModule, makeBill, makePayment, type BillData } from '.';
-import { billSig, linkPerson, setSwConfig, SplitwiseError, swConfig, syncSplitwise, type SplitwiseClient, type SwExpense } from './splitwise';
+import { billSig, linkPerson, setSwConfig, SplitwiseError, swConfig, swNewsLine, swQueued, swStates, syncSplitwise, type SplitwiseClient, type SwExpense } from './splitwise';
 import type { DebtData } from './split';
 
 /**
@@ -155,6 +155,57 @@ describe('a trip’s Bills, kept in step with a Splitwise group', () => {
     expect(await run()).toMatchObject({ billsSent: 1 });
     expect(sw.made.map((p) => p.description).sort()).toEqual(['Ramen', 'Taxi']);
     expect(swConfig(os).offline).toBe(false);
+  });
+
+  it('each spend says where it stands with Splitwise, and what went is told once (24 Dec)', async () => {
+    const spend = (title: string, who: string[] = [ana], amount = 1200) => makeBill(os, title, { amount, currency: 'JPY', date: '2026-12-20', split: { payers: { me: amount }, method: 'equal', shares: Object.fromEntries(['me', ...who].map((p) => [p, 1])) }, groupId: group });
+    const at = () => Object.fromEntries(os.records.query<BillData>('bill', {}, { limit: 50 }).map((b) => [b.title, swStates(os, [b])[b.id]?.k]));
+    await run();
+    const zoe = os.records.create({ object: 'person', title: 'Zoe', data: {} }, 'user').id;
+    const ramen = spend('Ramen');
+    const taxi = spend('Taxi', [ana], 800);
+    spend('Museum', [zoe]);
+    spend('Bad', [ana], 90);
+    sw.refuse.add('Bad');
+    expect(at()).toEqual({ Ramen: 'waiting', Taxi: 'waiting', Museum: 'held', Bad: 'waiting' });
+    expect(swQueued(os, ramen.id)).toBe('');
+    sw.downAfter = 0;
+    await expect(run()).rejects.toMatchObject({ offline: true });
+    expect(at()).toMatchObject({ Ramen: 'waiting', Taxi: 'waiting' });
+    expect(swQueued(os, ramen.id)).toContain('back online');
+    expect(swConfig(os).news ?? []).toEqual([]);
+    sw.downAfter = Infinity;
+    await run();
+    expect(at()).toEqual({ Ramen: 'sent', Taxi: 'sent', Museum: 'held', Bad: 'refused' });
+    expect([...swConfig(os).news!].sort()).toEqual(['Ramen', 'Taxi']);
+    expect(swNewsLine(['Ramen'])).toBe('Ramen is on Splitwise now');
+    // Changed here: it waits again.
+    os.records.update<BillData>(taxi.id, { data: { amount: 900 } }, 'user');
+    expect(at()).toMatchObject({ Taxi: 'waiting' });
+  });
+
+  it('a payback already there has no category to set: it is sent, and left alone', async () => {
+    const p = makePayment(os, ana, 'me', 500, { date: '2026-11-12', groupId: group, name: () => 'x' });
+    await run();
+    const bills = swConfig(os).bills!;
+    setSwConfig(os, { bills: { ...bills, [p.id]: { id: bills[p.id]!.id, sig: bills[p.id]!.sig } } });
+    expect(swStates(os, [p])[p.id]).toEqual({ k: 'sent' });
+    const before = sw.updated.length;
+    await run();
+    expect(sw.updated).toHaveLength(before);
+  });
+
+  it('the signal goes after Splitwise got it but before it said so: found there, not sent twice (24 Dec)', async () => {
+    await run();
+    const b = makeBill(os, 'Udon', { amount: 950, currency: 'JPY', date: '2026-12-20', split: { payers: { me: 950 }, method: 'equal', shares: { me: 1, [ana]: 1 } }, groupId: group });
+    const make = sw.createExpense.bind(sw);
+    sw.createExpense = async (p) => { await make(p); throw new SplitwiseError('You are offline', false, true); };
+    await expect(run()).rejects.toMatchObject({ offline: true });
+    sw.createExpense = make;
+    await run();
+    expect(sw.list.filter((e) => e.description === 'Udon' && !e.deleted_at)).toHaveLength(1);
+    expect(os.records.query('bill', {}, { limit: 50 }).filter((x) => x.title === 'Udon')).toHaveLength(1);
+    expect(swStates(os, [b])[b.id]).toEqual({ k: 'sent' });
   });
 
   it('the first sync matches what Splitwise already has instead of doubling it', async () => {

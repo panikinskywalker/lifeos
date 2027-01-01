@@ -6,7 +6,7 @@ import type { LifeOSContext } from '@core/registry/context';
 import { Icon, Sheet, Text, useToast } from '@ui/kit';
 import { useTheme } from '@ui/theme/ThemeProvider';
 import { fonts } from '@ui/theme/tokens';
-import { addFromLine, guessSpaceName, halfLeft, moveTo, parseStockLine, quantityWords, spaces, stillGood, stockState, undoAll, undoStock, useByWords, useOne, type SpaceData, type StockData, type StockUndo } from '@modules/inventory';
+import { addFromLine, defaultSpace, guessSpaceName, halfLeft, moveTo, parseStockLine, quantityWords, spaces, stillGood, stockState, undoAll, undoStock, useByWords, useOne, type SpaceData, type StockData, type StockUndo } from '@modules/inventory';
 import { PillButton, PillCloud, PlainPill, StateChip } from './parts';
 
 /**
@@ -119,7 +119,7 @@ export function AddSheet({ ctx, visible, onClose, spaceId }: { ctx: LifeOSContex
         {things.length ? (
           <PillCloud>
             {things.map((x, i) => (
-              <PlainPill key={i} title={[x.name, quantityWords(x.quantity)].filter(Boolean).join(' ')} sub={[x.size, `to ${here ?? guessSpaceName(x.name)}`].filter(Boolean).join(' · ')} />
+              <PlainPill key={i} title={[x.name, quantityWords(x.quantity)].filter(Boolean).join(' ')} sub={[x.size, `to ${here ?? defaultSpace(ctx, guessSpaceName(x.name))?.title ?? guessSpaceName(x.name)}`].filter(Boolean).join(' · ')} />
             ))}
           </PillCloud>
         ) : null}

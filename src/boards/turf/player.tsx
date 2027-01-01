@@ -5,12 +5,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Polygon, RadialGradient, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { format } from 'date-fns';
 import type { ObjectRecord } from '@core/domain/types';
-import { KIT_PRESETS, allAppearances, createPlayer, currentSeason, duesTexts, isUpcomingGame, markPaid, moreOf, owedOn, payPart, playerPositionCode, profileGames, profileOf, squadMax, startedSeasons, editPlayer, faceStats, isDone, mePersonId, playerInputOf, ratingPlayer, rupees, setAvailability, squadData, squadRatings, turfBase, turfDues, type AvailabilityInput, type GameData, type PlayerInput, type PlayerProfileData } from '@modules/games';
+import { KIT_PRESETS, allAppearances, createPlayer, currentSeason, duesTexts, isUpcomingGame, markPaid, moreOf, owedOn, payPart, playerPositionCode, profileGames, profileOf, squadMax, startedSeasons, editPlayer, hasMatches, removePlayer, allPlayers, faceStats, isDone, mePersonId, playerInputOf, ratingPlayer, rupees, setAvailability, squadData, squadRatings, turfBase, turfDues, type AvailabilityInput, type GameData, type PlayerInput, type PlayerProfileData } from '@modules/games';
 import { statsCardText } from '@modules/games';
+import { EntityPicker } from '@ui/components/fields';
 import { useLive, useOS } from '@ui/hooks';
 import { OnBlock, useTheme } from '@ui/theme/ThemeProvider';
 import { blocks, displayFont, fonts, monoFonts } from '@ui/theme/tokens';
-import { Button, ChipRow, DateField, EmptyState, FilterChip, Icon, IconButton, NumberField, Screen, Text, TextField, Toggle, useToast } from '@ui/kit';
+import { Button, ChipRow, DateField, EmptyState, FilterChip, Icon, IconButton, NumberField, Screen, Sheet, Text, TextField, Toggle, useToast } from '@ui/kit';
 import { usePull } from './useTurfSync';
 import { Face, SyncPill, useTurfPhoto } from './teams';
 import { SearchBox, found } from './search';
@@ -1174,6 +1175,7 @@ type EditPeriod = { status: Avail; startsAt: string; endsAt: string; note: strin
 export function TurfPlayerEdit({ params }: Props) {
   const t = useTheme();
   const os = useOS();
+  const router = useRouter();
   const back = useBack();
   const toast = useToast();
   const { pull } = usePull();
@@ -1195,6 +1197,29 @@ export function TurfPlayerEdit({ params }: Props) {
   const [weekly, setWeekly] = useState<AvailabilityInput['weekly']>(startAvail.weekly);
   const [periods, setPeriods] = useState<EditPeriod[]>(startAvail.periods);
   const [error, setError] = useState<string | null>(null);
+  const [person, setPerson] = useState<{ id: string; title: string } | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const inSquad = useLive((o) => allPlayers(o).map((p) => p.data.personId), []);
+  const played = useLive((o) => !!profile && hasMatches(o, profile.data.personId), [profile?.data.personId]);
+  const pickPerson = (pid: string) => {
+    const p = os.records.get<{ phone?: string; email?: string; upi?: string }>(pid);
+    setPicking(false);
+    if (!p) return;
+    setPerson({ id: p.id, title: p.title });
+    setV((x) => ({ ...x, name: p.title, phone: p.data.phone, email: p.data.email, upi: p.data.upi }));
+  };
+  const remove = () => {
+    setRemoving(false);
+    try {
+      removePlayer(os, id!);
+      toast.show({ message: `${v.name} removed · sending to Turf web`, icon: 'trash' });
+      void pull(true);
+      router.dismissTo('/board/turf/players' as never);
+    } catch (e) {
+      toast.show({ message: (e as Error).message, icon: 'info' });
+    }
+  };
   const set = <K extends keyof PlayerInput>(k: K, value: PlayerInput[K]) => setV((x) => ({ ...x, [k]: value }));
   const str = (k: keyof PlayerInput) => (typeof v[k] === 'string' ? (v[k] as string) : '');
   const list = (s: string | undefined) => (s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []);
@@ -1214,7 +1239,7 @@ export function TurfPlayerEdit({ params }: Props) {
         if (availChanged) setAvailability(os, id, avail);
         toast.show({ message: changed || availChanged ? `${v.name.trim()} saved · sending to Turf web` : 'Nothing changed', icon: 'check' });
       } else {
-        const made = createPlayer(os, v);
+        const made = createPlayer(os, v, person?.id);
         if (availChanged) setAvailability(os, made.profileId, avail);
         toast.show({ message: `${v.name.trim()} added · sending to Turf web`, icon: 'check' });
       }
@@ -1229,6 +1254,14 @@ export function TurfPlayerEdit({ params }: Props) {
 
   return (
     <Screen title={id ? 'Edit player' : 'Add player'} subtitle="Turf › Players" onBack={back} right={<><SyncPill /><BellButton /></>} contentStyle={{ gap: 14 }}>
+      {id ? null : person ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <FilterChip label={`${person.title}, from People`} icon="user" selected onPress={() => setPicking(true)} />
+          <FilterChip label="Someone new" icon="x" onPress={() => { setPerson(null); setV({ name: '' }); }} />
+        </View>
+      ) : (
+        <Button title="Pick from People" icon="people" variant="secondary" block onPress={() => setPicking(true)} />
+      )}
       <Field label="Name">
         <TextField value={v.name} onChange={(s) => set('name', s)} placeholder="As the squad calls them" autoCapitalize="words" error={error ?? undefined} />
       </Field>
@@ -1343,6 +1376,15 @@ export function TurfPlayerEdit({ params }: Props) {
       <Text variant="caption" color="tertiary">
         Saved here at once and sent to Turf web; it waits on this phone while you’re offline.
       </Text>
+      {!id ? null : played ? (
+        <Text variant="caption" color="tertiary">They have matches, so they can’t be removed: their stats would go too. If they’ve stopped playing, set When they play to Only in windows and auto-pick skips them.</Text>
+      ) : (
+        <Button title="Remove player" icon="trash" variant="secondary" block onPress={() => setRemoving(true)} />
+      )}
+      <Sheet visible={removing} onClose={() => setRemoving(false)} title={`Remove ${v.name}?`} footer={<Button title="Remove player" variant="destructive" block onPress={remove} />}>
+        <Text variant="body" color="secondary">They leave the squad here and on Turf web. They stay in People. This can’t be undone.</Text>
+      </Sheet>
+      <EntityPicker visible={picking} onClose={() => setPicking(false)} types={['person']} exclude={inSquad} title="Pick from People" onSelect={pickPerson} />
     </Screen>
   );
 }

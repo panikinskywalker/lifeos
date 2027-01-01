@@ -784,7 +784,7 @@ had), the rate and the ₹ value, what it did to each person's balance, and what
 it is linked to (your bank Transaction, the booking, the receipt photo, which
 opens in the phone's viewer). The same for a Bill made by the fold from an old split.
 
-**Split a receipt asks who paid** as a row of faces, you first (18 Dec).
+**Split a receipt asks who paid**, starting on you (18 Dec).
 
 **A trip day's spends, as a record** (18 Dec, Rutvij): under Cost by day on the
 Budget page, the chosen day's spends in ₹ value: the group's total, each
@@ -826,13 +826,20 @@ forms first, to test before Udhari and Money get the same):
 
 **Trip totals** (20 Dec, Rutvij): Settle up has the spending wheel (the
 kit's ring): the trip's spends by category, one person's share, or each
-person's share. Cost by day shows one category at a time (stays, on the road,
-food...), projected or spent.
+person's share. Cost by day draws the plan and what was
+spent as two lines on one graph (24 Dec, Rutvij), the plan for days gone too,
+one category at a time (stays, on the road, food...) or all.
 
 **Offline** (21 Dec, Rutvij): everything is saved on the phone first; what
 goes out waits for a signal. No internet is never a refusal: the Splitwise
 sync stops, keeps what it already sent, says offline in Udhari, and tries
-again every minute while the app is open and on every return to it. Dumps
+again every minute while the app is open and on every return to it. Each
+trip spend shows where it stands (24 Dec, Rutvij): on Splitwise, waiting,
+refused, or held because someone in it is not there; Settle up counts them,
+with Send now, and a message says once when spends have gone. A receipt photo
+that can't be read yet stays on the phone, by trip, with Try again (27 Dec,
+Rutvij); it is only sent when you press that. One the signal
+cut off mid-send is looked for on Splitwise before it is sent again. Dumps
 and questions wait the same way (filing retries; the outbox shows sending).
 
 **Categories and photos on Splitwise** (21 Dec, Rutvij): a spend's name sets
@@ -868,7 +875,20 @@ printed balance counts as a check, unless the card was used on a later day.
 
 **Settle up sorts and filters** (19 Dec): newest or oldest first, by day with
 each day's total, or biggest first; a person (what they paid or had a part in)
-or a category.
+or a category. They sit behind one Filter button that says what is on (27 Dec).
+
+**Words on a trip's Money** (27 Dec): what you pay is a **spend** (Log a spend,
+All spends), what settles it is a **payback**. Log a spend sits under Today.
+
+**Adding a spend is a plain form** (27 Dec, Rutvij: "simplify the UI and UX and
+make it like normalish"): the amount on the phone's own keyboard and what it
+was, then every choice on screen, none behind a tap (the same day: "no options
+to select multiple payers and all that we had previously"): paid by (one,
+several, each their own), split, category, paid with, date, note and photo
+(`src/boards/travel/jp/form.tsx`). Save stays at the bottom. A scanned receipt
+is the same form filled in from the photo, with the same payers, then who had
+what.
+This replaces the layouts drawn in JP-AddExpense and JP-Receipt.
 
 Derived, not Fields:
 - **Everyone's balance** in the Group: what they paid minus their share, over

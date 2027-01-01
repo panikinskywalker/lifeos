@@ -9,6 +9,7 @@ import {
   mePersonId,
   createMatch,
   editMatch,
+  deleteMatch,
   followGoals,
   matchDefaults,
   matchInputOf,
@@ -114,6 +115,7 @@ export function TurfMatchForm({ ctx, params }: Props) {
     const said = editing ? o.records.get<GameData>(editing)?.data.rsvps ?? {} : {};
     return { count, lastIds, lastDate: last?.data.date ?? null, regular, said };
   }, [editing]);
+  const [deleting, setDeleting] = useState(false);
   const [everyone, setEveryone] = useState(false);
   const set = (patch: Partial<MatchInput>) => setM((x) => ({ ...x, ...patch }));
 
@@ -166,10 +168,27 @@ export function TurfMatchForm({ ctx, params }: Props) {
     }
   };
 
+  const remove = () => {
+    setDeleting(false);
+    try {
+      deleteMatch(os, editing!);
+      toast.show({ message: 'Match deleted · sending to Turf web', icon: 'trash' });
+      void pull(true);
+      router.dismissTo('/board/turf/index' as never);
+    } catch (e) {
+      toast.show({ message: (e as Error).message, icon: 'info' });
+    }
+  };
+
   if (!venues.length || !squad.length) {
     return (
       <Screen title={editing ? 'Edit match' : 'New match'} subtitle="Turf" onBack={back}>
-        <EmptyState icon="target" line="Your venues and players come from Turf web: connect it first." />
+        <EmptyState
+          icon="target"
+          line={`Venues and players come from Turf web once it’s connected. Or add ${venues.length ? 'a player' : 'a venue'} here to start.`}
+          action={venues.length ? 'Add a player' : 'Add a venue'}
+          onAction={() => router.push((venues.length ? '/board/turf/player-edit' : '/board/turf/venue') as never)}
+        />
       </Screen>
     );
   }
@@ -449,6 +468,10 @@ export function TurfMatchForm({ ctx, params }: Props) {
       <Text variant="caption" color="tertiary">
         {editing ? 'Everyone kept keeps their team, stats and payments; shares are split again. Anyone taken off takes their money with them.' : 'Saved to Turf web when you tap Create; offline it waits in order.'}
       </Text>
+      {editing ? <Button title="Delete match" icon="trash" variant="secondary" block onPress={() => setDeleting(true)} /> : null}
+      <Sheet visible={deleting} onClose={() => setDeleting(false)} title="Delete this match?" footer={<Button title="Delete match" variant="destructive" block onPress={remove} />}>
+        <Text variant="body" color="secondary">It goes for everyone on Turf web, with its teams, stats and shares. This can’t be undone.</Text>
+      </Sheet>
     </Screen>
   );
 }

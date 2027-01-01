@@ -8,7 +8,7 @@ import { useLive } from '@ui/hooks';
 import { lookThrough, paidBackBy, spendRows, tripBalances, tripParties, type SpendRow, type TripData } from '@modules/travel';
 import { Anim } from './kit';
 import { C, TripHeader, TripScreen, tripRoutes, useShow } from './shell';
-import { Bleed, card, CardHead, CAT_COLOR, CAT_ICON, catLabel, dayMonth, F, Face, faceColor, Ic, Label, PillButton, Seg, today, useNames, useTrip, weekdayDay } from '../money';
+import { Bleed, card, CardHead, CAT_COLOR, CAT_ICON, catLabel, dayMonth, F, Face, faceColor, Ic, Label, PillButton, Seg, SwMark, today, useNames, useSw, useTrip, weekdayDay } from '../money';
 
 /**
  * Every spend on the trip, to look through (23 Dec, Rutvij: "I'm not
@@ -59,6 +59,7 @@ function Spends({ trip, params }: { ctx: LifeOSContext; trip: ObjectRecord<TripD
   const n = (p: Party) => names[p] ?? 'Someone';
   const whose = (p: Party) => (p === 'me' ? 'Your' : `${n(p)}’s`);
   const t0 = today();
+  const sw = useSw(trip.id);
   const r = lookThrough(d.rows, { who, by, cat, day });
   const cats = Object.entries(r.cats).sort((a, b) => b[1] - a[1]);
   const catSum = cats.reduce((a, [, v]) => a + v, 0) || 1;
@@ -152,7 +153,11 @@ function Spends({ trip, params }: { ctx: LifeOSContext; trip: ObjectRecord<TripD
                 </View>
                 <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
                   <Text numberOfLines={1} style={{ color: C.white, fontSize: 15, lineHeight: 20, fontFamily: F.s }}>{x.title}</Text>
-                  <Text numberOfLines={1} style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>{`${dayMonth(x.date)} · ${line(x)}`}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                    <Text numberOfLines={1} style={{ flexShrink: 1, color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>{`${dayMonth(x.date)} · ${line(x)}`}</Text>
+                    {sw.at[x.id]?.k === 'sent' ? <SwMark s={sw.at[x.id]} when={sw.when} /> : null}
+                  </View>
+                  {sw.at[x.id]?.k !== 'sent' ? <SwMark s={sw.at[x.id]} when={sw.when} /> : null}
                   {toPay > 0.5 && inr > 0.005 ? <Text numberOfLines={1} style={{ color: AMBER, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], fontFamily: F.s }}>{`${show(toPay)} still to pay`}</Text> : null}
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 1, flexShrink: 0 }}>
@@ -209,8 +214,8 @@ export function PeopleTable({ people, parties, faces, n, show, on, onPick, net, 
         {cell(show(all.share))}
         {cell(show(all.paid))}
       </View>
-      {net && backs.length ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 17, paddingBottom: 4, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`Already paid back: ${backs.map(([p, v]) => `${n(p)} ${show(v)}`).join(', ')}. That is counted in who owes, not in Paid.`}</Text> : null}
-      {all.share - all.paid > 1 ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>{`${show(all.share - all.paid)} of bookings don’t say who paid, so it is in nobody’s Paid.`}</Text> : null}
+      {net && backs.length ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 17, paddingBottom: 4, fontVariant: ['tabular-nums'], fontFamily: F.m }}>{`Paid back so far: ${backs.map(([p, v]) => `${n(p)} ${show(v)}`).join(', ')}. It counts towards who owes, not Paid.`}</Text> : null}
+      {all.share - all.paid > 1 ? <Text style={{ color: C.mid, fontSize: 12, lineHeight: 16, fontFamily: F.m }}>{`${show(all.share - all.paid)} paid on bookings has no payer yet, so it isn’t in anyone’s Paid. Open the booking to say who paid.`}</Text> : null}
     </View>
   );
 }

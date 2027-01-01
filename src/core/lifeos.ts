@@ -1,4 +1,5 @@
 import type { DatabaseAdapter } from './db/adapter';
+import { forgetOnWrite } from './db/keep';
 import { migrate } from './db/migrate';
 import { registry as defaultRegistry, Registry } from './registry/registry';
 import type { LifeOSContext } from './registry/context';
@@ -41,7 +42,7 @@ export interface LifeOSOptions {
  *   automation + scheduler → run module onStart hooks.
  */
 export async function createLifeOS(opts: LifeOSOptions): Promise<LifeOSContext> {
-  const { db } = opts;
+  const db = forgetOnWrite(opts.db);
   const registry = opts.registry ?? defaultRegistry;
   migrate(db);
 

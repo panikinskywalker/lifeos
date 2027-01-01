@@ -1,7 +1,7 @@
 import type { PhotoAsk } from '@core/brain/photo';
 import type { LifeOSContext } from '@core/registry/context';
 import type { StockData } from './types';
-import { buy, productKey, spaceNamed, stillGood, stockState, undoStock, useUp, type StockUndo } from './stock';
+import { buy, defaultSpace, productKey, stillGood, stockState, undoStock, useUp, type StockUndo } from './stock';
 import { dishAsk } from './brain';
 
 /**
@@ -41,7 +41,7 @@ const inFridge = (os: LifeOSContext, spaceId: string) =>
   os.records.query<StockData>('stock', { filter: { and: [{ field: 'data.spaceId', op: 'eq', value: spaceId }] } }, { limit: 2000 }).filter((s) => s.data.quantity > 0);
 
 /** The Fridge space, if Home has one. */
-export const fridgeSpace = (os: LifeOSContext) => spaceNamed(os, 'Fridge') ?? null;
+export const fridgeSpace = (os: LifeOSContext) => defaultSpace(os, 'Fridge') ?? null;
 
 /** What leaves with the photo: the Fridge's pills by name, the ones to use soon marked. Null without a Fridge. */
 export function fridgeQuestion(os: LifeOSContext, now = Date.now()): { spaceId: string; ask: Omit<PhotoAsk, 'image'> } | null {

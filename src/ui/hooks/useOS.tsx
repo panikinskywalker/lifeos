@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useReducer, useRef, useState, type DependencyList } from 'react';
+import { NavigationContext } from 'expo-router/react-navigation';
 import type { LifeOSContext } from '@core/registry/context';
 import { bus, type EventName } from '@core/events/bus';
 
@@ -50,12 +51,36 @@ export async function quietly<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** False inside a tab that is kept alive but not showing (a trip's other sections). */
+export const ShownContext = createContext(true);
+
+/**
+ * The data version, refreshed while the screen is showing. A screen under
+ * another one, or a hidden tab, waits and reads once when it is back in front:
+ * otherwise every change worked out every screen opened so far.
+ */
 export function useDataVersion(): number {
   const [, force] = useReducer((x: number) => x + 1, 0);
+  const shown = useContext(ShownContext);
+  const nav = useContext(NavigationContext);
+  const seen = useRef(version);
+  seen.current = version;
   useEffect(() => {
-    listeners.add(force);
-    return () => void listeners.delete(force);
-  }, []);
+    if (!shown) return;
+    const catchUp = () => {
+      if (seen.current !== version) force();
+    };
+    const onData = () => {
+      if (!nav || nav.isFocused()) catchUp();
+    };
+    onData();
+    listeners.add(onData);
+    const off = nav?.addListener('focus', catchUp);
+    return () => {
+      listeners.delete(onData);
+      off?.();
+    };
+  }, [shown, nav]);
   return version;
 }
 

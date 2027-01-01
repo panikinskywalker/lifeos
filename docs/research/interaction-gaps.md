@@ -2,6 +2,8 @@
 
 A heuristic walkthrough of every board, read from the code at v0.0.162 (716d5c4). For each Object: can you add one, edit every Field, pick a linked record, create the linked record there, and delete or archive with Undo? Nothing was run on the phone; every finding cites the code.
 
+**Fixed so far.** 1, 13 (Archive) in v0.0.165. 2, 3, 4, 5, 8, 9, 10 and Turf's part of 12 on 27 Dec 2026, with three differences: deleting a Turf match asks first and has no Undo, because Turf web deletes it for good, and is refused while the match holds money; a player who has matches can't be removed, because Turf web deletes their matches with them; documents' dates could already be cleared, only assets' couldn't.
+
 ## Overall impression
 
 Adding a thing is mostly fine: almost every board has a + or an empty state with an add action. What breaks is the second step. **A form can only point at things that already exist.** The shared link picker never offers "Add “…”", so a payee, a bank, a person on a debt, a city, a member or a space has to be made somewhere else first, and leaving the form loses what you typed. A few Objects also have no screen at all for editing or deleting them.

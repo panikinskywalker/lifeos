@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Animated, Platform, StyleSheet, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import type { LifeOSContext } from '@core/registry/context';
-import { useLive } from '@ui/hooks';
+import { ShownContext, useLive } from '@ui/hooks';
 import { tripPhase, type TripData } from '@modules/travel';
 import { BookingsScreen } from '../bookings';
 import { MoneyScreen } from '../money';
@@ -44,7 +44,7 @@ function Pane({ on, children }: { on: boolean; children: React.ReactNode }) {
   }, [on, v]);
   return (
     <Animated.View pointerEvents={on ? 'auto' : 'none'} style={[StyleSheet.absoluteFill, { opacity: v, display: on ? 'flex' : 'none' }]}>
-      {children}
+      <ShownContext.Provider value={on}>{children}</ShownContext.Provider>
     </Animated.View>
   );
 }

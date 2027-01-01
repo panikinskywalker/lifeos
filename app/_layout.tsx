@@ -21,6 +21,7 @@ import { bus } from '@core/events/bus';
 import { OSProvider } from '@ui/hooks/useOS';
 import { ToastProvider } from '@ui/kit';
 import { CategoryLearnPrompt } from '../src/screens/CategoryLearnPrompt';
+import { SplitwiseSent } from '../src/screens/SplitwiseSent';
 import { LockGate } from '../src/screens/LockGate';
 import { ThemeProvider, useTheme } from '@ui/theme/ThemeProvider';
 import { Loading, Text } from '@ui/components/primitives';
@@ -120,6 +121,7 @@ export default function RootLayout() {
                   <Navigator />
                 </LockGate>
                 <CategoryLearnPrompt />
+                <SplitwiseSent />
               </ToastProvider>
             </OSProvider>
           )}

@@ -95,7 +95,7 @@ Every board follows these, so a simple task never dead-ends. Why: the critique i
 |---|---|---|
 | **Pick or add** | A link Field's picker searches what exists and, for a typed name that isn't there, offers **Add “name”** (one row per Object it can link to: "As a new organisation", "As a new person"). Adding makes the record, picks it and keeps the form as typed. An Object that needs more than a name says so in a toast. | `EntityPicker` → `os.records.createNamed` (done); `PickerSheet onCreate` for lists that aren't records (categories, accounts) |
 | **Change, don't remove-then-pick** | Tapping a chosen link opens the picker on it. | `RelationField` chips |
-| **Every record can be edited and removed** | Edit and More (Archive, Delete) on every record page, full-screen ones (a trip, a Turf match) in their own header. | `RecordControls` |
+| **Every record can be edited and removed** | Edit and More (Archive, Delete) on every record page, full-screen ones too: a trip from its name in the header, a Turf match and player at the end of their edit form. | `RecordControls`, `TripHeader` |
 | **Undo on every reversible change** | Delete, Archive, mark paid, settle, remove: one Toast with Undo. A confirm dialog only for what can't be undone. | `Toast` with `UNDO_MS` |
 | **A date can be cleared** | Every date that isn't required has a clear (×), on the phone as on the web. | `DateField` |
 | **Empty means "add one"** | An empty list or board offers its add, with one line on where things come from. | `EmptyState` with its button |

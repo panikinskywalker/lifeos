@@ -286,7 +286,7 @@ export function SearchScreen({ ctx, params }: { ctx: LifeOSContext; params: Reco
         <View style={{ gap: 8 }}>
           <GroupLabel>ACTIONS</GroupLabel>
           <Card>
-            <Line1 icon="plus" color={C.lime} title="Add an expense" trailing={<Key k="E" />} onPress={() => router.push(tripRoutes.spend(trip.id))} />
+            <Line1 icon="plus" color={C.lime} title="Log a spend" trailing={<Key k="E" />} onPress={() => router.push(tripRoutes.spend(trip.id))} />
             <Line1 icon="plus" color={C.lime} title="Add a to-do" trailing={<Key k="T" />} onPress={() => router.push(mod('prep', { trip: trip.id, add: '1' }))} />
             <Line1 icon="star" color={C.lime} title="Add a thing to do" onPress={() => setAdding(true)} />
             <Line1 icon="calendar" color={C.lime} title="Add the trip to my calendar" sub=".ics" onPress={ics} />

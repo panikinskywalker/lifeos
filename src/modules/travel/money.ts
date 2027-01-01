@@ -1,8 +1,10 @@
+import { keepList } from '@core/db/keep';
+import { byText } from '@core/format';
 import type { ObjectRecord } from '@core/domain/types';
 import type { LifeOSContext } from '@core/registry/context';
 import { balancesOf, owedOf, type Balances, type Party, type SplitSpec } from '@core/money/split';
 import type { TripData } from './types';
-import { isoOf } from './trips';
+import { isoOf, linkedTo } from './trips';
 import { moneyOf, statusOf, tripJourneys, tripOthers, tripStays, tripTickets, type TravelEvent } from './booked';
 import { thingsOf, thingStatus } from './outings';
 import { nightsOf } from './stops';
@@ -209,10 +211,12 @@ export const billInrOf = (b: Pick<BillLike, 'amount' | 'currency' | 'inr' | 'rat
 
 export function tripBills(os: LifeOSContext, tripId: string): ObjectRecord<BillLike>[] {
   if (!os.registry.objects.has('bill')) return [];
-  return os.records
-    .query<BillLike>('bill', { filter: { and: [{ field: 'data.tripId', op: 'eq', value: tripId }] } }, { limit: 5000 })
-    .filter((b) => !b.archived)
-    .sort((a, b) => b.data.date.localeCompare(a.data.date) || a.title.localeCompare(b.title));
+  return keepList(os.db, `bills:${tripId}`, () =>
+    os.records
+      .query<BillLike>('bill', { filter: { and: [{ field: 'data.tripId', op: 'eq', value: tripId }] } }, { limit: 5000 })
+      .filter((b) => !b.archived)
+      .sort((a, b) => byText(b.data.date, a.data.date) || byText(a.title, b.title)),
+  );
 }
 
 const dayMs = (iso: string) => new Date(`${iso}T12:00:00`).getTime();
@@ -263,7 +267,8 @@ export function everydaySpent(os: LifeOSContext, trip: ObjectRecord<TripData>, d
 function faresAhead(os: LifeOSContext, trip: ObjectRecord<TripData>, bills: ObjectRecord<BillLike>[], parties: Party[]) {
   const used = new Set<string>();
   const spends = bills.filter((b) => b.data.kind === 'spend' && b.data.amount);
-  const forWho = (b: ObjectRecord<BillLike>) => Object.entries(owedOf(b.data.amount, b.data.split)).filter(([, v]) => v > 0.005).map(([p]) => p);
+  // Once per spend: every journey looks through all of them.
+  const forWho = new Map(spends.map((b) => [b.id, Object.entries(owedOf(b.data.amount, b.data.split)).filter(([, v]) => v > 0.005).map(([p]) => p)]));
   const open = tripJourneys(os, trip.id)
     .filter((j) => j.data.startAt)
     .sort((a, b) => a.data.startAt! - b.data.startAt!)
@@ -274,7 +279,7 @@ function faresAhead(os: LifeOSContext, trip: ObjectRecord<TripData>, bills: Obje
       let who = parties;
       for (const b of spends) {
         if (used.has(b.id) || !who.length) continue;
-        const on = forWho(b);
+        const on = forWho.get(b.id)!;
         const same = !b.data.eventId && b.data.category === 'transport' && on.every((p) => who.includes(p)) && Math.abs(billInrOf(b.data, trip) - each * on.length) < each * on.length * 0.03;
         if (b.data.eventId !== j.id && !same) continue;
         used.add(b.id);
@@ -629,9 +634,10 @@ export function spendRows(os: LifeOSContext, trip: ObjectRecord<TripData>, now =
       return { id: b.id, booking: false, title: b.title, date: b.data.date, cat: b.data.category ?? 'other', inr, toPay: inr * open, share, owe: times(share, open), paid: times(b.data.split.payers, f), days: spendDays(os, b), receipt: !!b.data.receipt };
     });
   const bookings = new Map<string, SpendRow>();
+  const events = new Map(linkedTo<TravelEvent>(os, trip.id, 'event').map((e) => [e.id, e]));
   for (const it of tripLedger(os, trip, now)) {
-    const e = it.level !== 'estimate' && it.ref ? os.records.get<TravelEvent>(it.ref) : null;
-    if (e?.object !== 'event') continue;
+    const e = it.level !== 'estimate' && it.ref ? events.get(it.ref) : null;
+    if (!e) continue;
     const nights = e.data.kind === 'stay' && e.data.startAt ? stayNights(e) : null;
     const date = e.data.startAt ? isoOf(e.data.startAt) : trip.data.startDate ?? isoOf(now);
     const row = bookings.get(e.id) ?? { id: e.id, booking: true, title: it.label, date, cat: it.cat, inr: 0, toPay: 0, share: {}, owe: {}, paid: {}, days: nights ? nights.map((d) => [d, 1 / nights.length] as [string, number]) : [[date, 1] as [string, number]], receipt: false };

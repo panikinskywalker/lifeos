@@ -1,3 +1,4 @@
+import { byText } from '@core/format';
 import type { ObjectRecord } from '@core/domain/types';
 import type { LifeOSContext } from '@core/registry/context';
 import type { StopData, TripData } from './types';
@@ -67,7 +68,7 @@ function events(os: LifeOSContext, tripId: string, kind: string): ObjectRecord<T
   if (!os.registry.objects.has('event')) return [];
   return linkedTo<TravelEvent>(os, tripId, 'event')
     .filter((e) => e.data.kind === kind && e.data.startAt)
-    .sort((a, b) => a.data.startAt! - b.data.startAt! || a.title.localeCompare(b.title));
+    .sort((a, b) => a.data.startAt! - b.data.startAt! || byText(a.title, b.title));
 }
 
 export interface Money {

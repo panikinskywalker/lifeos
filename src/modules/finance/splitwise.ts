@@ -100,6 +100,10 @@ export interface SwConfig {
   /** Each payment sent there, by its Splitwise id: the shares it paid (settled here), or the noted payment it was. Undone here, it goes there. */
   paidFor?: Record<string, string[]>;
   lastSync?: number;
+  /** What went to Splitwise and you have not been told yet, by name (24 Dec): said once, when the app is open. */
+  news?: string[];
+  /** The Bill whose sending the signal cut off: Splitwise may have it, so the next sync looks there before sending it again. */
+  unsure?: string;
 }
 
 const EMPTY: SwConfig = { people: {}, groups: {}, auto: true, friends: [], swGroups: [], balances: {}, pushed: {}, sent: [], ours: [] };
@@ -367,6 +371,9 @@ export const billSig = (b: ObjectRecord<BillData>) => JSON.stringify([b.title, b
 /** A Bill's category and photo: when only these change, the expense there is changed in place (21 Dec), not made again. */
 export const billLook = (b: ObjectRecord<BillData>) => JSON.stringify([b.data.kind === 'payment' ? null : (b.data.category ?? 'other'), b.data.receipt?.uri ?? null]);
 
+/** Whether a Bill's category or photo is to be set on its expense there: not on a friend's own entry, nor on a payback with no photo (it has neither). */
+const lookDue = (there: { part?: boolean; look?: string }, b: ObjectRecord<BillData>) => !there.part && !b.data.sourceKey?.startsWith('splitwise:') && there.look !== billLook(b) && (b.data.kind !== 'payment' || !!b.data.receipt || !!there.look);
+
 /** A Bill's people in Splitwise's shape (each one's paid and owed share, to the paisa), or null when someone in it is not linked. */
 export function billUsers(b: ObjectRecord<BillData>, meId: number, people: SwConfig['people']): Record<string, string> | null {
   const amount = r2(b.data.amount);
@@ -392,6 +399,51 @@ export function billUsers(b: ObjectRecord<BillData>, meId: number, people: SwCon
   });
   return out;
 }
+
+/** A Bill outside a mapped group goes between you when you are in it and everyone else in it was linked before it was made. */
+function betweenYou(c: SwConfig, b: ObjectRecord<BillData>): boolean {
+  const who = [...new Set([...Object.keys(b.data.split.payers), ...Object.keys(owedOf(b.data.amount, b.data.split))])];
+  const others = who.filter((p) => p !== 'me');
+  return c.auto && who.includes('me') && others.length > 0 && others.every((p) => c.people[p] && b.createdAt >= c.people[p]!.at);
+}
+
+/** Where a Bill stands with Splitwise: there as it is here, waiting to go, refused (with what Splitwise said), or held because someone in it is not on Splitwise. */
+export type SwState = { k: 'sent' } | { k: 'waiting' } | { k: 'held' } | { k: 'refused'; error: string };
+
+/** Each Bill's place with Splitwise (24 Dec, Rutvij), by the same rules the sync sends by; one that never goes there has none. */
+export function swStates(os: LifeOSContext, bills: Array<ObjectRecord<BillData>>): Record<string, SwState> {
+  const c = swConfig(os);
+  const out: Record<string, SwState> = {};
+  if (!c.me) return out;
+  for (const b of bills) {
+    const there = c.bills?.[b.id];
+    const mapped = !!(b.data.groupId && c.groups[b.data.groupId]);
+    const failed = c.failed?.[b.id];
+    if (there && (there.part || there.sig === billSig(b))) {
+      // Its category or photo changed since: those go too. A photo Splitwise refused does not hold the spend up.
+      const changed = mapped && lookDue(there, b) && !c.failed?.[`photo:${b.id}`];
+      out[b.id] = { k: changed ? 'waiting' : 'sent' };
+    } else if (failed?.sig === billSig(b)) out[b.id] = { k: 'refused', error: failed.error };
+    else if (mapped) out[b.id] = { k: billUsers(b, c.me.id, c.people) ? 'waiting' : 'held' };
+    else if (betweenYou(c, b)) out[b.id] = { k: 'waiting' };
+  }
+  return out;
+}
+
+/** When what is waiting goes. */
+export function swWhen(os: LifeOSContext): string {
+  const c = swConfig(os);
+  return c.signedOut ? 'once you sign in again in Udhari' : c.offline ? 'when you’re back online' : 'in a moment';
+}
+
+/** The end of a "saved" message with no signal: it is kept, and goes later. */
+export const swQueued = (os: LifeOSContext, billId: string): string => {
+  const b = os.records.get<BillData>(billId);
+  return b && swConfig(os).offline && swStates(os, [b])[billId]?.k === 'waiting' ? ` · goes to Splitwise ${swWhen(os)}` : '';
+};
+
+/** What went to Splitwise, in a line. */
+export const swNewsLine = (news: string[]) => (news.length === 1 ? `${news[0]} is on Splitwise now` : `${news.length} spends are on Splitwise now`);
 
 /** The first sync of a mapped group: a Bill and a Splitwise expense with the same kind, currency, amount (within 0.50) and a date within three days are the same. */
 export function sameExpense(b: ObjectRecord<BillData>, e: SwExpense): boolean {
@@ -674,9 +726,13 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
     let look = billLook(b);
     const p = { cost: money(r2(b.data.amount)), description: b.title.slice(0, 100), currency_code: (b.data.currency || 'INR').toUpperCase(), date: new Date(`${b.data.date}T12:00:00`).toISOString(), group_id: swGroup, payment: b.data.kind === 'payment', ...(await categoryOf(b)), ...receiptNote(b, c.me?.name), ...users };
     const photo = photoOf(b);
+    // The signal went while this one was being sent: if Splitwise got it after all, that is the one.
+    const there = c.unsure !== b.id ? undefined : (swGroup ? await sw.groupExpenses(swGroup) : await sw.looseExpenses(new Date(Date.parse(`${b.data.date}T00:00:00Z`) - 4 * 86_400_000).toISOString())).find((e) => !e.deleted_at && !tracked.has(e.id) && !ours.has(e.id) && e.description === p.description && sameExpense(b, e));
     try {
       // A photo Splitwise or the phone will not take (gone from the phone, too big) never holds the share up: it goes without, and says so.
-      id = photo
+      id = there
+        ? there.id
+        : photo
         ? await sw.createExpense(p, photo).catch((e: unknown) => {
             if (stops(e)) throw e;
             look = photoRefused(b, e);
@@ -684,6 +740,7 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
           })
         : await sw.createExpense(p);
     } catch (e) {
+      if (stops(e)) setSwConfig(os, { unsure: b.id });
       refused(e, failed, b.id, b.title, sig, now);
       result.billsFailed = (result.billsFailed ?? 0) + 1;
       return;
@@ -696,6 +753,7 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
     tracked.add(id);
     ours.add(id);
     result.billsSent!++;
+    result.news.push(b.title);
   };
   // Once: two syncs at once (before they waited for each other) each sent the same Bill; the untracked copy goes.
   let dupesCleaned = c.dupesCleaned;
@@ -747,7 +805,7 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
         if (prev && prev.part) continue;
         if (prev && prev.sig === sig) {
           // A Bill that came in from Splitwise is a friend's entry there: never touched.
-          if (prev.look !== billLook(b) && !b.data.sourceKey?.startsWith('splitwise:')) toTouch.push(b);
+          if (lookDue(prev, b)) toTouch.push(b);
           continue;
         }
         if (!prev && first) {
@@ -839,12 +897,11 @@ async function syncBills(os: LifeOSContext, sw: SplitwiseClient, c: SwConfig, me
     for (const b of billsOf(os)) {
       if ((b.data.groupId && c.groups[b.data.groupId]) || bills[b.id]?.sig === billSig(b)) continue;
       const who = new Set([...Object.keys(b.data.split.payers), ...Object.keys(owedOf(b.data.amount, b.data.split))]);
-      const others = [...who].filter((p) => p !== 'me');
       if (!who.has('me')) {
         delete failed[b.id];
         continue;
       }
-      if (others.length && others.every((p) => c.people[p] && b.createdAt >= c.people[p]!.at)) await send(b, 0);
+      if (betweenYou(c, b)) await send(b, 0);
     }
   }
   // A Bill deleted here goes there too.
@@ -871,6 +928,8 @@ export interface SyncResult {
   removed: number;
   paidThere: number;
   settledHere: number;
+  /** The names of what was sent, for the message that says so. */
+  news: string[];
   /** Bills (a mapped group's, or between you): sent, matched with what Splitwise had, brought in, and held back (someone in them not linked). */
   billsSent?: number;
   billsMatched?: number;
@@ -899,7 +958,7 @@ export function syncSplitwise(os: LifeOSContext, sw: SplitwiseClient, now = Date
 }
 
 async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Promise<SyncResult> {
-  const result: SyncResult = { pushed: 0, removed: 0, paidThere: 0, settledHere: 0 };
+  const result: SyncResult = { pushed: 0, removed: 0, paidThere: 0, settledHere: 0, news: [] };
   let c = swConfig(os);
   let keepSoFar: (() => void) | null = null;
   try {
@@ -952,6 +1011,7 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
         amounts[d.id] = d.data.amount;
         ours.add(id);
         result.pushed++;
+        result.news.push(d.data.reason || 'A share');
       }
     }
 
@@ -1105,12 +1165,15 @@ async function syncOnce(os: LifeOSContext, sw: SplitwiseClient, now: number): Pr
       }
     }
     const sentQueue = new Set(queued.map((q) => q.debtId).filter((id) => !keepQueued.has(id)));
-    setSwConfig(os, { pushed, amounts, sent: [...sent], ours: [...ours].slice(-2000), lastSync: now, ...billState, failed, paidFor, toSend: (swConfig(os).toSend ?? []).filter((q) => !sentQueue.has(q.debtId)) });
+    setSwConfig(os, { pushed, amounts, sent: [...sent], ours: [...ours].slice(-2000), lastSync: now, unsure: undefined, ...billState, failed, paidFor, toSend: (swConfig(os).toSend ?? []).filter((q) => !sentQueue.has(q.debtId)) });
     return result;
   } catch (e) {
     keepSoFar?.();
     if (e instanceof SplitwiseError && e.signedOut) setSwConfig(os, { signedOut: true });
     if (e instanceof SplitwiseError && e.offline) setSwConfig(os, { offline: true });
     throw e;
+  } finally {
+    // Told once, however the sync ended: what went before the signal dropped is there too.
+    if (result.news.length) setSwConfig(os, { news: [...(swConfig(os).news ?? []), ...result.news] });
   }
 }
