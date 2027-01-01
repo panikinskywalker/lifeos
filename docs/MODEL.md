@@ -939,11 +939,12 @@ for Overview, Money and Recap):
 card is there to act on. *Before the trip*: the hero with the countdown, your ticket, **Before you fly** (one
 list: critical notes, seats opening, checklist items due, free cancellation ending; ticked in place), **The
 route** (each stop once, with its dates, stay, usual weather and event) and money (left in your budget, who
-owes whom). *While away*, the same board from morning to night: where you are, **leave by** and the next leg on
-a moving day, **Your day** (one list, done folded away, what is due today to tick), **Tonight** (the stay,
-Maps, its name big for a driver), Tomorrow, and what you spent today with the cash a stay will want. Gone: the
-cash battery, the small-spends slider, the second cash and IC card (it is on Budget), the four tiles, the
-ready-to-fly gauge, the seats board, the temperature curve, the bring-and-pack chips. This replaces what is
+owes whom). *While away* (rebuilt 1 Jan, Rutvij: "I am only using it for Money"), money comes first: what is
+**left for today**, **Log a spend** and the receipt button, **who owes whom** (yours, tapped to record the
+payback), the **latest spends** (who paid, the whole, your part). One row, "Today in <town>", says what is
+next and opens the rest: leave by, your day, tonight, tomorrow. Gone: the cash battery, the small-spends
+slider, the second cash and IC card (it is on Budget), the four tiles, the ready-to-fly gauge, the seats
+board, the temperature curve, the bring-and-pack chips. This replaces what is
 said of the Overview and Today below and on the `JP-Overview`, `JP-Today` and `JP-TodayPM` artboards.
 
 **Stage, derived** (Plan · Book · Prep · Travel · Home): *plan* until the first

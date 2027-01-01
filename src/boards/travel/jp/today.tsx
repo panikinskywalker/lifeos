@@ -6,20 +6,20 @@ import * as Clipboard from 'expo-clipboard';
 import type { ObjectRecord } from '@core/domain/types';
 import type { LifeOSContext } from '@core/registry/context';
 import {
-  addDay, cashNeed, checklistOf, dayAgenda, dayMoney, dayPlans, dayTrack, dayView, departOf, dueOnTrip, happeningOn, hm, isDone, isoOf, lastConnection, leaveBy, moneyOf, nextLeg, nightsOf, nightsWord, notesOf,
-  stampsOf, stampToday, stopNormals, stopPin, thingsAt, thingStatus, tripDays, type AgendaItem, type OutingData, type Sky, type StopData, type TaskLike, type TravelEvent, type TripData,
+  addDay, cashNeed, checklistOf, dayAgenda, dayMoney, dayPlans, dayView, departOf, dueOnTrip, happeningOn, hm, isDone, isoOf, lastConnection, leaveBy, moneyOf, nextLeg, nightsOf, nightsWord, notesOf,
+  stampsOf, stampToday, stopNormals, stopPin, thingsAt, thingStatus, tripDays, type AgendaItem, spendRows, tripBalances, tripParties, type OutingData, type SpendRow, type Sky, type StopData, type TaskLike, type TravelEvent, type TripData,
 } from '@modules/travel';
 import { toggleTask, type TaskData } from '@modules/projects';
 import { useLive } from '@ui/hooks';
 import { useToast } from '@ui/kit';
 import { Anim, JP_SANS, JP_SERIF, MONO } from './kit';
+import { CAT_COLOR, CAT_ICON, catLabel, dayMonth, Face, faceColor, Ic, LogRow, SwMark, useNames, useSw } from '../money';
 import { C, DotMatrix, goTrip, isJapan, money, TripHeader, TripScreen, tripRoutes, useShow } from './shell';
 
 /**
- * The trip page while you are away (remade 26 Dec): one board, the same from
- * morning to night, where each fact shows once. Where you are, when to leave
- * (a moving day), the day as one list to follow and tick, tonight's stay,
- * tomorrow, and today's money.
+ * The trip page while you are away (rebuilt 1 Jan, Rutvij: "I am only using it
+ * for Money"): what you have left today, Log a spend, who owes whom and the
+ * latest spends. The day, tonight's stay and tomorrow sit under one row that opens.
  */
 
 /* ------------------------------------------------------------------ */
@@ -164,38 +164,11 @@ function LeaveBy({ d, leave }: { d: D; leave: NonNullable<ReturnType<typeof leav
 
 /** Where "Take me there" goes: the station the first step walks to, else the first leg's station, else tonight's stop. */
 function leaveTo(d: D, what: string | null) {
-  const walk = /\b(?:walk|taxi)\b[^,]*?\bto\s+([^,(|]+)/i.exec(what ?? '')?.[1]?.trim();
   const leg = d.journey ? nextLeg(d.journey, 0) : null;
+  const walk = /\b(?:walk|taxi)\b[^,]*?\bto\s+([^,(|]+)/i.exec(what ?? '')?.[1]?.trim();
   const q = walk ?? (leg?.from ? `${leg.from} station` : d.there?.title ?? d.t.data.destination);
   const near = d.here?.title && !q.toLowerCase().includes(d.here.title.toLowerCase()) ? ` ${d.here.title}` : '';
   return `https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=${encodeURIComponent(`${q}${near}`)}`;
-}
-
-function NextLeg({ leg, onPress }: { leg: NonNullable<ReturnType<typeof nextLeg>>; onPress: () => void }) {
-  const kind = leg.mode === 'bus' ? 'NEXT BUS' : leg.mode === 'train' ? 'NEXT TRAIN' : 'NEXT';
-  const Box = ({ time, place, approx }: { time: string; place: string; approx?: boolean }) => (
-    <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, alignItems: 'center', gap: 2, paddingVertical: 12, paddingHorizontal: 8, borderWidth: 1.5, borderColor: 'rgba(245,245,247,0.18)', borderRadius: 20 }}>
-      <Text style={{ color: C.white, fontSize: 34, lineHeight: 38, letterSpacing: -1, fontVariant: ['tabular-nums'], fontFamily: 'PlusJakartaSans_600SemiBold' }}>{time}</Text>
-      <Text numberOfLines={1} style={{ color: C.low, fontSize: 9, letterSpacing: 1, fontFamily: MONO }}>{`${place.toUpperCase()}${approx ? ' · EST.' : ''}`}</Text>
-    </View>
-  );
-  return (
-    <Anim k="jr" delay={350}>
-      <Pressable accessibilityRole="button" onPress={onPress} style={[card(C.tile, 28), { gap: 10 }]}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <Label>{`${kind} · ${leg.name.toUpperCase()}`}</Label>
-          {leg.note ? <Text numberOfLines={1} style={{ flexShrink: 1, color: C.mid, fontSize: 12, fontFamily: 'PlusJakartaSans_600SemiBold' }}>{leg.note}</Text> : null}
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <Box time={leg.time ?? '--:--'} place={leg.from ?? ''} approx={leg.approx} />
-          <View style={{ width: 28, height: 28, marginHorizontal: -10, zIndex: 1, borderRadius: 14, backgroundColor: C.lime, borderWidth: 4, borderColor: C.tile, alignItems: 'center', justifyContent: 'center' }}>
-            <Ico d={P.chevR} size={14} color={C.ink} />
-          </View>
-          <Box time={leg.arrive ?? '--:--'} place={leg.to ?? ''} approx={leg.arriveApprox} />
-        </View>
-      </Pressable>
-    </Anim>
-  );
 }
 
 function LastConnection({ title, body, bus, onPress }: { title: string; body: string; bus: boolean; onPress: () => void }) {
@@ -298,6 +271,7 @@ const J = 'PlusJakartaSans_';
 
 export function TodayPage({ trip, ctx, now: fixed }: { trip: ObjectRecord<TripData>; ctx: LifeOSContext; now?: number }) {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
   const now = useClock(fixed);
   const minute = Math.floor(now / 60_000);
   const d = useLive(
@@ -327,7 +301,6 @@ export function TodayPage({ trip, ctx, now: fixed }: { trip: ObjectRecord<TripDa
         here,
         there,
         stay: (v.night?.stayId ? os.records.get<TravelEvent>(v.night.stayId) : null) ?? null,
-        track: dayTrack(os, nights, today),
         agenda,
         stamps: stampsOf(os, t, today, nights),
         cash: cashNeed(os, t, today, 5),
@@ -339,6 +312,9 @@ export function TodayPage({ trip, ctx, now: fixed }: { trip: ObjectRecord<TripDa
         notes: notesOf(os, t.id).filter((x) => new RegExp(`\\b0?${Number(today.slice(8))} ${MON[Number(today.slice(5, 7)) - 1]}`, 'i').test(`${x.title} ${x.data.notes ?? ''}`)),
         happening: happeningOn(os, t, today, v.stopId).events[0] ?? null,
         tomorrow: tv ? { day: tomorrow, v: tv, things: dayAgenda(os, t, tomorrow, at, nights).items.filter((x) => x.kind === 'thing').slice(0, 3).map((x) => x.title), journey: tj, from: stop(tj?.data.fromStopId) ?? there, to: stop(tj?.data.toStopId) ?? stop(tv.stopId), plan: plans.get(tomorrow) ?? null } : null,
+        spends: spendRows(os, t, at).filter((x) => !x.booking && x.date <= today).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4),
+        debts: tripBalances(os, t).debts.filter((x) => (x.from === 'me' || x.to === 'me') && x.amount > 0.5).sort((a, b) => b.amount - a.amount),
+        shared: tripParties(t).length > 1,
         pin: stopPin(os, there) ?? stopPin(os, here),
       };
     },
@@ -348,23 +324,37 @@ export function TodayPage({ trip, ctx, now: fixed }: { trip: ObjectRecord<TripDa
   const moving = !!d.journey && !!d.here && !!d.there && d.here.id !== d.there.id;
   const leave = d.journey && moving ? leaveBy(d.journey, now) : null;
   const waiting = !!leave && leave.seconds > 0;
-  const leg = d.journey && !waiting ? nextLeg(d.journey, now) : null;
   const last = d.journey ? lastConnection(d.journey) : null;
   const lastAhead = last && (!last.time || last.time.replace('≈', '').padStart(5, '0') > hm(now)) ? last : null;
   const stamp = jp ? stampToday(d.stamps, d.today) : null;
   const travel = () => router.push(tripRoutes.day(d.t.id, d.today, 'travel'));
+  const what = waiting && leave ? `Leave by ${leave.time}` : d.agenda.rest[0] ? [d.agenda.rest[0].time, d.agenda.rest[0].title].filter(Boolean).join(' ') : d.stay ? `Tonight: ${d.stay.title.replace(/^Stay · /, '')}` : 'Nothing else planned today';
   return (
     <TripScreen tripId={trip.id} active="overview">
       <TripHeader trip={d.t} label={`Day ${d.v.index} of ${tripDays(d.t.data) ?? d.nights.length}`} />
-      <WhereCard d={d} jp={jp} moving={moving} />
-      {waiting && leave ? <LeaveBy d={d} leave={leave} /> : null}
-      {leg ? <NextLeg leg={leg} onPress={travel} /> : null}
-      {lastAhead ? <LastConnection title={lastAhead.title} body={lastAhead.body} bus={/\bbus\b/i.test(lastAhead.title + lastAhead.body)} onPress={travel} /> : null}
-      <YourDay d={d} ctx={ctx} />
-      {d.stay ? <Tonight d={d} jp={jp} /> : null}
-      {d.tomorrow ? <Tomorrow d={d} jp={jp} /> : null}
-      <MoneyToday d={d} />
-      {stamp ? <StampCollected stamp={stamp} total={d.stamps.length} onPress={() => router.push(tripRoutes.stop(stamp.stop.id))} /> : null}
+      <SpentToday d={d} />
+      <LogRow tripId={d.t.id} />
+      <Owed d={d} />
+      <Latest d={d} />
+      <Anim k="jr" delay={350}>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((x) => !x)} style={({ pressed }) => [card(C.tile, 24), { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 68, opacity: pressed ? 0.85 : 1 }]}>
+          <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 }}>
+            <Text numberOfLines={1} style={{ color: C.white, fontSize: 15, lineHeight: 20, fontFamily: `${J}600SemiBold` }}>{d.there ? `Today in ${d.there.title}` : 'Today'}</Text>
+            <Text numberOfLines={1} style={{ color: waiting ? C.lime : C.mid, fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'], fontFamily: `${J}500Medium` }}>{what}</Text>
+          </View>
+          <Text style={{ flexShrink: 0, color: C.mid, fontSize: 13, fontFamily: `${J}600SemiBold` }}>{open ? 'Hide' : 'Show'}</Text>
+        </Pressable>
+      </Anim>
+      {open ? (
+        <>
+          {waiting && leave ? <LeaveBy d={d} leave={leave} /> : null}
+          {lastAhead ? <LastConnection title={lastAhead.title} body={lastAhead.body} bus={/\bbus\b/i.test(lastAhead.title + lastAhead.body)} onPress={travel} /> : null}
+          <YourDay d={d} ctx={ctx} />
+          {d.stay ? <Tonight d={d} jp={jp} /> : null}
+          {d.tomorrow ? <Tomorrow d={d} jp={jp} /> : null}
+          {stamp ? <StampCollected stamp={stamp} total={d.stamps.length} onPress={() => router.push(tripRoutes.stop(stamp.stop.id))} /> : null}
+        </>
+      ) : null}
     </TripScreen>
   );
 }
@@ -379,11 +369,13 @@ type D = {
   here: ObjectRecord<StopData> | null;
   there: ObjectRecord<StopData> | null;
   stay: ObjectRecord<TravelEvent> | null;
-  track: ReturnType<typeof dayTrack>;
   agenda: ReturnType<typeof dayAgenda>;
   stamps: ReturnType<typeof stampsOf>;
   cash: ReturnType<typeof cashNeed>;
   money: ReturnType<typeof dayMoney>;
+  spends: SpendRow[];
+  debts: ReturnType<typeof tripBalances>['debts'];
+  shared: boolean;
   tasks: ObjectRecord<TaskLike>[];
   ideas: ObjectRecord<OutingData>[];
   plan: string | null;
@@ -392,43 +384,6 @@ type D = {
   tomorrow: { day: string; things: string[]; v: ReturnType<typeof dayView>; journey: ObjectRecord<TravelEvent> | null; from: ObjectRecord<StopData> | null; to: ObjectRecord<StopData> | null; plan: string | null } | null;
   pin: { lat: number; lng: number } | null;
 };
-
-/* Where you are: the town, the date, the usual weather, and the day's place on the trip. */
-function WhereCard({ d, jp, moving }: { d: D; jp: boolean; moving: boolean }) {
-  const router = useRouter();
-  const there = d.there;
-  const air = d.v.night?.kind === 'air';
-  const c = hexOf(there?.data.color);
-  const n = stopNormals(there, d.today);
-  const local = isLocal(there, jp) ? there!.data.localName! : null;
-  const night = d.v.stopId ? d.nights.filter((x) => x.stopId === d.v.stopId && x.day <= d.today).length : 0;
-  const nightsHere = d.nights.filter((x) => x.stopId === d.v.stopId).length;
-  const line = [dLabel(d.today), moving ? `from ${d.here!.title}` : air ? 'on the plane' : night ? `night ${night} of ${nightsHere}` : 'last day'].join(' · ');
-  return (
-    <Anim k="jr" delay={110}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Open the day" onPress={() => router.push(tripRoutes.day(d.t.id, d.today))} style={({ pressed }) => [card(C.tile, 28), { gap: 14, opacity: pressed ? 0.92 : 1 }]}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 }}>
-            <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: C.white, fontSize: 32, lineHeight: 38, letterSpacing: -0.8, fontFamily: `${J}800ExtraBold` }}>{there?.title ?? 'Going home'}</Text>
-            <Text numberOfLines={1} style={{ color: C.mid, fontSize: 14, lineHeight: 19, fontVariant: ['tabular-nums'], fontFamily: `${J}500Medium` }}>{line}</Text>
-          </View>
-          {local ? <Text numberOfLines={1} style={{ flexShrink: 0, maxWidth: 130, color: c, fontSize: 30, lineHeight: 38, fontFamily: JP_SANS, fontWeight: '900' }}>{local}</Text> : null}
-        </View>
-        <View accessible accessibilityLabel={`Day ${d.v.index} of ${d.track.length}`} style={{ flexDirection: 'row', gap: 3 }}>
-          {d.track.map((cell) => (
-            <View key={cell.day} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, height: cell.when === 'today' ? 12 : 6, alignSelf: 'center', borderRadius: 3, backgroundColor: cell.when === 'today' ? C.white : cell.color ? hexOf(cell.color) : '#4A4A52', opacity: cell.when === 'future' ? 0.3 : 1 }} />
-          ))}
-        </View>
-        {n ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <SkyIcon sky={n.sky} size={16} />
-            <Text numberOfLines={1} style={{ flexShrink: 1, color: C.mid, fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'], fontFamily: `${J}500Medium` }}>{`Usually ${n.hi}° by day, ${n.lo}° at night in ${MON[Number(d.today.slice(5, 7)) - 1]}`.replace(/-(\d)/g, '−$1')}</Text>
-          </View>
-        ) : null}
-      </Pressable>
-    </Anim>
-  );
-}
 
 /* The day as one list: what is on, what is next, then what is due today to tick. What is done folds away. */
 function YourDay({ d, ctx }: { d: D; ctx: LifeOSContext }) {
@@ -577,38 +532,95 @@ function Tonight({ d, jp }: { d: D; jp: boolean }) {
   );
 }
 
-/* Today's money: what you spent, what is left of the day's budget, and the cash a stay will want. */
-function MoneyToday({ d }: { d: D }) {
+/* ------------------------------------------------------------------ */
+/* Money, first                                                        */
+/* ------------------------------------------------------------------ */
+
+/* What is left for today against your budget for the day; what you spent when there is none. */
+function SpentToday({ d }: { d: D }) {
   const router = useRouter();
   const show = useShow(d.t);
-  const m = d.money;
-  const left = m?.budget != null ? m.budget - m.spent : null;
+  const spent = d.money?.spent ?? 0;
+  const budget = d.money?.budget ?? null;
+  const left = budget != null ? budget - spent : null;
+  const over = left != null && left < -0.5;
   const need = d.cash.items[0];
-  const btn = { flexDirection: 'row' as const, gap: 8, height: 46, borderRadius: 999, alignItems: 'center' as const, justifyContent: 'center' as const, paddingHorizontal: 18 };
   return (
-    <Anim k="jr" delay={410} style={[card(C.tile, 28), { gap: 14 }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Open Money" onPress={() => goTrip(router, tripRoutes.money(d.t.id))} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 }}>
-          <Text style={{ color: C.mid, fontSize: 13, lineHeight: 17, fontFamily: `${J}600SemiBold` }}>You spent today</Text>
-          <Text numberOfLines={1} style={{ color: C.white, fontSize: 28, lineHeight: 34, letterSpacing: -0.6, fontVariant: ['tabular-nums'], fontFamily: `${J}800ExtraBold` }}>{show(m?.spent ?? 0)}</Text>
-          {left != null ? <Text style={{ color: left < -0.5 ? C.coral : C.mid, fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'], fontFamily: `${J}600SemiBold` }}>{left < -0.5 ? `${show(-left)} over your ${show(m!.budget!)} for the day` : `${show(left)} left of ${show(m!.budget!)} for the day`}</Text> : null}
-        </View>
-        <Ico d={P.chevR} size={16} color={C.low} />
+    <Anim k="jr" delay={110} style={{ gap: 10, paddingHorizontal: 4, paddingTop: 12, paddingBottom: 8 }}>
+      <Pressable accessibilityRole="button" accessibilityHint="Shows today’s spends" onPress={() => router.push(tripRoutes.spends(d.t.id, { day: d.today, who: 'me' }))} style={{ gap: 2 }}>
+        <Text style={{ color: C.mid, fontSize: 15, lineHeight: 20, fontFamily: `${J}600SemiBold` }}>{left == null ? 'You spent today' : over ? 'Over for today' : 'Left for today'}</Text>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: over ? C.coral : C.white, fontSize: 56, lineHeight: 64, letterSpacing: -2, fontVariant: ['tabular-nums'], fontFamily: `${J}800ExtraBold` }}>{show(left == null ? spent : Math.abs(left))}</Text>
+        {budget != null ? <Text style={{ color: C.mid, fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'], fontFamily: `${J}500Medium` }}>{`You spent ${show(spent)} of ${show(budget)}`}</Text> : null}
       </Pressable>
       {need ? (
         <Text style={{ color: C.amber, fontSize: 14, lineHeight: 20, fontVariant: ['tabular-nums'], fontFamily: `${J}600SemiBold` }}>
-          {d.cash.items.length === 1 ? `Have ${money(d.cash.amount, d.cash.currency)} in cash by ${dLabel(need.day)}: ${need.title} takes cash only.` : `Have ${money(d.cash.amount, d.cash.currency)} in cash by ${dLabel(d.cash.by!)}: ${d.cash.items.length} stays take cash only.`}
+          {`Have ${money(d.cash.amount, d.cash.currency)} in cash by ${dLabel(d.cash.items.length === 1 ? need.day : d.cash.by!)}: ${d.cash.items.length === 1 ? `${need.title} takes` : `${d.cash.items.length} stays take`} cash only.`}
         </Text>
       ) : null}
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Pressable accessibilityRole="button" onPress={() => router.push(tripRoutes.spend(d.t.id))} style={({ pressed }) => ({ ...btn, flexGrow: 1, flexShrink: 1, backgroundColor: C.lime, opacity: pressed ? 0.85 : 1 })}>
-          <Ico d={P.plus} size={17} color={C.ink} />
-          <Text style={{ color: C.ink, fontSize: 14, fontFamily: `${J}700Bold` }}>Add a spend</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => router.push(tripRoutes.receipt(d.t.id))} style={({ pressed }) => ({ ...btn, backgroundColor: C.raised, opacity: pressed ? 0.8 : 1 })}>
-          <Text style={{ color: C.white, fontSize: 14, fontFamily: `${J}600SemiBold` }}>Scan receipt</Text>
-        </Pressable>
-      </View>
+    </Anim>
+  );
+}
+
+/* Who owes whom, yours only: a row a person, tapped to record the payback. */
+function Owed({ d }: { d: D }) {
+  const router = useRouter();
+  const show = useShow(d.t);
+  const names = useNames(d.t);
+  if (!d.shared) return null;
+  const parties = tripParties(d.t);
+  if (!d.debts.length) return <Text style={{ paddingHorizontal: 4, color: C.mid, fontSize: 14, lineHeight: 20, fontFamily: `${J}500Medium` }}>Nobody owes you, and you owe nobody.</Text>;
+  return (
+    <Anim k="jr" delay={230} style={[card(C.tile, 24), { paddingVertical: 4 }]}>
+      {d.debts.map((x, i) => {
+        const owe = x.from === 'me';
+        const other = owe ? x.to : x.from;
+        const name = names[other] ?? 'Someone';
+        return (
+          <Pressable key={`${x.from}${x.to}`} accessibilityRole="button" accessibilityHint="Opens the payback" onPress={() => router.push(tripRoutes.payback(d.t.id, x.from, x.to, x.amount))} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, borderTopWidth: i ? 1 : 0, borderTopColor: C.line, opacity: pressed ? 0.75 : 1 })}>
+            <Face name={name} color={faceColor(parties, other)} size={34} font={13} />
+            <Text numberOfLines={1} style={{ flexGrow: 1, flexShrink: 1, color: C.white, fontSize: 15, lineHeight: 20, fontFamily: `${J}600SemiBold` }}>{owe ? `You owe ${name}` : `${name} owes you`}</Text>
+            <Text style={{ flexShrink: 0, color: owe ? C.coral : '#5FD08A', fontSize: 18, fontVariant: ['tabular-nums'], fontFamily: `${J}800ExtraBold` }}>{show(x.amount)}</Text>
+          </Pressable>
+        );
+      })}
+    </Anim>
+  );
+}
+
+/* The latest spends: who paid, the whole amount and your part. */
+function Latest({ d }: { d: D }) {
+  const router = useRouter();
+  const show = useShow(d.t);
+  const names = useNames(d.t);
+  const sw = useSw(d.t.id);
+  const sub = (x: SpendRow) => {
+    const by = Object.keys(x.paid).map((p) => (p === 'me' ? 'You' : names[p] ?? 'Someone'));
+    return [x.date === d.today ? 'Today' : dayMonth(x.date), by.length ? `${by.join(' and ')} paid` : null].filter(Boolean).join(' · ');
+  };
+  return (
+    <Anim k="jr" delay={290} style={[card(C.tile, 24), { gap: 4 }]}>
+      <CardHead title="Latest spends" right={<Pill label="All" tone="grey" height={34} onPress={() => router.push(tripRoutes.spends(d.t.id))} />} />
+      {d.spends.map((x) => {
+        const mine = (x.share.me ?? 0) + (x.owe.me ?? 0);
+        const whole = x.inr + x.toPay;
+        return (
+          <Pressable key={x.id} accessibilityRole="button" accessibilityLabel={`${x.title}, ${show(whole)}`} onPress={() => router.push(tripRoutes.bill(x.id))} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, opacity: pressed ? 0.75 : 1 })}>
+            <View accessibilityLabel={catLabel(x.cat)} style={{ width: 34, height: 34, flexShrink: 0, borderRadius: 17, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' }}>
+              <Ic n={CAT_ICON[x.cat] ?? 'file'} size={16} color={CAT_COLOR[x.cat] ?? CAT_COLOR.other} />
+            </View>
+            <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={{ color: C.white, fontSize: 15, lineHeight: 20, fontFamily: `${J}600SemiBold` }}>{x.title}</Text>
+              <Text numberOfLines={1} style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontFamily: `${J}500Medium` }}>{sub(x)}</Text>
+              {sw.at[x.id]?.k !== 'sent' ? <SwMark s={sw.at[x.id]} when={sw.when} /> : null}
+            </View>
+            <View style={{ flexShrink: 0, alignItems: 'flex-end' }}>
+              <Text style={{ color: C.white, fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'], fontFamily: `${J}700Bold` }}>{show(whole)}</Text>
+              {d.shared ? <Text style={{ color: C.mid, fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'], fontFamily: `${J}500Medium` }}>{mine < 0.5 ? 'not yours' : mine > whole - 0.5 ? 'all yours' : `yours ${show(mine)}`}</Text> : null}
+            </View>
+          </Pressable>
+        );
+      })}
+      {!d.spends.length ? <Text style={{ paddingVertical: 8, color: C.mid, fontSize: 14, lineHeight: 20, fontFamily: `${J}500Medium` }}>Nothing logged yet. What you log shows here.</Text> : null}
     </Anim>
   );
 }
